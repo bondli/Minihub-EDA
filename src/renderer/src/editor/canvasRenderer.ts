@@ -1,3 +1,4 @@
+// 用途：PCB 渲染：网格、板框、走线、过孔、焊盘/元件、选中高亮、走线预览、标尺；documentBounds 等。
 import type { PcbDocument, Point, Footprint, CopperRegion } from '@/types/pcb'
 import { fpPoint } from '@/lib/geo'
 

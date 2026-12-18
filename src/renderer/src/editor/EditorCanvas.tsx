@@ -1,3 +1,4 @@
+// 用途：PCB 画布交互：选择/拖动/走线/过孔/焊盘/板框的指针逻辑，缩放平移，右键菜单，走线顶点与端头拖动重布，fit/zoomTo。
 import { useEffect, useRef, useState } from 'react'
 import type { Point, Footprint, PcbDocument } from '@/types/pcb'
 import type { LibraryComponent } from '@/types/library'

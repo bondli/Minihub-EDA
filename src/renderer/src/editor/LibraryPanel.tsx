@@ -1,3 +1,4 @@
+// 用途：元件库面板：搜索、分类、封装缩略 SVG；自定义元件编辑器（名称/位号前缀 + 焊盘编辑器）。
 import { useMemo, useState } from 'react'
 import { LIBRARY } from '@/library/catalog'
 import { CATEGORIES, categoryName } from '@/library/schema'

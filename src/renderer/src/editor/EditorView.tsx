@@ -1,3 +1,4 @@
+// 用途：PCB 编辑器外壳：工具/选择/图层/规则/栅格状态，撤销重做，快捷键，自动保存，Agent host 接线，顶部 原理图/PCB 切换。
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import type { PcbDocument, Point } from '@/types/pcb'
 import type { SchDocument } from '@/types/sch'

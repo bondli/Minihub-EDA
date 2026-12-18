@@ -1,3 +1,4 @@
+// 用途：图层面板：各层显隐开关、当前走线层、栅格选择。
 import type { LayerVis } from './canvasRenderer'
 
 interface LayersPanelProps {

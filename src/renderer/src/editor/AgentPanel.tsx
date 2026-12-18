@@ -1,3 +1,4 @@
+// 用途：内置 Agent 聊天面板（停靠编辑器最右）：消息流、工具调用卡片、设计检查结果、⚙ 模型设置、快捷指令；本地/远程两种模式。
 import { useEffect, useRef, useState } from 'react'
 import type { IAgentHost, AgentConfig, AgentTestReport, AgentChatMessage, AgentToolEvent } from '@/agent/types'
 import { loadAgentConfig, saveAgentConfig, isAgentConfigured, runRemoteTurn, runLocalTurn, AGENT_SYSTEM_PROMPT } from '@/agent/llm'

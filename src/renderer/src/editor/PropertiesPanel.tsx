@@ -1,3 +1,4 @@
+// 用途：属性面板：选中对象信息与操作（旋转/删除）、板级规则（默认线宽/间距/过孔）。
 import type { PcbDocument } from '@/types/pcb'
 import type { PcbAction } from '@/store/pcbStore'
 import { formatMm } from '@/lib/geo'

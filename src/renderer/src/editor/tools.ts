@@ -1,3 +1,4 @@
+// 用途：PCB 命中测试 / 焊盘世界坐标 / 45° 拐角(bend45) / 自动网络名(nextNet)。
 import type { PcbDocument, Point, Footprint, Pad, CopperRegion } from '@/types/pcb'
 import { rotate, dist, pointToSegDist, pointInPolygon, fpPoint } from '@/lib/geo'
 
