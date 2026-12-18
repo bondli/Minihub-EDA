@@ -1,0 +1,15 @@
+[Unit]
+Description=Minihub Agent Server (OpenAI compatible proxy)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/minihub-agent
+EnvironmentFile=/opt/minihub-agent/.env
+ExecStart=/opt/minihub-agent/.venv/bin/uvicorn app:app --host 0.0.0.0 --port 8000
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
