@@ -1,3 +1,4 @@
+// 用途：Tailwind 配置：内容路径、颜色/圆角/字体/动画 全部映射到主题 CSS 变量；关闭 preflight。
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   darkMode: ['class', '[data-theme="dark"]'],

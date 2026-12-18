@@ -1,3 +1,4 @@
+# 用途：打包配置：appId/productName、NSIS 中文安装包、图标、afterPack(rcedit)、extraResources(icon.png)、mac/linux 目标。
 appId: com.minihub.eda
 productName: Minihub EDA
 directories:

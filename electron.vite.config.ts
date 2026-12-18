@@ -1,3 +1,4 @@
+// 用途：electron-vite 配置：main/preload/renderer 插件、@ 路径别名、renderer PostCSS 挂 Tailwind + autoprefixer。
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from 'tailwindcss'

@@ -1,3 +1,4 @@
+// 用途：打包后钩子：用 rcedit 写入 exe 图标与版本信息（ProductName/FileDescription/Company/版本）。
 const { execFileSync } = require('child_process')
 const path = require('path')
 
