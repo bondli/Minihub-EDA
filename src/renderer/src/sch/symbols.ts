@@ -1,3 +1,4 @@
+// 用途：13 种原理图符号定义（引脚坐标/前缀/默认值）与 符号→PCB 封装 映射表。
 import type { SchKind } from '@/types/sch'
 
 export interface SchSymbolDef {

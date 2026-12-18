@@ -1,3 +1,4 @@
+// 用途：原理图工作区：工具栏/选项栏、符号库面板、属性面板、撤销重做、自动保存、更新到 PCB。
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import type { SchDocument, SchKind } from '@/types/sch'
 import { schReducer, type SchAction } from './schStore'

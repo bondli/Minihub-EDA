@@ -1,3 +1,4 @@
+// 用途：原理图 reducer：元件/导线/标签 增删改、导线折线改写、newSchDocument、instantiateSchComp。
 import type { SchDocument, SchComponent, SchWire, SchLabel, SchPoint } from '@/types/sch'
 import { uid } from '@/lib/geo'
 

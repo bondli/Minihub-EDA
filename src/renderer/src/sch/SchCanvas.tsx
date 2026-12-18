@@ -1,3 +1,4 @@
+// 用途：原理图画布：符号与引脚绘制、导线（正交拐角+引脚吸附）、网络标签、选择/拖动、导线顶点与端头拖动、缩放平移、标尺。
 import { useEffect, useRef, useState } from 'react'
 import type { SchDocument, SchKind, SchPoint, SchComponent } from '@/types/sch'
 import { findSymbol } from './symbols'
