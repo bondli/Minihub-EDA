@@ -1,0 +1,522 @@
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import type { PcbDocument, Point } from '@/types/pcb'
+import type { SchDocument } from '@/types/sch'
+import type { LibraryComponent } from '@/types/library'
+import SchView from '@/sch/SchView'
+import { pcbReducer, instantiateFootprint, type PcbAction } from '@/store/pcbStore'
+import { findComponent } from '@/library/catalog'
+import { schKindToPcbLibId } from '@/sch/symbols'
+import type { SchComponent } from '@/types/sch'
+import { createAgentHost } from '@/agent/host'
+import { exportGerber } from '@/gerber/exportGerber'
+import EditorCanvas, { type Tool, type RouteMode } from './EditorCanvas'
+import LibraryPanel from './LibraryPanel'
+import LayersPanel from './LayersPanel'
+import PropertiesPanel from './PropertiesPanel'
+import AgentPanel from './AgentPanel'
+import type { LayerVis } from './canvasRenderer'
+import '@/styles/editor.css'
+
+interface EditorViewProps {
+  projectId: string
+  initialDoc: PcbDocument
+  initialSch: SchDocument
+  theme: 'dark' | 'light'
+  onBack: () => void
+}
+
+const CURSOR_ICON = (
+  <svg viewBox="0 0 16 16" width="14" height="14"><path d="M3 2l9 5-4 1-1.5 4z" fill="currentColor" /></svg>
+)
+const PLACE_ICON = (
+  <svg viewBox="0 0 16 16" width="14" height="14"><rect x="3" y="3" width="10" height="10" rx="2" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M8 5.2v5.6M5.2 8h5.6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
+)
+const ROUTE_ICON = (
+  <svg viewBox="0 0 16 16" width="14" height="14"><path d="M3 12l4-6 3 3 3-6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /><circle cx="3" cy="12" r="1.6" fill="currentColor" /><circle cx="13" cy="3" r="1.6" fill="currentColor" /></svg>
+)
+const VIA_ICON = (
+  <svg viewBox="0 0 16 16" width="14" height="14"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" strokeWidth="1.5" /><circle cx="8" cy="8" r="2" fill="currentColor" /></svg>
+)
+const OUTLINE_ICON = (
+  <svg viewBox="0 0 16 16" width="14" height="14"><rect x="3" y="3" width="10" height="10" rx="1" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2.6 2" /></svg>
+)
+const PAD_ICON = (
+  <svg viewBox="0 0 16 16" width="14" height="14"><rect x="2.5" y="4" width="11" height="8" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1.5" /><circle cx="8" cy="8" r="1.8" fill="currentColor" /></svg>
+)
+
+const PRIMARY_TOOLS: { id: Tool | 'outline'; label: string; key: string; icon: JSX.Element }[] = [
+  { id: 'select', label: '选择', key: '1', icon: CURSOR_ICON },
+  { id: 'place', label: '放置', key: '2', icon: PLACE_ICON },
+  { id: 'route', label: '走线', key: '3', icon: ROUTE_ICON },
+  { id: 'via', label: '过孔', key: '4', icon: VIA_ICON },
+  { id: 'outline', label: '板框', key: '5', icon: OUTLINE_ICON },
+  { id: 'pad', label: '焊盘', key: '6', icon: PAD_ICON }
+]
+
+export default function EditorView({ projectId, initialDoc, initialSch, theme, onBack }: EditorViewProps): JSX.Element {
+  const [mode, setMode] = useState<'pcb' | 'sch'>('pcb')
+  const [doc, rawDispatch] = useReducer(pcbReducer, initialDoc)
+  const [selection, setSelection] = useState<Set<string>>(new Set())
+  const [tool, setTool] = useState<Tool>('select')
+  const [outlineShape, setOutlineShape] = useState<'rect' | 'poly'>('rect')
+  const [routeMode, setRouteMode] = useState<RouteMode>('45')
+  const [padShape, setPadShape] = useState<'rect' | 'circle' | 'oval'>('rect')
+  const [padW, setPadW] = useState(1.5)
+  const [padH, setPadH] = useState(1.5)
+  const [padDrill, setPadDrill] = useState(0)
+  const [grid, setGrid] = useState(0.5)
+  const [layers, setLayers] = useState<LayerVis>({ top: true, bottom: true, silkscreen: true, outline: true, drill: true })
+  const [routeLayer, setRouteLayer] = useState<'top' | 'bottom'>('top')
+  const [placeComponent, setPlaceComponent] = useState<LibraryComponent | null>(null)
+  const [agentOpen, setAgentOpen] = useState(false)
+  const [saveState, setSaveState] = useState<'saved' | 'dirty'>('saved')
+  const [exportOpen, setExportOpen] = useState(false)
+  const [status, setStatus] = useState('就绪')
+  const [routing, setRouting] = useState(false)
+  const [fitSignal, setFitSignal] = useState(0)
+
+  const docRef = useRef(doc)
+  docRef.current = doc
+
+  const historyRef = useRef<PcbDocument[]>([])
+  const redoRef = useRef<PcbDocument[]>([])
+
+  const applyDispatch = useCallback((a: PcbAction): void => {
+    if (a.type === 'move-footprint' || a.type === 'translate-ids' || a.type === 'set-trace-point' || a.type === 'reshape-trace-tail') {
+      rawDispatch(a)
+      return
+    }
+    historyRef.current.push(docRef.current)
+    if (historyRef.current.length > 100) historyRef.current.shift()
+    redoRef.current = []
+    rawDispatch(a)
+  }, [])
+
+  const undo = useCallback((): void => {
+    const prev = historyRef.current.pop()
+    if (!prev) {
+      setStatus('没有可撤销的操作')
+      return
+    }
+    redoRef.current.push(docRef.current)
+    rawDispatch({ type: 'load', doc: prev })
+  }, [])
+
+  const redo = useCallback((): void => {
+    const next = redoRef.current.pop()
+    if (!next) return
+    historyRef.current.push(docRef.current)
+    rawDispatch({ type: 'load', doc: next })
+  }, [])
+
+  const changeTool = useCallback((t: Tool): void => {
+    setTool(t)
+    if (t !== 'place') setPlaceComponent(null)
+    if (t === 'outlineRect') setOutlineShape('rect')
+    if (t === 'outlinePoly') setOutlineShape('poly')
+  }, [])
+
+  const refCounters = useRef<Map<string, number> | null>(null)
+  const requestRef = useCallback((prefix: string): string => {
+    if (!refCounters.current) {
+      const m = new Map<string, number>()
+      for (const fp of docRef.current.footprints) {
+        const mm = /^([A-Za-z]+)(\d+)$/.exec(fp.ref)
+        if (mm) m.set(mm[1], Math.max(m.get(mm[1]) ?? 0, parseInt(mm[2], 10)))
+      }
+      refCounters.current = m
+    }
+    const next = (refCounters.current.get(prefix) ?? 0) + 1
+    refCounters.current.set(prefix, next)
+    return prefix + next
+  }, [])
+
+  const selectionRef = useRef(selection)
+  selectionRef.current = selection
+  const [zoomRequest, setZoomRequest] = useState<{ points: Point[]; key: number } | null>(null)
+  const host = useMemo(
+    () =>
+      createAgentHost(() => docRef.current, applyDispatch, {
+        getSelection: () => [...selectionRef.current],
+        requestRef,
+        zoomTo: (pts) => setZoomRequest({ points: pts, key: Date.now() })
+      }),
+    [applyDispatch, requestRef]
+  )
+
+  useEffect(() => {
+    setSaveState('dirty')
+    const t = setTimeout(() => {
+      window.minihub.projects
+        .save(projectId, doc)
+        .then(() => setSaveState('saved'))
+        .catch(() => setStatus('保存失败'))
+    }, 700)
+    return () => clearTimeout(t)
+  }, [doc, projectId])
+
+  const saveNow = useCallback(async (): Promise<void> => {
+    await window.minihub.projects.save(projectId, docRef.current)
+    setSaveState('saved')
+  }, [projectId])
+
+  const handleBack = useCallback(async (): Promise<void> => {
+    await saveNow()
+    onBack()
+  }, [saveNow, onBack])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      const t = e.target as HTMLElement | null
+      const typing = !!t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && (t as HTMLInputElement).type !== 'button' && (t as HTMLInputElement).type !== 'checkbox'))
+      const mod = e.ctrlKey || e.metaKey
+      const key = e.key.toLowerCase()
+      if (mod && key === 's') {
+        e.preventDefault()
+        void saveNow()
+        return
+      }
+      if (typing) return
+      if (mod && key === 'z') {
+        e.preventDefault()
+        if (e.shiftKey) redo()
+        else undo()
+        return
+      }
+      if (mod && key === 'y') {
+        e.preventDefault()
+        redo()
+        return
+      }
+      if (mod && key === 'a') {
+        e.preventDefault()
+        const s = new Set<string>()
+        for (const f of docRef.current.footprints) s.add(f.id)
+        for (const tr of docRef.current.traces) s.add(tr.id)
+        for (const v of docRef.current.vias) s.add(v.id)
+        setSelection(s)
+        return
+      }
+      if (mod) return
+      if (e.key === 'Delete') {
+        if (selection.size > 0) {
+          applyDispatch({ type: 'delete-ids', ids: [...selection] })
+          setSelection(new Set())
+        }
+        return
+      }
+      if (e.key === 'Escape') {
+        setPlaceComponent(null)
+        setExportOpen(false)
+        setTool('select')
+        return
+      }
+      if (key === 'r') {
+        if (tool === 'select') {
+          for (const id of selection) {
+            if (docRef.current.footprints.some((f) => f.id === id)) {
+              applyDispatch({ type: 'rotate-footprint', id, delta: 90 })
+            }
+          }
+        }
+        return
+      }
+      if (e.key === '1') {
+        changeTool('select')
+        return
+      }
+      if (e.key === '2') {
+        changeTool('place')
+        return
+      }
+      if (e.key === '3') {
+        changeTool('route')
+        return
+      }
+      if (e.key === '4') {
+        changeTool('via')
+        return
+      }
+      if (e.key === '5') {
+        changeTool(outlineShape === 'rect' ? 'outlineRect' : 'outlinePoly')
+        return
+      }
+      if (e.key === '6') {
+        changeTool('pad')
+        return
+      }
+      if (key === 'f') {
+        setFitSignal((v) => v + 1)
+        return
+      }
+      if (e.key.startsWith('Arrow')) {
+        const d = e.shiftKey ? grid * 5 : grid
+        const dx = e.key === 'ArrowLeft' ? -d : e.key === 'ArrowRight' ? d : 0
+        const dy = e.key === 'ArrowUp' ? -d : e.key === 'ArrowDown' ? d : 0
+        if (dx !== 0 || dy !== 0) {
+          e.preventDefault()
+          const movable = [...selection].filter((id) => {
+            const d = docRef.current
+            if (d.traces.some((t) => t.id === id)) return false
+            const ct = d.copper.top.find((r) => r.id === id)
+            if (ct) return ct.shape !== 'trace'
+            const cb = d.copper.bottom.find((r) => r.id === id)
+            if (cb) return cb.shape !== 'trace'
+            return true
+          })
+          if (movable.length > 0) applyDispatch({ type: 'translate-ids', ids: movable, dx, dy })
+        }
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [selection, tool, grid, outlineShape, saveNow, applyDispatch, undo, redo, changeTool])
+
+  const pickComponent = (c: LibraryComponent): void => {
+    setPlaceComponent(c)
+    setTool('place')
+  }
+
+  const syncSchToPcb = useCallback((comps: SchComponent[]): void => {
+    const existing = new Set(docRef.current.footprints.map((f) => f.ref))
+    let added = 0
+    let idx = 0
+    for (const c of comps) {
+      const libId = schKindToPcbLibId(c.kind)
+      if (!libId || existing.has(c.ref)) continue
+      const lib = findComponent(libId)
+      if (!lib) continue
+      const x = 24 + (idx % 6) * 18
+      const y = 20 + Math.floor(idx / 6) * 16
+      idx++
+      const fp = instantiateFootprint(lib, x, y, 0, c.ref)
+      fp.value = c.value
+      applyDispatch({ type: 'add-footprint', fp })
+      existing.add(c.ref)
+      added++
+    }
+    setMode('pcb')
+    setStatus('已从原理图更新 ' + added + ' 个元件到 PCB')
+  }, [applyDispatch])
+
+  const doExport = async (format: 'x1' | 'x2'): Promise<void> => {
+    setExportOpen(false)
+    const files = exportGerber(docRef.current, format)
+    const dir = await window.minihub.dialog.chooseDir()
+    if (!dir) return
+    const n = await window.minihub.fs.writeFiles(dir, files)
+    setStatus('已导出 ' + n + ' 个文件 → ' + dir)
+  }
+
+  const isOutline = tool === 'outlineRect' || tool === 'outlinePoly'
+  const hintText = routing
+    ? '走线中：左键加点 · 右键 / 双击 完成 · W 换层 · Backspace 回退 · Esc 退出'
+    : tool === 'route'
+      ? '走线：点焊盘开始 · 或按住拖到终点松手完成 · Esc 回选择'
+      : tool === 'select'
+        ? '选择：拖动元件 · 右键对象可删除 · Ctrl+Z 撤销 · F 适应画布'
+        : tool === 'place'
+          ? '放置：左键放置 · R 旋转 · 右键 / Esc 退出'
+          : tool === 'via'
+            ? '过孔：左键放置 · Esc 退出'
+            : tool === 'pad'
+              ? '焊盘：左键放置 · 选项栏设形状 / 宽高 / 孔径（0=贴片）'
+              : tool === 'outlineRect'
+              ? '矩形板框：按住拖拽，松手完成'
+              : '多边形板框：左键加点 · 右键 / 双击 闭合'
+  const counts = '元件 ' + doc.footprints.length + ' · 走线 ' + doc.traces.length + ' · 过孔 ' + doc.vias.length
+
+  return (
+    <div className="editor">
+      <div className="topbar editor-topbar">
+        <button className="icon-btn" onClick={handleBack} title="返回项目">←</button>
+        <span className="editor-name">{doc.name}</span>
+        <span className={'save-chip ' + saveState}>{saveState === 'saved' ? '已保存' : '保存中…'}</span>
+        <div className="mode-tabs">
+          <button className={mode === 'sch' ? 'on' : ''} onClick={() => setMode('sch')}>原理图</button>
+          <button className={mode === 'pcb' ? 'on' : ''} onClick={() => setMode('pcb')}>PCB</button>
+        </div>
+        {mode === 'pcb' && (
+        <>
+        <div className="tool-strip">
+          {PRIMARY_TOOLS.map((t) => {
+            const active = tool === t.id || (t.id === 'outline' && isOutline)
+            return (
+              <button
+                key={t.id}
+                className={'tool-btn' + (active ? ' active' : '')}
+                title={t.label + ' (' + t.key + ')'}
+                onClick={() => (t.id === 'outline' ? changeTool(outlineShape === 'rect' ? 'outlineRect' : 'outlinePoly') : changeTool(t.id as Tool))}
+              >
+                {t.icon}
+                <span>{t.label}</span>
+              </button>
+            )
+          })}
+        </div>
+        <div className="spacer" />
+        <button className="icon-btn" title="适应画布 (F)" onClick={() => setFitSignal((v) => v + 1)}>⤢</button>
+        <button className="icon-btn" title="撤销 (Ctrl+Z)" onClick={undo}>↶</button>
+        <button className="icon-btn" title="重做 (Ctrl+Y)" onClick={redo}>↷</button>
+        <div style={{ position: 'relative' }}>
+          <button className="btn" onClick={() => setExportOpen(!exportOpen)}>导出 Gerber ▾</button>
+          {exportOpen && (
+            <div className="menu">
+              <button className="menu-item" onClick={() => void doExport('x1')}>
+                RS-274X（X1）
+                <span className="sub">兼容性最广，含铜层 / 丝印 / 板框 / 钻孔</span>
+              </button>
+              <button className="menu-item" onClick={() => void doExport('x2')}>
+                Gerber X2
+                <span className="sub">带层属性元数据，推荐新产线</span>
+              </button>
+            </div>
+          )}
+        </div>
+        <button className="btn ghost" onClick={() => void saveNow()}>保存</button>
+        <button className={'icon-btn' + (agentOpen ? ' active' : '')} onClick={() => setAgentOpen(!agentOpen)} title="Minihub Agent">✦</button>
+        </>
+        )}
+      </div>
+
+      {mode === 'sch' ? (
+        <SchView projectId={projectId} initialDoc={initialSch} theme={theme} onSyncToPcb={syncSchToPcb} />
+      ) : (
+      <>
+      <div className="tool-options">
+        {tool === 'select' && (
+          <span className="opt-hint">左键选择 / 拖动元件 · R 旋转 · Delete 删除 · 方向键微移 · 选中走线后可拖端点微调（起点锁定）</span>
+        )}
+        {tool === 'place' && (
+          <>
+            <span className="opt-label">当前元件</span>
+            <span className="opt-value">{placeComponent ? placeComponent.name : '未选择 — 请在左侧元件库点选'}</span>
+            <span className="opt-sep" />
+            <span className="opt-hint">左键放置 · R 旋转 · 右键 / Esc 退出</span>
+          </>
+        )}
+        {tool === 'route' && (
+          <>
+            <span className="opt-label">走线层</span>
+            <div className="seg">
+              <button className={routeLayer === 'top' ? 'on' : ''} onClick={() => setRouteLayer('top')}>顶层</button>
+              <button className={routeLayer === 'bottom' ? 'on' : ''} onClick={() => setRouteLayer('bottom')}>底层</button>
+            </div>
+            <span className="opt-label">线宽</span>
+            <input className="opt-num" type="number" step={0.05} min={0.1} value={doc.rules.defaultTraceWidth} onChange={(e) => { const v = parseFloat(e.target.value); if (!Number.isNaN(v)) applyDispatch({ type: 'set-rule', key: 'defaultTraceWidth', value: v }) }} />
+            <span className="opt-unit">mm</span>
+            <span className="opt-label">拐角</span>
+            <select value={routeMode} onChange={(e) => setRouteMode(e.target.value as RouteMode)}>
+              <option value="45">45°</option>
+              <option value="90">直角</option>
+              <option value="any">任意角度</option>
+            </select>
+            <span className="opt-sep" />
+            <span className="opt-hint">点焊盘开始 · 左键加点 · W 换层打孔 · 右键结束</span>
+          </>
+        )}
+        {tool === 'via' && (
+          <>
+            <span className="opt-label">孔径</span>
+            <input className="opt-num" type="number" step={0.05} value={doc.rules.defaultViaDrill} onChange={(e) => { const v = parseFloat(e.target.value); if (!Number.isNaN(v)) applyDispatch({ type: 'set-rule', key: 'defaultViaDrill', value: v }) }} />
+            <span className="opt-label">外径</span>
+            <input className="opt-num" type="number" step={0.05} value={doc.rules.defaultViaDiameter} onChange={(e) => { const v = parseFloat(e.target.value); if (!Number.isNaN(v)) applyDispatch({ type: 'set-rule', key: 'defaultViaDiameter', value: v }) }} />
+            <span className="opt-unit">mm</span>
+            <span className="opt-sep" />
+            <span className="opt-hint">左键放置过孔</span>
+          </>
+        )}
+        {tool === 'pad' && (
+          <>
+            <span className="opt-label">形状</span>
+            <select value={padShape} onChange={(e) => setPadShape(e.target.value as 'rect' | 'circle' | 'oval')}>
+              <option value="rect">矩形</option>
+              <option value="circle">圆形</option>
+              <option value="oval">椭圆</option>
+            </select>
+            <span className="opt-label">宽</span>
+            <input className="opt-num" type="number" step={0.1} min={0.2} value={padW} onChange={(e) => { const v = parseFloat(e.target.value); if (!Number.isNaN(v)) setPadW(v) }} />
+            <span className="opt-label">高</span>
+            <input className="opt-num" type="number" step={0.1} min={0.2} value={padH} onChange={(e) => { const v = parseFloat(e.target.value); if (!Number.isNaN(v)) setPadH(v) }} />
+            <span className="opt-label">孔径</span>
+            <input className="opt-num" type="number" step={0.1} min={0} value={padDrill} onChange={(e) => { const v = parseFloat(e.target.value); if (!Number.isNaN(v)) setPadDrill(v) }} />
+            <span className="opt-unit">mm（0=贴片，&gt;0 通孔）</span>
+            <span className="opt-sep" />
+            <span className="opt-hint">左键放置焊盘</span>
+          </>
+        )}
+        {isOutline && (
+          <>
+            <span className="opt-label">形状</span>
+            <div className="seg">
+              <button className={tool === 'outlineRect' ? 'on' : ''} onClick={() => changeTool('outlineRect')}>矩形</button>
+              <button className={tool === 'outlinePoly' ? 'on' : ''} onClick={() => changeTool('outlinePoly')}>多边形</button>
+            </div>
+            <span className="opt-sep" />
+            <span className="opt-hint">{tool === 'outlineRect' ? '左键按住拖拽画矩形，松开完成 · 右键取消' : '左键加点 · 右键 / 回车 / 双击 闭合完成 · Esc 取消'}</span>
+          </>
+        )}
+        <span className="spacer" />
+        <span className="opt-label">栅格</span>
+        <select value={grid} onChange={(e) => setGrid(parseFloat(e.target.value))}>
+          {[2.5, 1, 0.5, 0.25, 0.1].map((g) => (
+            <option key={g} value={g}>{g} mm</option>
+          ))}
+        </select>
+      </div>
+
+      <div className={'hint-bar' + (routing ? ' routing' : '')}>
+        <span className="hint-dot" />
+        <span>{hintText}</span>
+      </div>
+
+      <div className="editor-body">
+        <div className="left-panel">
+          <LibraryPanel onPick={pickComponent} activeId={placeComponent?.id ?? null} />
+        </div>
+        <div className="canvas-wrap">
+          <EditorCanvas
+            doc={doc}
+            dispatch={applyDispatch}
+            tool={tool}
+            grid={grid}
+            layers={layers}
+            theme={theme}
+            placeComponent={placeComponent}
+            routeLayer={routeLayer}
+            routeMode={routeMode}
+            padOpts={{ shape: padShape, w: padW, h: padH, drill: padDrill }}
+            selection={selection}
+            setSelection={setSelection}
+            requestRef={requestRef}
+            onRoutingChange={setRouting}
+            onToolChange={changeTool}
+            fitSignal={fitSignal}
+            zoomRequest={zoomRequest}
+          />
+        </div>
+        <div className="right-panel">
+          <PropertiesPanel doc={doc} selection={selection} dispatch={applyDispatch} />
+          <LayersPanel
+            layers={layers}
+            setLayers={setLayers}
+            routeLayer={routeLayer}
+            setRouteLayer={setRouteLayer}
+            grid={grid}
+            setGrid={setGrid}
+          />
+        </div>
+        {agentOpen && <AgentPanel host={host} projectId={projectId} onClose={() => setAgentOpen(false)} />}
+      </div>
+
+      <div className="statusbar">
+        <span>{routing ? '右键 / 双击 / 回车 结束走线 · Backspace 回退 · Esc 取消' : '就绪'}</span>
+        <span className="spacer" />
+        <span>{counts}</span>
+        <span>{status}</span>
+      </div>
+      </>
+      )}
+    </div>
+  )
+}

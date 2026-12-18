@@ -1,0 +1,35 @@
+import type { Point } from './pcb'
+
+export type LibraryPadShape = 'rect' | 'circle' | 'oval'
+
+export interface LibraryPadSpec {
+  shape: LibraryPadShape
+  x: number
+  y: number
+  w: number
+  h: number
+  drill?: number
+  pin?: string
+}
+
+export interface LibraryFootprint {
+  name: string
+  pads: LibraryPadSpec[]
+  silkscreen: Point[][]
+}
+
+export interface LibraryComponent {
+  id: string
+  category: string
+  refPrefix: string
+  name: string
+  value: string
+  footprint: LibraryFootprint
+  params: Record<string, string>
+  tags: string[]
+}
+
+export interface LibraryCategory {
+  id: string
+  name: string
+}

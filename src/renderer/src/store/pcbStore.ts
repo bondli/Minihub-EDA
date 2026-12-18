@@ -1,0 +1,207 @@
+import type { PcbDocument, Footprint, Trace, Via, CopperRegion, Point, Drill, PcbRules } from '@/types/pcb'
+import type { LibraryComponent } from '@/types/library'
+import { uid } from '@/lib/geo'
+
+export type PcbAction =
+  | { type: 'load'; doc: PcbDocument }
+  | { type: 'rename'; name: string }
+  | { type: 'add-footprint'; fp: Footprint }
+  | { type: 'move-footprint'; id: string; x: number; y: number }
+  | { type: 'rotate-footprint'; id: string; delta: number }
+  | { type: 'delete-ids'; ids: string[] }
+  | { type: 'add-trace'; trace: Trace }
+  | { type: 'add-trace-point'; id: string; point: Point }
+  | { type: 'set-trace-point'; id: string; index: number; point: Point }
+  | { type: 'reshape-trace-tail'; id: string; keep: number; points: Point[] }
+  | { type: 'set-trace-points'; id: string; points: Point[] }
+  | { type: 'set-net'; target: 'pad' | 'via' | 'trace' | 'copper'; id: string; net: string }
+  | { type: 'add-via'; via: Via }
+  | { type: 'translate-ids'; ids: string[]; dx: number; dy: number }
+  | { type: 'set-outline'; polys: Point[][] }
+  | { type: 'add-copper'; region: CopperRegion }
+  | { type: 'set-drills'; drills: Drill[] }
+  | { type: 'set-rule'; key: keyof PcbRules; value: number }
+
+function touch(doc: PcbDocument): PcbDocument {
+  return { ...doc, updatedAt: Date.now() }
+}
+
+export function pcbReducer(state: PcbDocument, action: PcbAction): PcbDocument {
+  switch (action.type) {
+    case 'load':
+      return action.doc
+    case 'rename':
+      return touch({ ...state, name: action.name })
+    case 'add-footprint':
+      return touch({ ...state, footprints: [...state.footprints, action.fp] })
+    case 'move-footprint':
+      return touch({
+        ...state,
+        footprints: state.footprints.map((f) => (f.id === action.id ? { ...f, x: action.x, y: action.y } : f))
+      })
+    case 'rotate-footprint':
+      return touch({
+        ...state,
+        footprints: state.footprints.map((f) =>
+          f.id === action.id ? { ...f, rotation: (f.rotation + action.delta + 360) % 360 } : f
+        )
+      })
+    case 'delete-ids': {
+      const s = new Set(action.ids)
+      const outlineIdx = new Set<number>()
+      for (const id of action.ids) {
+        const m = /^outline:(\d+)$/.exec(id)
+        if (m) outlineIdx.add(parseInt(m[1], 10))
+      }
+      return touch({
+        ...state,
+        outline: state.outline.filter((_, i) => !outlineIdx.has(i)),
+        footprints: state.footprints.filter((f) => !s.has(f.id)),
+        traces: state.traces.filter((t) => !s.has(t.id)),
+        vias: state.vias.filter((v) => !s.has(v.id)),
+        drills: state.drills.filter((d) => !s.has(d.id)),
+        copper: {
+          top: state.copper.top.filter((r) => !s.has(r.id)),
+          bottom: state.copper.bottom.filter((r) => !s.has(r.id))
+        }
+      })
+    }
+    case 'translate-ids': {
+      const s = new Set(action.ids)
+      const outlineIdx = new Set<number>()
+      for (const id of action.ids) {
+        const m = /^outline:(\d+)$/.exec(id)
+        if (m) outlineIdx.add(parseInt(m[1], 10))
+      }
+      const move = (pts: Point[]): Point[] => pts.map((p) => ({ x: p.x + action.dx, y: p.y + action.dy }))
+      return touch({
+        ...state,
+        outline: state.outline.map((poly, i) => (outlineIdx.has(i) ? move(poly) : poly)),
+        footprints: state.footprints.map((f) => (s.has(f.id) ? { ...f, x: f.x + action.dx, y: f.y + action.dy } : f)),
+        traces: state.traces.map((t) => (s.has(t.id) ? { ...t, points: move(t.points) } : t)),
+        vias: state.vias.map((v) => (s.has(v.id) ? { ...v, x: v.x + action.dx, y: v.y + action.dy } : v)),
+        drills: state.drills.map((d) => (s.has(d.id) ? { ...d, x: d.x + action.dx, y: d.y + action.dy } : d)),
+        copper: {
+          top: state.copper.top.map((r) => (s.has(r.id) ? { ...r, points: move(r.points) } : r)),
+          bottom: state.copper.bottom.map((r) => (s.has(r.id) ? { ...r, points: move(r.points) } : r))
+        }
+      })
+    }
+    case 'add-trace':
+      return touch({ ...state, traces: [...state.traces, action.trace] })
+    case 'add-trace-point':
+      return touch({
+        ...state,
+        traces: state.traces.map((t) => (t.id === action.id ? { ...t, points: [...t.points, action.point] } : t))
+      })
+    case 'set-trace-point':
+      return touch({
+        ...state,
+        traces: state.traces.map((t) =>
+          t.id === action.id ? { ...t, points: t.points.map((p, i) => (i === action.index ? action.point : p)) } : t
+        )
+      })
+    case 'reshape-trace-tail':
+      return touch({
+        ...state,
+        traces: state.traces.map((t) =>
+          t.id === action.id ? { ...t, points: [...t.points.slice(0, action.keep), ...action.points] } : t
+        )
+      })
+    case 'set-trace-points':
+      return touch({
+        ...state,
+        traces: state.traces.map((t) => (t.id === action.id ? { ...t, points: action.points } : t))
+      })
+    case 'set-net': {
+      switch (action.target) {
+        case 'pad':
+          return touch({
+            ...state,
+            footprints: state.footprints.map((f) => ({
+              ...f,
+              pads: f.pads.map((p) => (p.id === action.id ? { ...p, net: action.net || undefined } : p))
+            }))
+          })
+        case 'via':
+          return touch({ ...state, vias: state.vias.map((v) => (v.id === action.id ? { ...v, net: action.net } : v)) })
+        case 'trace':
+          return touch({ ...state, traces: state.traces.map((t) => (t.id === action.id ? { ...t, net: action.net } : t)) })
+        case 'copper':
+          return touch({
+            ...state,
+            copper: {
+              top: state.copper.top.map((r) => (r.id === action.id ? { ...r, net: action.net || undefined } : r)),
+              bottom: state.copper.bottom.map((r) => (r.id === action.id ? { ...r, net: action.net || undefined } : r))
+            }
+          })
+        default:
+          return state
+      }
+    }
+    case 'add-via':
+      return touch({ ...state, vias: [...state.vias, action.via] })
+    case 'set-outline':
+      return touch({ ...state, outline: action.polys })
+    case 'add-copper': {
+      const layer = action.region.layer
+      return touch({ ...state, copper: { ...state.copper, [layer]: [...state.copper[layer], action.region] } })
+    }
+    case 'set-drills':
+      return touch({ ...state, drills: action.drills })
+    case 'set-rule':
+      return touch({ ...state, rules: { ...state.rules, [action.key]: action.value } })
+    default:
+      return state
+  }
+}
+
+export function newDocument(name: string): PcbDocument {
+  return {
+    format: 'minihub-pcb',
+    version: 1,
+    name,
+    updatedAt: Date.now(),
+    outline: [],
+    copper: { top: [], bottom: [] },
+    footprints: [],
+    traces: [],
+    vias: [],
+    drills: [],
+    rules: {
+      defaultTraceWidth: 0.3,
+      defaultClearance: 0.2,
+      defaultViaDrill: 0.4,
+      defaultViaDiameter: 0.8
+    }
+  }
+}
+
+export function instantiateFootprint(
+  lib: LibraryComponent,
+  x: number,
+  y: number,
+  rotation: number,
+  ref: string
+): Footprint {
+  return {
+    id: uid('fp-'),
+    libraryId: lib.id,
+    ref,
+    value: lib.value,
+    x,
+    y,
+    rotation,
+    pads: lib.footprint.pads.map((p, i) => ({
+      id: uid('pad-'),
+      shape: p.shape,
+      x: p.x,
+      y: p.y,
+      w: p.w,
+      h: p.h,
+      drill: p.drill,
+      pin: p.pin ?? String(i + 1)
+    })),
+    silkscreen: lib.footprint.silkscreen.map((poly) => ({ points: poly.map((pt) => ({ ...pt })) }))
+  }
+}

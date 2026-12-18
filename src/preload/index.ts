@@ -1,0 +1,31 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type { MinihubAPI } from './api'
+
+const api: MinihubAPI = {
+  projects: {
+    list: () => ipcRenderer.invoke('projects:list'),
+    create: (name) => ipcRenderer.invoke('projects:create', name),
+    load: (id) => ipcRenderer.invoke('projects:load', id),
+    save: (id, doc) => ipcRenderer.invoke('projects:save', id, doc),
+    loadSch: (id) => ipcRenderer.invoke('projects:load-sch', id),
+    saveSch: (id, doc) => ipcRenderer.invoke('projects:save-sch', id, doc),
+    rename: (id, name) => ipcRenderer.invoke('projects:rename', id, name),
+    remove: (id) => ipcRenderer.invoke('projects:remove', id)
+  },
+  dialog: {
+    openFiles: () => ipcRenderer.invoke('dialog:open-files'),
+    chooseDir: () => ipcRenderer.invoke('dialog:choose-dir')
+  },
+  fs: {
+    writeFiles: (dir, files) => ipcRenderer.invoke('fs:write-files', dir, files)
+  },
+  auth: {
+    current: () => ipcRenderer.invoke('auth:current'),
+    register: (name, password) => ipcRenderer.invoke('auth:register', name, password),
+    login: (name, password) => ipcRenderer.invoke('auth:login', name, password),
+    logout: () => ipcRenderer.invoke('auth:logout'),
+    reset: () => ipcRenderer.invoke('auth:reset')
+  }
+}
+
+contextBridge.exposeInMainWorld('minihub', api)
