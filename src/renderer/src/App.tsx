@@ -27,10 +27,21 @@ export default function App(): JSX.Element {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
+    try {
+      void window.minihub.windowCtl.setThemeSource(theme)
+    } catch {
+      /* preload 未提供时忽略 */
+    }
   }, [theme])
 
   useEffect(() => {
     document.documentElement.setAttribute('data-bg', bgStyle)
+    const material = bgStyle === 'black' ? 'none' : 'acrylic'
+    try {
+      void window.minihub.windowCtl.setBgMaterial(material)
+    } catch {
+      /* preload 未提供时忽略 */
+    }
   }, [bgStyle])
 
   useEffect(() => {

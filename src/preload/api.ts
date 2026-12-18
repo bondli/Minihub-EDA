@@ -35,6 +35,10 @@ export interface MinihubAPI {
   fs: {
     writeFiles(dir: string, files: { name: string; content: string }[]): Promise<number>
   }
+  windowCtl: {
+    setBgMaterial(material: 'mica' | 'acrylic' | 'tabbed' | 'auto' | 'none'): Promise<boolean>
+    setThemeSource(theme: 'dark' | 'light'): Promise<boolean>
+  }
   auth: {
     current(): Promise<AuthUser | null>
     register(name: string, password: string): Promise<AuthUser>

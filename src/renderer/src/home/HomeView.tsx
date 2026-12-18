@@ -5,6 +5,14 @@ import type { ProjectSummary, AuthUser } from '@/types/ipc'
 import ImportDialog from '@/gerber/ImportDialog'
 import { sampleDocument } from './sample'
 import logo from '@/assets/logo.png'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Plus, Upload, Sparkles, Sun, Moon, Pencil, Trash2, Layers, Replace, Bot, FolderOpen } from 'lucide-react'
 import '@/styles/home.css'
 
 interface HomeViewProps {
@@ -20,18 +28,21 @@ interface HomeViewProps {
 function NameModal({ title, initial, onConfirm, onClose }: { title: string; initial: string; onConfirm: (n: string) => void; onClose: () => void }): JSX.Element {
   const [v, setV] = useState(initial)
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <h3>{title}</h3>
-        <div className="field" style={{ marginTop: 12 }}>
-          <input type="text" value={v} autoFocus onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && v.trim() && onConfirm(v.trim())} />
+    <Dialog open onOpenChange={(o) => { if (!o) onClose() }}>
+      <DialogContent className='sm:max-w-md'>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+        </DialogHeader>
+        <div className='grid gap-2'>
+          <Label htmlFor='proj-name'>项目名称</Label>
+          <Input id='proj-name' autoFocus value={v} placeholder='例如：风扇调速板' onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && v.trim() && onConfirm(v.trim())} />
         </div>
-        <div className="row" style={{ justifyContent: 'flex-end' }}>
-          <button className="btn" onClick={onClose}>取消</button>
-          <button className="btn primary" disabled={!v.trim()} onClick={() => onConfirm(v.trim())}>确定</button>
-        </div>
-      </div>
-    </div>
+        <DialogFooter>
+          <Button variant='outline' onClick={onClose}>取消</Button>
+          <Button disabled={!v.trim()} onClick={() => onConfirm(v.trim())}>确定</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -275,115 +286,134 @@ export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onO
   const latest = projects[0]?.updatedAt ?? 0
 
   return (
-    <div className="home">
-      <div className="topbar">
-        <div className="brand">
-          <img className="brand-logo" src={logo} alt="Minihub EDA" />
-          Minihub EDA
+    <div className='home flex h-full flex-col'>
+      <header className='topbar flex items-center gap-2 px-5 py-3'>
+        <div className='flex items-center gap-2'>
+          <img className='brand-logo' src={logo} alt='Minihub EDA' />
+          <span className='text-sm font-semibold tracking-wide'>Minihub EDA</span>
+          <Badge variant='secondary' className='ml-1 text-[10px]'>v0.1.0</Badge>
         </div>
-        <div className="spacer" />
-        <select className="bg-select" value={bgStyle} onChange={(e) => onBgStyle(e.target.value as 'black' | 'soft' | 'glass')} title="窗口背景样式">
-          <option value="black">背景 · 原版黑</option>
-          <option value="soft">背景 · 半透明</option>
-          <option value="glass">背景 · 高透明</option>
-        </select>
-        <button className="btn ghost" onClick={onToggleTheme}>{theme === 'dark' ? '浅色' : '深色'}</button>
-        <button className="btn" onClick={() => setImportOpen(true)}>导入 Gerber</button>
-        <button className="btn primary" onClick={() => setNewOpen(true)}>新建项目</button>
-        <button className="account-chip" onClick={onAccount} title="我的">
-          <span className="avatar">{user.name.slice(0, 1).toUpperCase()}</span>
-          <span className="account-chip-name">{user.name}</span>
-        </button>
-      </div>
+        <div className='flex-1' />
+        <Select value={bgStyle} onValueChange={(v) => onBgStyle(v as 'black' | 'soft' | 'glass')}>
+          <SelectTrigger className='h-8 w-[142px] text-xs' title='窗口背景样式'><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value='black'>背景 · 原版黑</SelectItem>
+            <SelectItem value='soft'>背景 · 半透明</SelectItem>
+            <SelectItem value='glass'>背景 · 玻璃</SelectItem>
+          </SelectContent>
+        </Select>
+        <Button variant='ghost' size='sm' onClick={onToggleTheme}>
+          {theme === 'dark' ? <Sun /> : <Moon />}
+          {theme === 'dark' ? '浅色' : '深色'}
+        </Button>
+        <Button variant='outline' size='sm' onClick={() => setImportOpen(true)}><Upload />导入 Gerber</Button>
+        <Button size='sm' onClick={() => setNewOpen(true)}><Plus />新建项目</Button>
+        <Button variant='ghost' size='sm' className='rounded-full pl-1 pr-3' onClick={onAccount} title='我的'>
+          <span className='flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-[var(--accent)] to-[#9a6cff] text-[11px] font-bold text-white'>{user.name.slice(0, 1).toUpperCase()}</span>
+          <span className='max-w-[96px] truncate'>{user.name}</span>
+        </Button>
+      </header>
 
-      <div className="home-main">
-        <section className="hero">
-          <div className="hero-main">
-            <div className="hero-kicker">板级 EDA · 轻量 · 本地</div>
+      <main className='home-main flex-1 overflow-y-auto px-10 py-7'>
+        <Card className='hero mb-6'>
+          <div className='hero-main'>
+            <Badge variant='secondary' className='mb-3 border-[#6c8cff33] bg-[color:var(--accent-soft)] text-primary'>板级 EDA · 轻量 · 本地</Badge>
             <h1>{greet}，{user.name}</h1>
-            <p>画板、走线、放元件，导入导出 Gerber —— 都在一个窗口里完成。</p>
-            <div className="hero-actions">
-              <button className="btn primary big" onClick={() => setNewOpen(true)}>＋ 新建项目</button>
-              <button className="btn big" onClick={() => setImportOpen(true)}>导入 Gerber / ZIP</button>
-              <button className="btn big ghost" onClick={() => void createSample()}>创建示例板</button>
+            <p>画板、走线、放元件，导入导出 Gerber；内置 Agent 帮你看板、检查、改线 —— 都在一个窗口里完成。</p>
+            <div className='hero-actions'>
+              <Button size='lg' onClick={() => setNewOpen(true)}><Plus />新建项目</Button>
+              <Button size='lg' variant='outline' onClick={() => setImportOpen(true)}><Upload />导入 Gerber / ZIP</Button>
+              <Button size='lg' variant='ghost' onClick={() => void createSample()}><Sparkles />创建示例板</Button>
             </div>
           </div>
-          <div className="hero-stats">
-            <div className="stat"><b>{projects.length}</b><span>项目</span></div>
-            <div className="stat"><b>{totalFootprints}</b><span>元件</span></div>
-            <div className="stat"><b>{totalTraces}</b><span>走线</span></div>
-            <div className="stat"><b>{latest ? fmtDate(latest).slice(5, 16) : '—'}</b><span>最近更新</span></div>
+          <div className='hero-stats'>
+            {([
+              ['项目', String(projects.length)],
+              ['元件', String(totalFootprints)],
+              ['走线', String(totalTraces)],
+              ['最近更新', latest ? fmtDate(latest).slice(5, 16) : '—']
+            ] as [string, string][]).map(([label, value]) => (
+              <Card key={label} className='stat flex flex-col justify-center gap-1 rounded-xl border-border bg-[var(--bg-panel)] px-4 py-3'>
+                <b>{value}</b>
+                <span>{label}</span>
+              </Card>
+            ))}
           </div>
-        </section>
+        </Card>
 
         {error && (
-          <div className="error-banner" onClick={() => setError('')} title="点击关闭">
+          <div className='error-banner' onClick={() => setError('')} title='点击关闭'>
             操作失败：{error}
           </div>
         )}
 
-        <div className="section-head">
-          <span className="section-title">项目</span>
-          <span className="section-sub">{projects.length} 个项目 · 数据保存在本机</span>
+        <div className='section-head mb-3.5 mt-1.5 flex items-baseline gap-3'>
+          <span className='flex items-center gap-2 text-base font-semibold'><FolderOpen className='h-4 w-4 text-primary' />项目</span>
+          <span className='section-sub text-[12.5px] text-muted-foreground'>{projects.length} 个项目 · 数据保存在本机</span>
         </div>
 
         {projects.length === 0 ? (
-          <div className="empty-state">
-            <div className="big">◻</div>
-            <p style={{ color: 'var(--text-dim)' }}>还没有项目</p>
-            <p>点击「新建项目」开始画板，或「导入 Gerber」把已有的 Gerber 转成可编辑的板子。</p>
-          </div>
+          <Card className='flex flex-col items-center gap-2 border-dashed border-border bg-transparent px-6 py-14 text-center'>
+            <div className='grid h-12 w-12 place-items-center rounded-xl bg-[color:var(--accent-soft)] text-primary'><Layers className='h-6 w-6' /></div>
+            <p className='text-sm font-medium'>还没有项目</p>
+            <p className='max-w-md text-xs leading-relaxed text-muted-foreground'>点击「新建项目」开始画板，或「导入 Gerber」把已有的 Gerber 转成可编辑的板子。</p>
+            <Button size='sm' className='mt-2' onClick={() => setNewOpen(true)}><Plus />新建项目</Button>
+          </Card>
         ) : (
-          <div className="card-grid">
+          <div className='card-grid'>
             {projects.map((p) => (
-              <div className="card project-card" key={p.id} onClick={() => void openProject(p.id)}>
+              <Card key={p.id} className='group flex cursor-pointer flex-col overflow-hidden p-0 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary hover:shadow-xl' onClick={() => void openProject(p.id)}>
                 <BoardPreview preview={p.preview} />
-                <div className="card-body">
-                  <div className="card-title">{p.name}</div>
-                  <div className="card-date">更新于 {fmtDate(p.updatedAt)}</div>
-                  <div className="card-meta">
-                    <span className="meta-chip">{p.stats.footprints} 元件</span>
-                    <span className="meta-chip">{p.stats.traces} 走线</span>
-                    <span className="meta-chip">{p.stats.copper} 铜区</span>
+                <div className='flex flex-1 flex-col px-4 pb-2 pt-3.5'>
+                  <div className='flex items-center justify-between gap-2'>
+                    <CardTitle className='truncate text-sm'>{p.name}</CardTitle>
+                  </div>
+                  <div className='mt-1 text-[11.5px] text-muted-foreground'>更新于 {fmtDate(p.updatedAt)}</div>
+                  <div className='mt-2.5 flex flex-wrap gap-1.5'>
+                    <Badge variant='secondary' className='font-normal'>{p.stats.footprints} 元件</Badge>
+                    <Badge variant='secondary' className='font-normal'>{p.stats.traces} 走线</Badge>
+                    <Badge variant='secondary' className='font-normal'>{p.stats.copper} 铜区</Badge>
                   </div>
                 </div>
-                <div className="card-actions" onClick={(e) => e.stopPropagation()}>
-                  <button className="btn" onClick={() => setRenameTarget(p)}>重命名</button>
-                  <button
-                    className={'btn ' + (confirmId === p.id ? 'danger' : 'ghost')}
-                    onClick={() => void deleteProject(p.id)}
-                  >
-                    {confirmId === p.id ? '确认删除？' : '删除'}
-                  </button>
+                <div className='flex gap-1 px-3 pb-3' onClick={(e) => e.stopPropagation()}>
+                  <Button size='sm' variant='ghost' className='h-7 px-2 text-xs text-muted-foreground' onClick={() => setRenameTarget(p)}><Pencil className='h-3.5 w-3.5' />重命名</Button>
+                  <Button size='sm' variant={confirmId === p.id ? 'destructive' : 'ghost'} className={'h-7 px-2 text-xs ' + (confirmId === p.id ? '' : 'text-muted-foreground')} onClick={() => void deleteProject(p.id)}>
+                    <Trash2 className='h-3.5 w-3.5' />{confirmId === p.id ? '确认删除？' : '删除'}
+                  </Button>
                 </div>
-              </div>
+              </Card>
             ))}
           </div>
         )}
 
-        <div className="feature-row">
-          <div className="feature-card">
-            <div className="feature-ico">◫</div>
-            <div className="feature-title">元件库</div>
-            <div className="feature-desc">17 个内置封装（0603 / 0805 / SOIC-8 / SOT-23 / 排针…），按分类浏览、带封装预览。</div>
-          </div>
-          <div className="feature-card">
-            <div className="feature-ico">⇄</div>
-            <div className="feature-title">Gerber 导入 / 导出</div>
-            <div className="feature-desc">支持 ZIP 导入、钻孔表检测；导出 RS-274X 与 Gerber X2，含 Excellon 钻孔。</div>
-          </div>
-          <div className="feature-card">
-            <div className="feature-ico">✦</div>
-            <div className="feature-title">内置 Agent</div>
-            <div className="feature-desc">接口已预留（读板 / 改线 / 放元件 / 测试），编辑器右上角已留入口。</div>
-          </div>
+        <div className='mt-7 grid gap-3.5 md:grid-cols-3'>
+          {[
+            { icon: Layers, title: '元件库 · 自定义', desc: '17 个内置封装（0603 / 0805 / SOIC-8 / SOT-23 / 排针…），支持搜索与分类；也可以画自己的焊盘做自定义元件。' },
+            { icon: Replace, title: 'Gerber 导入 / 导出', desc: '支持 ZIP 导入与钻孔表检测；导出 RS-274X 与 Gerber X2，含 Excellon 钻孔。' },
+            { icon: Bot, title: '内置 Agent', desc: '18 个工具：读板、设计检查、走线、放元件、改网络；可接 OpenAI 兼容模型，亦可离线指令模式。' }
+          ].map((f) => (
+            <Card key={f.title} className='p-0 shadow-none'>
+              <CardHeader className='flex-row items-center gap-3 space-y-0 px-4 pb-2 pt-4'>
+                <div className='grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[color:var(--accent-soft)] text-primary'><f.icon className='h-[18px] w-[18px]' /></div>
+                <CardTitle className='text-[13.5px]'>{f.title}</CardTitle>
+              </CardHeader>
+              <CardContent className='px-4 pb-4 pt-0 text-xs leading-relaxed text-muted-foreground'>{f.desc}</CardContent>
+            </Card>
+          ))}
         </div>
-      </div>
+      </main>
 
-      {newOpen && <NameModal title="新建项目" initial="" onConfirm={(n) => void createProject(n)} onClose={() => setNewOpen(false)} />}
-      {renameTarget && <NameModal title="重命名项目" initial={renameTarget.name} onConfirm={(n) => void renameProject(n)} onClose={() => setRenameTarget(null)} />}
+      {newOpen && <NameModal title='新建项目' initial='' onConfirm={(n) => void createProject(n)} onClose={() => setNewOpen(false)} />}
+      {renameTarget && <NameModal title='重命名项目' initial={renameTarget.name} onConfirm={(n) => void renameProject(n)} onClose={() => setRenameTarget(null)} />}
       {importOpen && <ImportDialog onDone={(n, d) => void handleImportDone(n, d)} onClose={() => setImportOpen(false)} />}
-      {busy && <div className="modal-backdrop"><div className="modal" style={{ width: 260 }}>处理中…</div></div>}
+      {busy && (
+        <Dialog open>
+          <DialogContent className='pointer-events-none flex w-[260px] max-w-[260px] items-center justify-center gap-2 p-5 text-sm shadow-xl'>
+            <span className='h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary border-t-transparent' />
+            处理中…
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   )
 }

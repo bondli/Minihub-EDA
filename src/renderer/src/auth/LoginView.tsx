@@ -1,6 +1,12 @@
 import { useState } from 'react'
 import type { AuthUser } from '@/types/ipc'
 import logo from '@/assets/logo.png'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { AlertCircle, Loader2, LogIn, UserPlus } from 'lucide-react'
 import '@/styles/auth.css'
 
 interface LoginViewProps {
@@ -44,50 +50,75 @@ export default function LoginView({ onDone }: LoginViewProps): JSX.Element {
     }
   }
 
+  const enter = (e: React.KeyboardEvent<HTMLInputElement>): void => {
+    if (e.key === 'Enter') void submit()
+  }
+
   return (
-    <div className="auth-page">
-      <div className="auth-card">
-        <div className="auth-brand">
-          <img className="brand-logo" src={logo} alt="Minihub EDA" />
-          <span>Minihub EDA</span>
-        </div>
-        <div className="auth-title">{mode === 'login' ? '登录' : '注册账户'}</div>
-        <div className="auth-sub">本机离线账户 · 账号数据只保存在这台电脑上</div>
+    <div className='auth-page'>
+      <Card className='w-full max-w-[400px] shadow-2xl'>
+        <CardHeader className='items-center gap-2 pb-2 text-center'>
+          <img className='brand-logo !h-12 !w-12 !rounded-2xl' src={logo} alt='Minihub EDA' />
+          <CardTitle className='text-xl'>Minihub EDA</CardTitle>
+          <CardDescription>本机离线账户 · 账号数据只保存在这台电脑上</CardDescription>
+        </CardHeader>
+        <CardContent className='space-y-4 pt-1'>
+          <Tabs
+            value={mode}
+            onValueChange={(v) => {
+              setMode(v as 'login' | 'register')
+              setErr('')
+            }}
+          >
+            <TabsList className='grid w-full grid-cols-2'>
+              <TabsTrigger value='login'>登录</TabsTrigger>
+              <TabsTrigger value='register'>注册</TabsTrigger>
+            </TabsList>
+          </Tabs>
 
-        <div className="auth-tabs">
-          <button className={mode === 'login' ? 'on' : ''} onClick={() => { setMode('login'); setErr('') }}>登录</button>
-          <button className={mode === 'register' ? 'on' : ''} onClick={() => { setMode('register'); setErr('') }}>注册</button>
-        </div>
-
-        <div className="auth-form">
-          <div className="field">
-            <label>用户名</label>
-            <input type="text" value={name} placeholder="2 - 24 个字符" autoFocus onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void submit()} />
+          <div className='grid gap-2'>
+            <Label htmlFor='login-name'>用户名</Label>
+            <Input id='login-name' type='text' autoFocus value={name} placeholder='2 - 24 个字符' onChange={(e) => setName(e.target.value)} onKeyDown={enter} />
           </div>
-          <div className="field">
-            <label>密码</label>
-            <input type="password" value={pass} placeholder="至少 6 位" onChange={(e) => setPass(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void submit()} />
+          <div className='grid gap-2'>
+            <Label htmlFor='login-pass'>密码</Label>
+            <Input id='login-pass' type='password' value={pass} placeholder='至少 6 位' onChange={(e) => setPass(e.target.value)} onKeyDown={enter} />
           </div>
           {mode === 'register' && (
-            <div className="field">
-              <label>确认密码</label>
-              <input type="password" value={pass2} placeholder="再输入一次" onChange={(e) => setPass2(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void submit()} />
+            <div className='grid gap-2'>
+              <Label htmlFor='login-pass2'>确认密码</Label>
+              <Input id='login-pass2' type='password' value={pass2} placeholder='再输入一次' onChange={(e) => setPass2(e.target.value)} onKeyDown={enter} />
             </div>
           )}
-          {err && <div className="auth-error">{err}</div>}
-          <button className="btn primary auth-submit" disabled={busy} onClick={() => void submit()}>
+          {err && (
+            <div className='flex items-start gap-2 rounded-lg border border-[color:var(--danger)] px-3 py-2 text-xs text-[color:var(--danger)]'>
+              <AlertCircle className='mt-0.5 h-3.5 w-3.5 shrink-0' />
+              <span>{err}</span>
+            </div>
+          )}
+          <Button className='w-full' size='lg' disabled={busy} onClick={() => void submit()}>
+            {busy ? <Loader2 className='animate-spin' /> : mode === 'login' ? <LogIn /> : <UserPlus />}
             {busy ? '处理中…' : mode === 'login' ? '登录' : '注册并登录'}
-          </button>
-        </div>
-
-        <div className="auth-foot">
-          本机账户 · 首次使用请点上面的「注册」
-          <br />
-          <button className="auth-link" onClick={() => { void window.minihub.auth.reset().then(() => { setErr(''); setMode('register'); setPass(''); setPass2('') }) }}>
-            清空本机账户（忘记密码时使用）
-          </button>
-        </div>
-      </div>
+          </Button>
+          <div className='text-center text-[11.5px] leading-relaxed text-muted-foreground'>
+            本机账户 · 首次使用请点上面的「注册」
+            <br />
+            <button
+              className='mt-1 text-[11.5px] text-muted-foreground underline-offset-4 transition-colors hover:text-primary hover:underline'
+              onClick={() => {
+                void window.minihub.auth.reset().then(() => {
+                  setErr('')
+                  setMode('register')
+                  setPass('')
+                  setPass2('')
+                })
+              }}
+            >
+              清空本机账户（忘记密码时使用）
+            </button>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   )
 }

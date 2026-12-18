@@ -1,4 +1,4 @@
-import { app, BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, nativeTheme, shell } from 'electron'
 import { join } from 'path'
 import { existsSync } from 'fs'
 import { registerProjectIpc } from './projects'
@@ -33,11 +33,24 @@ function createWindow(): void {
   })
 
   if (process.platform === 'win32') {
-    try {
-      win.setBackgroundMaterial('acrylic')
-    } catch {
-      /* 旧版 Windows 不支持亚克力，忽略 */
+    const applyMaterial = (m: string): boolean => {
+      try {
+        if (m === 'mica' || m === 'acrylic' || m === 'tabbed' || m === 'auto' || m === 'none') {
+          win.setBackgroundMaterial(m)
+          return true
+        }
+      } catch {
+        /* 旧版 Windows 不支持系统材质，忽略 */
+      }
+      return false
     }
+    const mat = process.env.MINIHUB_BG_MATERIAL
+    applyMaterial(mat === 'mica' || mat === 'none' ? mat : 'acrylic')
+    ipcMain.handle('window:bg-material', (_e, m: string) => applyMaterial(String(m)))
+    ipcMain.handle('window:theme', (_e, t: string) => {
+      nativeTheme.themeSource = t === 'light' ? 'light' : 'dark'
+      return true
+    })
   }
   win.on('ready-to-show', () => win.show())
   win.webContents.setWindowOpenHandler((details) => {

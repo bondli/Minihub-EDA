@@ -1,5 +1,11 @@
 import type { AuthUser } from '@/types/ipc'
 import logo from '@/assets/logo.png'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { Separator } from '@/components/ui/separator'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { ArrowLeft, LogOut, Moon, Sun } from 'lucide-react'
 import '@/styles/auth.css'
 
 interface AccountViewProps {
@@ -20,30 +26,46 @@ function fmtDate(ts: number): string {
 
 export default function AccountView({ user, onBack, onLogout, onToggleTheme, bgStyle, onBgStyle, theme }: AccountViewProps): JSX.Element {
   return (
-    <div className="account-page">
-      <div className="topbar">
-        <button className="icon-btn" onClick={onBack} title="返回">←</button>
-        <span className="brand"><img className="brand-logo" src={logo} alt="Minihub EDA" />Minihub EDA</span>
-        <div className="spacer" />
-        <select className="bg-select" value={bgStyle} onChange={(e) => onBgStyle(e.target.value as 'black' | 'soft' | 'glass')} title="窗口背景样式">
-          <option value="black">背景 · 原版黑</option>
-          <option value="soft">背景 · 半透明</option>
-          <option value="glass">背景 · 高透明</option>
-        </select>
-        <button className="btn ghost" onClick={onToggleTheme}>{theme === 'dark' ? '浅色' : '深色'}</button>
+    <div className='account-page flex h-full flex-col'>
+      <div className='topbar flex items-center gap-2 px-5 py-3'>
+        <Button variant='ghost' size='icon' onClick={onBack} title='返回'><ArrowLeft className='h-4 w-4' /></Button>
+        <span className='flex items-center gap-2 text-sm font-semibold tracking-wide'>
+          <img className='brand-logo' src={logo} alt='Minihub EDA' />
+          Minihub EDA
+        </span>
+        <div className='flex-1' />
+        <Select value={bgStyle} onValueChange={(v) => onBgStyle(v as 'black' | 'soft' | 'glass')}>
+          <SelectTrigger className='h-8 w-[142px] text-xs' title='窗口背景样式'><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value='black'>背景 · 原版黑</SelectItem>
+            <SelectItem value='soft'>背景 · 半透明</SelectItem>
+            <SelectItem value='glass'>背景 · 玻璃</SelectItem>
+          </SelectContent>
+        </Select>
+        <Button variant='ghost' size='sm' onClick={onToggleTheme}>
+          {theme === 'dark' ? <Sun /> : <Moon />}
+          {theme === 'dark' ? '浅色' : '深色'}
+        </Button>
       </div>
-      <div className="account-main">
-        <div className="account-card">
-          <div className="account-avatar">{user.name.slice(0, 1).toUpperCase()}</div>
-          <div className="account-name">{user.name}</div>
-          <div className="account-tag">本机账户 · 离线模式</div>
-          <div className="account-rows">
-            <div className="account-row"><span>注册时间</span><b>{fmtDate(user.createdAt)}</b></div>
-            <div className="account-row"><span>存储位置</span><b>本机应用数据目录</b></div>
-            <div className="account-row"><span>云端同步</span><b>尚未接入（服务器上线后开放）</b></div>
-          </div>
-          <button className="btn danger account-logout" onClick={onLogout}>退出登录</button>
-        </div>
+      <div className='flex flex-1 items-start justify-center overflow-y-auto p-10'>
+        <Card className='w-full max-w-md'>
+          <CardHeader className='items-center gap-2 text-center'>
+            <div className='flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br from-[var(--accent)] to-[#9a6cff] text-2xl font-bold text-white shadow-lg'>
+              {user.name.slice(0, 1).toUpperCase()}
+            </div>
+            <CardTitle className='text-lg'>{user.name}</CardTitle>
+            <Badge variant='secondary'>本机账户 · 离线模式</Badge>
+          </CardHeader>
+          <CardContent>
+            <div className='space-y-2.5 text-[13px]'>
+              <div className='flex items-center justify-between gap-3'><span className='text-muted-foreground'>注册时间</span><b className='font-medium'>{fmtDate(user.createdAt)}</b></div>
+              <div className='flex items-center justify-between gap-3'><span className='text-muted-foreground'>存储位置</span><b className='font-medium'>本机应用数据目录</b></div>
+              <div className='flex items-center justify-between gap-3'><span className='text-muted-foreground'>云端同步</span><b className='font-medium'>尚未接入（服务器上线后开放）</b></div>
+            </div>
+            <Separator className='my-5' />
+            <Button variant='destructive' className='w-full' onClick={onLogout}><LogOut />退出登录</Button>
+          </CardContent>
+        </Card>
       </div>
     </div>
   )

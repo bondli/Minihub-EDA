@@ -219,7 +219,9 @@ export default function SchCanvas(props: SchCanvasProps): JSX.Element {
       const sx = (x: number): number => v.offsetX + x * v.scale
       const sy = (y: number): number => v.offsetY + y * v.scale
       const bgAttr = document.documentElement.getAttribute('data-bg') || 'black'
-      const bgFill = p.theme === 'dark' && bgAttr !== 'black' ? (bgAttr === 'glass' ? 'rgba(16, 25, 36, 0.30)' : 'rgba(16, 22, 32, 0.50)') : pal.bg
+      const bgFill = p.theme === 'dark'
+    ? (bgAttr === 'black' ? pal.bg : bgAttr === 'glass' ? 'rgba(16, 25, 36, 0.20)' : 'rgba(16, 22, 32, 0.48)')
+    : (bgAttr === 'black' ? pal.bg : bgAttr === 'glass' ? 'rgba(240, 243, 248, 0.34)' : 'rgba(240, 243, 248, 0.64)')
       ctx.clearRect(0, 0, W, H)
       ctx.fillStyle = bgFill
       ctx.fillRect(0, 0, W, H)

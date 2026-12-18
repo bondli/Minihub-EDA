@@ -19,6 +19,10 @@ const api: MinihubAPI = {
   fs: {
     writeFiles: (dir, files) => ipcRenderer.invoke('fs:write-files', dir, files)
   },
+  windowCtl: {
+    setBgMaterial: (material) => ipcRenderer.invoke('window:bg-material', material),
+    setThemeSource: (theme) => ipcRenderer.invoke('window:theme', theme)
+  },
   auth: {
     current: () => ipcRenderer.invoke('auth:current'),
     register: (name, password) => ipcRenderer.invoke('auth:register', name, password),

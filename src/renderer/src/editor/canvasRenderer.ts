@@ -71,7 +71,9 @@ export function renderPcb(
   const W = ctx.canvas.width / dpr
   const H = ctx.canvas.height / dpr
   const bgAttr = document.documentElement.getAttribute('data-bg') || 'black'
-  const bgFill = opts.theme === 'dark' && bgAttr !== 'black' ? (bgAttr === 'glass' ? 'rgba(16, 25, 36, 0.30)' : 'rgba(16, 22, 32, 0.50)') : pal.bg
+  const bgFill = opts.theme === 'dark'
+    ? (bgAttr === 'black' ? pal.bg : bgAttr === 'glass' ? 'rgba(16, 25, 36, 0.20)' : 'rgba(16, 22, 32, 0.48)')
+    : (bgAttr === 'black' ? pal.bg : bgAttr === 'glass' ? 'rgba(240, 243, 248, 0.34)' : 'rgba(240, 243, 248, 0.64)')
   const sx = (x: number): number => view.offsetX + x * view.scale
   const sy = (y: number): number => view.offsetY + y * view.scale
 
