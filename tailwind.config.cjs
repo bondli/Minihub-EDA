@@ -11,7 +11,7 @@ module.exports = {
         card: { DEFAULT: 'var(--bg-elev)', foreground: 'var(--text)' },
         popover: { DEFAULT: 'var(--bg-elev)', foreground: 'var(--text)' },
         primary: { DEFAULT: 'var(--accent)', foreground: '#ffffff' },
-        secondary: { DEFAULT: 'var(--bg-elev)', foreground: 'var(--text)' },
+        secondary: { DEFAULT: 'var(--chip-bg)', foreground: 'var(--text)' },
         muted: { DEFAULT: 'var(--bg-panel)', foreground: 'var(--text-dim)' },
         accent: { DEFAULT: 'var(--accent-soft)', foreground: 'var(--text)' },
         destructive: { DEFAULT: 'var(--danger)', foreground: '#ffffff' },

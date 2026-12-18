@@ -11,7 +11,7 @@ const buttonVariants = cva(
         default: 'bg-primary text-primary-foreground shadow-sm hover:brightness-110 active:brightness-95',
         destructive: 'bg-destructive text-destructive-foreground shadow-sm hover:brightness-110',
         outline: 'border border-border bg-transparent text-foreground hover:bg-accent hover:border-primary',
-        secondary: 'bg-secondary text-secondary-foreground border border-border/60 hover:brightness-125',
+        secondary: 'bg-secondary text-secondary-foreground border border-border hover:brightness-105',
         ghost: 'text-foreground hover:bg-accent',
         link: 'text-primary underline-offset-4 hover:underline'
       },
