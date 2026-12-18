@@ -1,3 +1,4 @@
+// 用途：Agent 的 18 个工具定义（OpenAI function schema）+ executeTool 执行器（摘要/元件/走线/网络/库搜索/放置/移动/删除/定位等）。
 import type { PcbDocument, Point } from '@/types/pcb'
 import type { IAgentHost, AgentAction, AgentTestReport } from './types'
 import { padWorldPosition } from '@/editor/tools'

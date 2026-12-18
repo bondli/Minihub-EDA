@@ -1,3 +1,4 @@
+// 用途：设计检查（DRC）：板框缺失、元件/走线出板框、线宽、悬空端点、同层线间距、线到焊盘间距、未布线网络（网络未知则跳过并提示）。
 import type { PcbDocument, Point } from '@/types/pcb'
 import type { AgentTestFinding, AgentTestReport } from './types'
 import { pointInPolygon, pointToSegDist, dist } from '@/lib/geo'

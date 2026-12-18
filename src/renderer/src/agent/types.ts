@@ -1,3 +1,4 @@
+// 用途：Agent 公共类型：IAgentHost、AgentAction、上下文/测试报告/结果、对话消息、AgentConfig、工具事件。
 import type { PcbDocument, Point, CopperLayer } from '@/types/pcb'
 import type { LibraryComponent } from '@/types/library'
 

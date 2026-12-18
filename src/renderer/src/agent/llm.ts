@@ -1,3 +1,4 @@
+// 用途：Agent 的 LLM 接入：配置存取、系统提示、OpenAI 兼容 /chat/completions 调用、tool-calling 循环（最多 8 步）、未配置时本地指令模式。
 import type { AgentChatMessage, AgentConfig, AgentToolEvent, IAgentHost, AgentTurnResult } from './types'
 import { AGENT_TOOLS, executeTool } from './tools'
 

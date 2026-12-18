@@ -1,3 +1,4 @@
+// 用途：IAgentHost 实现：读取当前 PCB、applyActions（放/移/转元件、走线、过孔、删除、设网络、改折线）、runTests、zoomTo、listLibrary。
 import type { PcbDocument, Point, Via } from '@/types/pcb'
 import type { LibraryComponent } from '@/types/library'
 import type { IAgentHost, AgentContext, AgentAction, AgentTestReport, AgentActionResult } from './types'
