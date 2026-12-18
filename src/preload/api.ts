@@ -1,3 +1,4 @@
+// 用途：window.minihub 对外 API 的 TypeScript 类型：projects / dialog / fs / auth / windowCtl。
 export interface ProjectSummary {
   id: string
   name: string

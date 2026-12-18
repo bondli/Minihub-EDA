@@ -1,3 +1,4 @@
+// 用途：本地离线账户：注册/登录/登出/重置会话；密码 scrypt+salt 哈希；读写 users.json 与 session.json。
 import { ipcMain } from 'electron'
 import { promises as fs } from 'fs'
 import { join } from 'path'

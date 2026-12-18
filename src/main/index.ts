@@ -1,3 +1,4 @@
+// 用途：Electron 主进程入口：创建窗口、设置 Win11 背景材质(亚克力/无)、跟随主题(nativeTheme)、注册项目/文件/认证/窗口 IPC。
 import { app, BrowserWindow, ipcMain, nativeTheme, shell } from 'electron'
 import { join } from 'path'
 import { existsSync } from 'fs'

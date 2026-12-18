@@ -1,3 +1,4 @@
+// 用途：无依赖 ZIP 读取（中央目录 + stored/deflate），给 Gerber 导入解包用。
 import { inflateRawSync } from 'zlib'
 
 export interface ZipEntry {

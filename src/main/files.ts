@@ -1,3 +1,4 @@
+// 用途：文件对话框 IPC：打开 Gerber/ZIP、选择输出目录、批量写文件。
 import { app, dialog, ipcMain } from 'electron'
 import { promises as fs } from 'fs'
 import { basename, join } from 'path'

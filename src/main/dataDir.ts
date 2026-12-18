@@ -1,3 +1,4 @@
+// 用途：解析可写数据目录：MINIHUB_DATA_DIR → userData → exe 同级 data（带写入测试），供其它模块存取数据。
 import { app } from 'electron'
 import { mkdirSync, writeFileSync } from 'fs'
 import { dirname, join } from 'path'

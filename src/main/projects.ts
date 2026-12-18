@@ -1,3 +1,4 @@
+// 用途：项目存储 IPC：列表(含统计/预览)/新建/加载/保存/重命名/删除；board.minihub.json + sch.minihub.json。
 import { ipcMain } from 'electron'
 import { promises as fs } from 'fs'
 import { join } from 'path'

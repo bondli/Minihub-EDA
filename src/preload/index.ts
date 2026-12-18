@@ -1,3 +1,4 @@
+// 用途：contextBridge 暴露 window.minihub，把调用转成 ipcRenderer.invoke。
 import { contextBridge, ipcRenderer } from 'electron'
 import type { MinihubAPI } from './api'
 
