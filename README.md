@@ -73,3 +73,14 @@ Windows 下若 Electron 沙箱启动报错，可用 `electron . --no-sandbox`（
 ## License
 
 MIT
+
+## 目录与文件说明
+
+- 逐文件用途：[docs/FILES.md](docs/FILES.md)（每个源码文件顶部也有一行 `// 用途：…` 注释）
+- 内置 Agent 说明：[docs/AGENT.md](docs/AGENT.md)
+
+### Agent 在哪里
+
+- 应用里：PCB 编辑器右上角 `✦` 按钮，面板停靠在窗口最右侧
+- 代码：`src/renderer/src/agent/`（types / host / drc / tools / llm）+ `src/renderer/src/editor/AgentPanel.tsx`
+- 支持两种模式：⚙ 填「服务地址 + 模型名」走 OpenAI 兼容 `/chat/completions`（带 tools 函数调用）；未配置时为内置中文指令模式

@@ -1,0 +1,60 @@
+# 内置 Agent（PCB 助手）
+
+Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器内的一个侧边面板** + 一套「读/改当前 PCB」的工具层；模型由外部提供（OpenAI 兼容接口，后续可指向你自己的服务器）。
+
+## 在哪
+
+- **应用内**：PCB 编辑器右上角 `✦` 图标 → 面板停靠在窗口最右侧（372px）。原理图页没有该按钮。
+- **代码位置（GitHub 仓库内）**：
+  - `src/renderer/src/agent/types.ts` —— 接口与类型（IAgentHost、AgentAction、报告、对话消息）
+  - `src/renderer/src/agent/host.ts` —— IAgentHost 实现：读文档、执行动作、跑测试、缩放定位
+  - `src/renderer/src/agent/drc.ts` —— 设计检查规则引擎
+  - `src/renderer/src/agent/tools.ts` —— 18 个工具定义 + 执行器
+  - `src/renderer/src/agent/llm.ts` —— 模型接入（配置、系统提示、/chat/completions、tool-calling 循环、本地指令模式）
+  - `src/renderer/src/editor/AgentPanel.tsx` —— 面板 UI（消息、工具卡片、检查结果、⚙ 设置、快捷指令）
+  - `src/renderer/src/editor/EditorView.tsx` —— 接线：创建 host、传 selection/zoomTo/requestRef、渲染 AgentPanel
+
+## 两种模式
+
+| 模式 | 何时生效 | 说明 |
+| --- | --- | --- |
+| 在线模型 | ⚙ 里填了「服务地址 + 模型名」 | 请求 `地址 + /chat/completions`，OpenAI 兼容，带 `tools` 函数调用，最多 8 步工具循环 |
+| 本地指令 | 未配置 | 用中文指令映射到同一套工具，不依赖网络 |
+
+⚙ 设置三项：模型服务地址（如 `https://api.deepseek.com/`）、模型名（如 `deepseek-flash`）、API Key（可选）。
+常见报错 `HTTP 400 invalid model` = 模型名写错，按报错里列出的可用模型名填写。配置文件保存在 localStorage `minihub.agent.config`。
+
+## 工具（18 个）
+
+读：`get_board_summary`、`list_components`（焊盘世界坐标）、`list_traces`（完整折线点）、`list_vias`、`list_nets`、`run_design_tests`、`search_library`
+
+写：`place_component`、`move_component`、`rotate_component`、`add_trace`、`add_via`、`delete_objects`、`set_net_targets`、`auto_assign_nets`、`set_trace_point`、`set_trace_points`、`move_trace`、`zoom_to`
+
+所有改动都走编辑器的 dispatch（`applyDispatch`），可 Ctrl+Z 撤销、会自动保存。
+
+## 设计检查（run_design_tests / drc.ts）
+
+- 板框缺失（error）
+- 元件焊盘 / 走线节点在板框外（warn）
+- 走线宽 < rules.defaultTraceWidth（warn）
+- 走线端点悬空（未连焊盘/过孔/其它走线）（warn）
+- 同层走线间距 < rules.defaultClearance（warn/error）
+- 走线与不同网络焊盘间距不足（warn）
+- 有网络但未布线的焊盘（info）
+- 未标网络的焊盘/走线：跳过间距检查并给出 info 提示（先 `auto_assign_nets` 或 `set_net_targets` 补全网再复查）
+
+## 本地指令（未配置模型时）
+
+`测试当前 PCB`、`板子概况`、`元件库`、`走线列表`、`自动分配网络`、`放一个电阻 在 30,10`、`移动 R1 到 20,20`、`旋转 R1`、`删除 R1`、`删除悬空走线`、`连线 (12,20) (30,20)`、`过孔 25,20`、`定位 R1`、`把板框外的元件移进来`。
+
+## 接自己的模型服务器
+
+服务器实现 OpenAI 兼容的 `POST /chat/completions`，支持 `tools` / `tool_calls` 即可；返回的 `tool_calls[].function.name` 用上面 18 个工具名，`arguments` 是 JSON 字符串。
+客户端把 `model`、`messages`（含 system）、`tools` 原样发出，收到 `role: tool` 的结果后继续对话。无需改前端代码，填地址/模型名即可。
+
+## 扩展
+
+1. 加读取类工具：在 `tools.ts` 的 `AGENT_TOOLS` 加 schema，并在 `executeTool` 的 `switch` 加分支。
+2. 加修改类动作：`agent/types.ts` 的 `AgentAction` 加一个类型 → `agent/host.ts` 的 `applyActions` 加 case →（如需要）`store/pcbStore.ts` 的 reducer 加动作。
+3. 加检查项：在 `agent/drc.ts` 的 `runDrc` 里 push finding（severity: info/warn/error）。
+4. 本地指令：`agent/llm.ts` 的 `runLocalTurn` 里加中文正则分支。
