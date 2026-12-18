@@ -1,3 +1,4 @@
+/* 用途：Tailwind 入口（@tailwind base/components/utilities）+ 关闭 preflight 后的最小边框重置。 */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
