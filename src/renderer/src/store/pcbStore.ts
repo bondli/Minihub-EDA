@@ -1,3 +1,4 @@
+// 用途：PCB reducer：所有文档动作（元件/走线/过孔/铜区/板框/规则/网络/布线点/折线）、newDocument、instantiateFootprint。
 import type { PcbDocument, Footprint, Trace, Via, CopperRegion, Point, Drill, PcbRules } from '@/types/pcb'
 import type { LibraryComponent } from '@/types/library'
 import { uid } from '@/lib/geo'

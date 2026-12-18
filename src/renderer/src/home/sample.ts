@@ -1,3 +1,4 @@
+// 用途：「示例板」文档生成：7 个元件、5 条走线、2 个过孔、60×40 板框，并带上正确网络。
 import type { PcbDocument } from '@/types/pcb'
 import { newDocument, instantiateFootprint } from '@/store/pcbStore'
 import { findComponent } from '@/library/catalog'

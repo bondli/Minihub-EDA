@@ -1,3 +1,4 @@
+// 用途：17 个内置元件（封装/焊盘/丝印/参数/标签）+ findComponent(id)。
 import type { LibraryComponent, LibraryPadSpec } from '@/types/library'
 import type { Point } from '@/types/pcb'
 

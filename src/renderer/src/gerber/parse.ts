@@ -1,3 +1,4 @@
+// 用途：RS-274X 解析（光圈/D01-D03/G01-G03/G36-G37/LP 极性）、Excellon 钻孔解析、文件类型识别。
 import type { Point } from '@/types/pcb'
 
 export type GerberApertureType = 'circle' | 'rect' | 'oval' | 'polygon'

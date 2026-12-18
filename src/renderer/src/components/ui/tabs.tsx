@@ -1,3 +1,4 @@
+// 用途：shadcn/ui Tabs（Radix Tabs：List/Trigger/Content）。
 import * as React from 'react'
 import * as TabsPrimitive from '@radix-ui/react-tabs'
 import { cn } from '@/lib/utils'

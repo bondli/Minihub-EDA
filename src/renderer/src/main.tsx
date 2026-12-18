@@ -1,3 +1,4 @@
+// 用途：渲染进程入口：挂载 React；样式引入顺序（Tailwind 放最后以便工具类覆盖旧样式）。
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'

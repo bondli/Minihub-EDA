@@ -1,3 +1,4 @@
+// 用途：原理图文档类型：SchPoint/SchKind/SchPin/SchComponent/SchWire/SchLabel/SchDocument。
 export interface SchPoint {
   x: number
   y: number

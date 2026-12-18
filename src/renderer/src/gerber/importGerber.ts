@@ -1,3 +1,4 @@
+// 用途：Gerber 导入：文件分类、按文件名猜图层、转成 PCB 铜区/钻孔/板框/焊盘。
 import type { PcbDocument, Point, CopperRegion } from '@/types/pcb'
 import type { OpenedFile } from '@/types/ipc'
 import { newDocument } from '@/store/pcbStore'

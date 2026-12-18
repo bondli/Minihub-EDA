@@ -1,3 +1,4 @@
+// 用途：Gerber 导出：RS-274X (X1) 与 Gerber X2 + Excellon 钻孔，共 5 个文件（GTL/GBL/GTO/GKO/TXT）。
 import type { PcbDocument, Point, CopperRegion } from '@/types/pcb'
 import { fpPoint } from '@/lib/geo'
 

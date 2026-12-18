@@ -1,3 +1,4 @@
+// 用途：shadcn/ui Button（cva：default/destructive/outline/secondary/ghost/link + 尺寸）。
 import * as React from 'react'
 import { Slot } from '@radix-ui/react-slot'
 import { cva, type VariantProps } from 'class-variance-authority'

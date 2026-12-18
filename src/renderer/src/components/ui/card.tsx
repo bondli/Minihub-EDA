@@ -1,3 +1,4 @@
+// 用途：shadcn/ui Card 系列（Card/Header/Title/Description/Content/Footer）。
 import * as React from 'react'
 import { cn } from '@/lib/utils'
 

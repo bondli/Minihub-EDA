@@ -1,3 +1,4 @@
+// 用途：登录/注册页（shadcn Card + Tabs + Input），调用 window.minihub.auth。
 import { useState } from 'react'
 import type { AuthUser } from '@/types/ipc'
 import logo from '@/assets/logo.png'

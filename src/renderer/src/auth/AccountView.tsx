@@ -1,3 +1,4 @@
+// 用途：「我的」账户页：头像、注册时间、退出登录、主题/背景切换。
 import type { AuthUser } from '@/types/ipc'
 import logo from '@/assets/logo.png'
 import { Button } from '@/components/ui/button'

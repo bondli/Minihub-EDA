@@ -1,3 +1,4 @@
+// 用途：PCB 文档类型：Point/CopperRegion/Pad/Footprint/Trace/Via/Drill/PcbRules/PcbDocument。
 export type CopperLayer = 'top' | 'bottom'
 
 export interface Point {

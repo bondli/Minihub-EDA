@@ -1,3 +1,4 @@
+// 用途：元件库类型：LibraryComponent / LibraryPadSpec / footprint / params / tags。
 import type { Point } from './pcb'
 
 export type LibraryPadShape = 'rect' | 'circle' | 'oval'

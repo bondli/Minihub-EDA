@@ -1,3 +1,4 @@
+// 用途：首页：顶栏、Hero 统计、项目卡片(PCB 缩略预览)、新建/重命名 Dialog、导入/删除、功能卡；全部用 shadcn 组件。
 import { useCallback, useEffect, useId, useState } from 'react'
 import type { PcbDocument } from '@/types/pcb'
 import type { SchDocument } from '@/types/sch'

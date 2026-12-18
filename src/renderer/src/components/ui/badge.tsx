@@ -1,3 +1,4 @@
+// 用途：shadcn/ui Badge（default/secondary/outline/destructive）。
 import * as React from 'react'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/utils'

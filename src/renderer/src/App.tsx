@@ -1,3 +1,4 @@
+// 用途：根组件：登录门 → 首页/编辑器/我的 路由；主题(深/浅)与背景(原版黑/半透明/玻璃)状态 + 持久化 + 通知主进程。
 import { useEffect, useState } from 'react'
 import type { PcbDocument } from '@/types/pcb'
 import type { SchDocument } from '@/types/sch'

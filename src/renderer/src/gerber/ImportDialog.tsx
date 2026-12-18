@@ -1,3 +1,4 @@
+// 用途：Gerber 导入对话框：文件列表、图层映射下拉、钻孔检测告警、确认导入。
 import { useState } from 'react'
 import type { PcbDocument } from '@/types/pcb'
 import { classifyFiles, buildPcbFromGerber, type ImportedFile, type GerberLayerRole } from './importGerber'

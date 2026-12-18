@@ -1,3 +1,4 @@
+// 用途：shadcn/ui Input。
 import * as React from 'react'
 import { cn } from '@/lib/utils'
 

@@ -1,3 +1,4 @@
+// 用途：几何/工具函数：uid、rotate、fpPoint、dist、pointToSegDist、snap/snapPoint、pointInPolygon、formatMm、mid。
 import type { Point } from '@/types/pcb'
 
 export function uid(prefix = ''): string {

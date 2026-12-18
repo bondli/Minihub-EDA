@@ -1,3 +1,4 @@
+// 用途：元件分类 schema 与 categoryName()。
 import type { LibraryCategory } from '@/types/library'
 
 export const CATEGORIES: LibraryCategory[] = [

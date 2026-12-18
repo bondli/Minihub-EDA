@@ -1,3 +1,4 @@
+// 用途：全局声明 Window.minihub: MinihubAPI，并 re-export 类型。
 import type { MinihubAPI } from '../../../preload/api'
 
 declare global {
