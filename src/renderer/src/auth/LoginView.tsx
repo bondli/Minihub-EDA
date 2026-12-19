@@ -56,14 +56,14 @@ export default function LoginView({ onDone }: LoginViewProps): JSX.Element {
   }
 
   return (
-    <div className='auth-page flex items-center justify-center px-4'>
-      <Card className='w-full max-w-[400px] shadow-2xl'>
-        <CardHeader className='items-center gap-2 pb-2 text-center'>
-          <img className='brand-logo !h-12 !w-12 !rounded-2xl' src={logo} alt='Minihub EDA' />
-          <CardTitle className='text-xl'>Minihub EDA</CardTitle>
+    <div className='auth-page flex items-center justify-center px-4' style={{ height: '100vh', width: '100%' }}>
+      <Card className='w-full max-w-[460px] shadow-2xl'>
+        <CardHeader className='items-center gap-2.5 px-8 pb-2 pt-8 text-center'>
+          <img className='brand-logo !h-14 !w-14 !rounded-2xl' src={logo} alt='Minihub EDA' />
+          <CardTitle className='text-2xl'>Minihub EDA</CardTitle>
           <CardDescription>云端账户 · 登录后可在任意电脑上使用</CardDescription>
         </CardHeader>
-        <CardContent className='space-y-4 pt-1'>
+        <CardContent className='space-y-4 px-8 pb-8 pt-2'>
           <Tabs
             value={mode}
             onValueChange={(v) => {
@@ -71,24 +71,24 @@ export default function LoginView({ onDone }: LoginViewProps): JSX.Element {
               setErr('')
             }}
           >
-            <TabsList className='grid w-full grid-cols-2'>
+            <TabsList className='grid h-10 w-full grid-cols-2'>
               <TabsTrigger value='login'>登录</TabsTrigger>
               <TabsTrigger value='register'>注册</TabsTrigger>
             </TabsList>
           </Tabs>
 
           <div className='grid gap-2'>
-            <Label htmlFor='login-name'>用户名</Label>
-            <Input id='login-name' type='text' autoFocus value={name} placeholder='2 - 24 个字符' onChange={(e) => setName(e.target.value)} onKeyDown={enter} />
+            <Label htmlFor='login-name' className='text-[13px]'>用户名</Label>
+            <Input id='login-name' type='text' autoFocus className='h-10 text-[14px]' value={name} placeholder='2 - 24 个字符' onChange={(e) => setName(e.target.value)} onKeyDown={enter} />
           </div>
           <div className='grid gap-2'>
-            <Label htmlFor='login-pass'>密码</Label>
-            <Input id='login-pass' type='password' value={pass} placeholder='至少 6 位' onChange={(e) => setPass(e.target.value)} onKeyDown={enter} />
+            <Label htmlFor='login-pass' className='text-[13px]'>密码</Label>
+            <Input id='login-pass' type='password' className='h-10 text-[14px]' value={pass} placeholder='至少 6 位' onChange={(e) => setPass(e.target.value)} onKeyDown={enter} />
           </div>
           {mode === 'register' && (
             <div className='grid gap-2'>
-              <Label htmlFor='login-pass2'>确认密码</Label>
-              <Input id='login-pass2' type='password' value={pass2} placeholder='再输入一次' onChange={(e) => setPass2(e.target.value)} onKeyDown={enter} />
+              <Label htmlFor='login-pass2' className='text-[13px]'>确认密码</Label>
+              <Input id='login-pass2' type='password' className='h-10 text-[14px]' value={pass2} placeholder='再输入一次' onChange={(e) => setPass2(e.target.value)} onKeyDown={enter} />
             </div>
           )}
           {err && (

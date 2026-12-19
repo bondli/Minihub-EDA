@@ -87,6 +87,15 @@ interface PadRow {
 
 const padSnap = (v: number, g = 0.25): number => Math.round(v / g) * g
 
+function distToSeg(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const len2 = dx * dx + dy * dy
+  let t = len2 > 0 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2 : 0
+  t = Math.max(0, Math.min(1, t))
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy))
+}
+
 type DrawTool = 'select' | 'pad' | 'line' | 'rect' | 'circle' | 'poly' | 'silk'
 type DragKind = 'line' | 'rect' | 'circle'
 
@@ -119,6 +128,7 @@ function CustomModal({ onSave, onClose }: { onSave: (c: LibraryComponent) => voi
   const [newPad, setNewPad] = useState<{ shape: PadRow['shape']; w: number; h: number; drill: number }>({ shape: 'rect', w: 1.5, h: 1.5, drill: 0 })
   const [draft, setDraft] = useState<Point[]>([])
   const [drawing, setDrawing] = useState<{ kind: DragKind; a: Point; b: Point } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; kind: 'pad' | 'shape'; idx: number } | null>(null)
   const dragRef = useRef<{ idx: number; dx: number; dy: number } | null>(null)
   const svgRef = useRef<SVGSVGElement>(null)
   const W = 60 / zoom
@@ -136,10 +146,21 @@ function CustomModal({ onSave, onClose }: { onSave: (c: LibraryComponent) => voi
   }
 
   useEffect(() => {
+    const el = svgRef.current
+    if (!el) return
+    const onWheel = (ev: WheelEvent): void => {
+      ev.preventDefault()
+      setZoom((z) => Math.min(4, Math.max(0.5, +(z * (ev.deltaY < 0 ? 1.12 : 1 / 1.12)).toFixed(3))))
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const tag = (document.activeElement && document.activeElement.tagName) || ''
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return
-      if (e.key === 'Escape') { setDraft([]); setDrawing(null); return }
+      if (e.key === 'Escape') { setDraft([]); setDrawing(null); setMenu(null); return }
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel !== null) {
         e.preventDefault()
         setPads((ps) => (ps.length > 1 ? ps.filter((_, i) => i !== sel) : ps))
@@ -160,6 +181,7 @@ function CustomModal({ onSave, onClose }: { onSave: (c: LibraryComponent) => voi
 
   const onDown = (e: React.MouseEvent): void => {
     if (e.button === 2) return
+    setMenu(null)
     const p = toMm(e)
     if (tool === 'pad') {
       setSel(pads.length)
@@ -208,6 +230,46 @@ function CustomModal({ onSave, onClose }: { onSave: (c: LibraryComponent) => voi
     setShapes((s) => s.slice(0, -1))
   }
 
+  const onCtx = (e: React.MouseEvent): void => {
+    e.preventDefault()
+    if ((tool === 'poly' || tool === 'silk') && draft.length >= 2) {
+      finishDraft()
+      return
+    }
+    const p = toMm(e)
+    const svg = svgRef.current
+    if (!svg) return
+    const r = svg.getBoundingClientRect()
+    setMenu(null)
+    for (let i = pads.length - 1; i >= 0; i--) {
+      const q = pads[i]
+      if (Math.abs(p.x - q.x) <= q.w / 2 + 0.25 && Math.abs(p.y - q.y) <= q.h / 2 + 0.25) {
+        setMenu({ x: e.clientX - r.left, y: e.clientY - r.top, kind: 'pad', idx: i })
+        return
+      }
+    }
+    for (let i = shapes.length - 1; i >= 0; i--) {
+      const pts = shapes[i]
+      for (let k = 0; k < pts.length - 1; k++) {
+        if (distToSeg(p, pts[k], pts[k + 1]) <= 0.45) {
+          setMenu({ x: e.clientX - r.left, y: e.clientY - r.top, kind: 'shape', idx: i })
+          return
+        }
+      }
+    }
+  }
+
+  const menuDelete = (): void => {
+    if (!menu) return
+    if (menu.kind === 'pad') {
+      setPads((ps) => (ps.length > 1 ? ps.filter((_, i) => i !== menu.idx) : ps))
+      setSel(null)
+    } else {
+      setShapes((s) => s.filter((_, i) => i !== menu.idx))
+    }
+    setMenu(null)
+  }
+
   const save = (): void => {
     const nm = name.trim() || '自定义元件'
     const specs: LibraryPadSpec[] = pads.map((p, i) => ({ shape: p.shape, x: p.x, y: p.y, w: p.w, h: p.h, drill: p.drill > 0 ? p.drill : undefined, pin: String(i + 1) }))
@@ -252,7 +314,7 @@ function CustomModal({ onSave, onClose }: { onSave: (c: LibraryComponent) => voi
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" style={{ width: 'min(920px, 96vw)', maxHeight: '92vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
         <h3>自定义元件（自己画封装）</h3>
-        <p className="hint">在画布上直接画：焊盘、直线、矩形、圆/椭圆、多边形、折线都能画。图形画在丝印层；保存后在元件库「自定义」里，拖到 PCB 上就是你的元件。</p>
+        <p className="hint">在画布上直接画：焊盘、直线、矩形、圆/椭圆、多边形、折线都能画。图形画在丝印层；保存后在元件库「自定义」里，拖到 PCB 上就是你的元件。滚轮可缩放；右键点焊盘或图形可删除；按 Esc 取消草稿。</p>
         <div className="row" style={{ gap: 10 }}>
           <div className="field" style={{ flex: 1 }}><label>名称</label><input type="text" value={name} placeholder="例如 我的传感器" onChange={(e) => setName(e.target.value)} /></div>
           <div className="field" style={{ width: 90 }}><label>位号前缀</label><input type="text" value={prefix} onChange={(e) => setPrefix(e.target.value)} /></div>
@@ -289,6 +351,7 @@ function CustomModal({ onSave, onClose }: { onSave: (c: LibraryComponent) => voi
           <span className="mini-lbl">{Math.round(zoom * 100)}%</span>
           <button className="btn" title="放大" onClick={() => zoomBy(1.25)}>＋</button>
         </div>
+        <div style={{ position: 'relative' }}>
         <svg
           ref={svgRef}
           viewBox={(-W / 2) + ' ' + (-H / 2) + ' ' + W + ' ' + H}
@@ -298,7 +361,7 @@ function CustomModal({ onSave, onClose }: { onSave: (c: LibraryComponent) => voi
           onMouseUp={onUp}
           onMouseLeave={onUp}
           onDoubleClick={finishDraft}
-          onContextMenu={(e) => { e.preventDefault(); finishDraft() }}
+          onContextMenu={onCtx}
         >
           {grid}
           {previewShapes.map((sp, i) => (
@@ -329,6 +392,13 @@ function CustomModal({ onSave, onClose }: { onSave: (c: LibraryComponent) => voi
             </g>
           ))}
         </svg>
+        {menu && (
+          <div style={{ position: 'absolute', left: menu.x, top: menu.y, zIndex: 30, background: 'var(--bg-elev)', border: '1px solid var(--border)', borderRadius: 6, padding: 4, boxShadow: '0 6px 18px rgba(0,0,0,.35)', minWidth: 120 }} onMouseDown={(e) => e.stopPropagation()}>
+            <button className="btn" style={{ width: '100%', justifyContent: 'flex-start' }} onClick={menuDelete}>{menu.kind === 'pad' ? '删除焊盘 #' + (menu.idx + 1) : '删除图形'}</button>
+            <button className="btn" style={{ width: '100%', justifyContent: 'flex-start' }} onClick={() => setMenu(null)}>取消</button>
+          </div>
+        )}
+        </div>
         <div className="custom-pads" style={{ marginTop: 8 }}>
           <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
             <b>焊盘（{pads.length}）· 数值微调</b>

@@ -94,3 +94,5 @@ Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器�
 - `LibraryPanel.tsx` 的 CustomModal 重写为 SVG 画布编辑器（单位 mm，viewBox 60×40/zoom，可 50%~400% 缩放）：工具「选择/拖动」「放焊盘」（矩形/圆形/椭圆 + 宽高孔径）「画丝印」（逐点点击，双击/右键结束一条）；选中焊盘 Delete 删除；下面仍是可编辑的焊盘数值表（点行选中、与画布联动）；保存时若没画丝印则自动用焊盘外框矩形作丝印。
 - 元件库云端同步：服务器 `/v1/library`（GET/PUT {components}，表 mh_library(user_id PK, data, updated_at)，≤1MB）；主进程 `src/main/library.ts` → `window.minihub.library.get/save`；LibraryPanel 打开时从云端拉取（离线回落 localStorage），新增元件后保存到云端 + localStorage 缓存。
 - 自定义元件画布扩展图形工具：选择/拖动、放焊盘、直线（拖拽）、矩形（拖拽）、圆/椭圆（拖拽）、多边形（逐点点击，双击/右键闭合）、折线（逐点，双击/右键结束）；图形都画在丝印层（footprint.silkscreen: Point[][]，闭合图形首尾点重合）；支持 Undo 上一笔 / 清空图形 / Esc 取消草稿 / 50%~400% 缩放。
+- 自定义元件画布：滚轮缩放（native wheel listener，passive:false，0.5x~4x，每次 ×1.12）；右键点焊盘或图形弹出小菜单「删除焊盘 #n / 删除图形 / 取消」（命中测试：焊盘矩形外扩 0.25mm，图形按点到折线段距离 ≤0.45mm）；正在画多边形/折线时右键仍是结束该笔。
+- 登录页：卡片 max-w 460px、头像 56px、标题 2xl、输入框 h-10、内边距 px-8/pt-8/pb-8，外层强制 height:100vh + flex 居中（垂直水平都居中）。
