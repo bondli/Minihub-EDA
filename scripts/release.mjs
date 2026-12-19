@@ -1,0 +1,100 @@
+// 用途：一键发版脚本：改版本号 → tsc + electron-vite build → electron-builder 打包 → 压便携 zip → publish-update.py 上传到自己的更新源 → git 提交。
+// 用法：双击 发布更新.cmd，或命令行：node scripts/release.mjs --version 0.2.3 --notes "更新说明"
+import { readFileSync, writeFileSync, existsSync } from 'fs'
+import { spawnSync } from 'child_process'
+import { createInterface } from 'readline'
+import path from 'path'
+
+const root = path.resolve(import.meta.dirname, '..')
+// 让 node_modules\.bin 下的 .cmd（tsc / electron-vite / electron-builder）能找得到 node.exe
+const nodeDir = path.dirname(process.execPath)
+process.env.PATH = nodeDir + ';' + (process.env.PATH || '')
+const args = process.argv.slice(2)
+const arg = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : '' }
+
+function run(cmd, argv, opts = {}) {
+  console.log('\n> ' + cmd + ' ' + argv.join(' '))
+  const r = spawnSync(cmd, argv, { cwd: root, stdio: 'inherit', shell: opts.shell !== false, env: { ...process.env, ...(opts.env || {}) } })
+  if (r.status !== 0) { console.error('失败：' + cmd + ' 退出码 ' + r.status); process.exit(r.status || 1) }
+}
+
+function readVersion() { return JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version }
+
+async function ask(q, def) {
+  const rl = createInterface({ input: process.stdin, output: process.stdout })
+  return await new Promise((res) => rl.question(q + (def ? ' [' + def + ']' : '') + ': ', (a) => { rl.close(); res(a.trim() || def) }))
+}
+
+function nextPatch(v) { const p = v.split('.').map((x) => parseInt(x, 10) || 0); p[2] = (p[2] || 0) + 1; return p.join('.') }
+
+const oldVer = readVersion()
+let ver = arg('--version')
+let notes = arg('--notes')
+if (!ver) ver = await ask('新版本号（当前 ' + oldVer + '）', nextPatch(oldVer))
+ver = ver.replace(/^v/i, '')
+if (!/^\d+\.\d+\.\d+$/.test(ver)) { console.error('版本号格式应为 x.y.z'); process.exit(1) }
+if (!notes) notes = await ask('更新说明（一行，可留空）', '')
+notes = notes.replace(/\\n/g, '\n')
+
+// 1) 改版本号
+console.log('\n[1/6] 版本 ' + oldVer + ' -> ' + ver)
+const pjPath = path.join(root, 'package.json')
+const pj = JSON.parse(readFileSync(pjPath, 'utf8')); pj.version = ver
+writeFileSync(pjPath, JSON.stringify(pj, null, 2) + '\n', 'utf8')
+const lockPath = path.join(root, 'package-lock.json')
+if (existsSync(lockPath)) {
+  // 只替换前两处（根与 packages['']）
+  let cnt = 0
+  writeFileSync(lockPath, readFileSync(lockPath, 'utf8').replace(/"version": "[^"]+"/g, (m) => { cnt++; return cnt <= 2 ? '"version": "' + ver + '"' : m }), 'utf8')
+}
+for (const rel of ['src/renderer/src/components/SettingsView.tsx', 'src/renderer/src/home/HomeView.tsx', 'src/renderer/src/gerber/exportGerber.ts']) {
+  const f = path.join(root, rel)
+  if (!existsSync(f)) continue
+  const s = readFileSync(f, 'utf8')
+  if (s.includes(oldVer)) { writeFileSync(f, s.split(oldVer).join(ver), 'utf8'); console.log('  改版本串:', rel) }
+}
+
+// 2) 构建
+console.log('\n[2/6] 类型检查 + 构建')
+run('node_modules\\.bin\\tsc.cmd', ['--noEmit'])
+run('node_modules\\.bin\\electron-vite.cmd', ['build'])
+
+// 3) 打包
+console.log('\n[3/6] electron-builder 打包（NSIS 安装包）')
+const ebEnv = {}
+const ebCache = path.resolve(root, '..', 'tools', 'eb-cache')
+if (existsSync(ebCache)) ebEnv.ELECTRON_BUILDER_CACHE = ebCache
+const tmpDir = path.resolve(root, '..', 'tools', 'tmp')
+if (existsSync(tmpDir)) { ebEnv.TEMP = tmpDir; ebEnv.TMP = tmpDir }
+ebEnv.ELECTRON_BUILDER_BINARIES_MIRROR = 'https://npmmirror.com/mirrors/electron-builder-binaries/'
+run('node_modules\\.bin\\electron-builder.cmd', ['--win'], { env: ebEnv })
+
+// 4) 便携 zip
+const setupName = 'Minihub EDA Setup ' + ver + '.exe'
+const setupPath = path.join(root, 'dist', setupName)
+if (!existsSync(setupPath)) { console.error('找不到安装包：' + setupPath); process.exit(1) }
+console.log('\n[4/6] 压缩便携版')
+const zipName = 'Minihub-EDA-' + ver + '-win-x64-portable.zip'
+const zipFull = path.join(root, 'dist', zipName)
+const psZip = "Compress-Archive -Path '" + path.join(root, 'dist', 'win-unpacked', '*') + "' -DestinationPath '" + zipFull + "' -CompressionLevel Optimal -Force"
+run('powershell', ['-NoProfile', '-Command', psZip], { shell: false })
+if (!existsSync(zipFull)) { console.error('便携 zip 生成失败：' + zipFull); process.exit(1) }
+
+// 5) 上传到更新源
+console.log('\n[5/6] 上传到更新源（davebella.top）')
+const py = ['python', 'py'].find((p) => spawnSync(p, ['--version'], { shell: true }).status === 0) || 'python'
+const upArgs = ['scripts/publish-update.py', '--version', ver, '--file', 'dist/' + setupName, '--portable', 'dist/' + zipName, '--release', 'https://github.com/bondli/Minihub-EDA/releases/tag/' + ver]
+if (notes) upArgs.push('--notes', notes)
+run(py, upArgs, { shell: false })
+
+// 6) git 提交
+console.log('\n[6/6] git 提交')
+run('git', ['add', '-A'], { shell: false })
+const cm = spawnSync('git', ['commit', '-m', 'chore(release): 版本升级到 ' + ver], { cwd: root, stdio: 'inherit', shell: false })
+if (cm.status !== 0) console.log('（没有需要提交的改动，跳过）')
+
+console.log('\n✅ 完成：v' + ver)
+console.log('   安装包: dist\\' + setupName)
+console.log('   便携包: dist\\' + zipName)
+console.log('   更新源: https://davebella.top/minihub-agent/v1/app-update')
+console.log('   （GitHub Release 需要你到网页上手动发，可选）')

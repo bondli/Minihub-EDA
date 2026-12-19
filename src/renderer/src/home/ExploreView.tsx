@@ -1,6 +1,8 @@
 // 用途：项目推荐（广场）：GitHub 风格列表 + 搜索；发布自己的项目（选本机项目、说明、标签、可选 Gerber）；详情（可点开的项目预览框 + 说明 + Gerber 文件查看）。
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import type { PcbDocument, Pad } from '@/types/pcb'
+import type { SchDocument } from '@/types/sch'
+import { findSymbol } from '@/sch/symbols'
 import type { ProjectSummary, ShowcaseDetail, ShowcaseItem, ShowcasePreview } from '@/types/ipc'
 import { layersOf, layerColor, layerLabel } from '@/types/layers'
 import { Button } from '@/components/ui/button'
@@ -163,6 +165,76 @@ function BoardSvg({ doc, className, view }: { doc: PcbDocument; className?: stri
   )
 }
 
+// 原理图只读渲染（SVG）：元件符号（框体 + 引脚 + 位号/型号）、导线、网络标签。用于广场详情里的原理图预览与大图观看。
+function SchSvg({ sch }: { sch: SchDocument }): JSX.Element {
+  const comps = sch.components ?? []
+  const wires = sch.wires ?? []
+  const labels = sch.labels ?? []
+  if (comps.length + wires.length + labels.length === 0) {
+    return <div className='flex h-full items-center justify-center text-xs text-muted-foreground'>没有可显示的原理图</div>
+  }
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  const add = (x: number, y: number): void => {
+    if (!isFinite(x) || !isFinite(y)) return
+    if (x < minX) minX = x
+    if (x > maxX) maxX = x
+    if (y < minY) minY = y
+    if (y > maxY) maxY = y
+  }
+  for (const c of comps) {
+    const def = findSymbol(c.kind)
+    const r = Math.max(def?.width ?? 8, def?.height ?? 4) / 2 + 8
+    add(c.x - r, c.y - r)
+    add(c.x + r, c.y + r)
+  }
+  for (const w of wires) for (const p of w.points ?? []) add(p.x, p.y)
+  for (const l of labels) add(l.x, l.y)
+  if (!isFinite(minX)) return <div className='flex h-full items-center justify-center text-xs text-muted-foreground'>没有可显示的原理图</div>
+  const bw = Math.max(maxX - minX, 4)
+  const bh = Math.max(maxY - minY, 4)
+  const maxDim = Math.max(bw, bh)
+  const pad = maxDim * 0.08 + 2
+  const vb = (minX - pad) + ' ' + (minY - pad) + ' ' + (bw + pad * 2) + ' ' + (bh + pad * 2)
+  const fs = maxDim * 0.03 + 0.8
+  const sw = Math.max(maxDim * 0.005, 0.22)
+  return (
+    <svg viewBox={vb} preserveAspectRatio='xMidYMid meet' className='h-full w-full'>
+      {wires.map((w) => (
+        <polyline key={w.id} points={(w.points ?? []).map((p) => p.x + ',' + p.y).join(' ')} fill='none' stroke='#63d68f' strokeWidth={sw} strokeLinecap='round' strokeLinejoin='round' />
+      ))}
+      {comps.map((c) => {
+        const def = findSymbol(c.kind)
+        const w = def?.width ?? 8
+        const h = def?.height ?? 4
+        return (
+          <g key={c.id} transform={'translate(' + c.x + ' ' + c.y + ') rotate(' + (c.rotation || 0) + ')'}>
+            <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={0.4} fill='#141b26' stroke='#c9d4e2' strokeWidth={sw} />
+            {(c.pins ?? []).map((p) => {
+              const horizontal = Math.abs(p.x) >= Math.abs(p.y)
+              const ex = horizontal ? Math.sign(p.x || 1) * (w / 2) : 0
+              const ey = horizontal ? 0 : Math.sign(p.y || 1) * (h / 2)
+              return (
+                <g key={p.id}>
+                  <line x1={p.x} y1={p.y} x2={ex} y2={ey} stroke='#9aa7b8' strokeWidth={sw} />
+                  <circle cx={p.x} cy={p.y} r={Math.max(maxDim * 0.006, 0.3)} fill='#9aa7b8' />
+                </g>
+              )
+            })}
+            <text x={0} y={-h / 2 - 1.2} fontSize={fs} textAnchor='middle' fill='#e6eefa'>{c.ref}</text>
+            <text x={0} y={h / 2 + fs * 1.3} fontSize={fs * 0.9} textAnchor='middle' fill='#8fa0b8'>{c.value}</text>
+          </g>
+        )
+      })}
+      {labels.map((l) => (
+        <text key={l.id} x={l.x} y={l.y} fontSize={fs} fill='#9fb2c8'>{l.text}</text>
+      ))}
+    </svg>
+  )
+}
+
 function ThumbSvg({ preview }: { preview: ShowcasePreview }): JSX.Element {
   const uid = useId().replace(/:/g, '')
   const pts: number[][] = []
@@ -264,12 +336,15 @@ function PublishDialog({ onClose, onPublished }: { onClose: () => void; onPublis
     setError('')
     try {
       const doc = (await window.minihub.projects.load(pid)) as unknown as PcbDocument
+      let sch: SchDocument | null = null
+      try { sch = (await window.minihub.projects.loadSch(pid)) as unknown as SchDocument } catch { sch = null }
+      const hasSch = !!sch && ((sch.components?.length ?? 0) + (sch.wires?.length ?? 0) + (sch.labels?.length ?? 0)) > 0
       const round = (v: number): number => Math.round(v * 100) / 100
       const preview: ShowcasePreview = {
         outline: (doc.outline ?? []).map((poly) => poly.map((p) => [round(p.x), round(p.y)])),
         parts: (doc.footprints ?? []).map((f) => [round(f.x), round(f.y)])
       }
-      const r = await window.minihub.showcase.publish({ name: n, description: desc.trim(), tags: tags.trim(), doc, preview, gerbers, allowDownload })
+      const r = await window.minihub.showcase.publish({ name: n, description: desc.trim(), tags: tags.trim(), doc, sch: hasSch ? sch : undefined, preview, gerbers, allowDownload })
       onPublished(r.id)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -348,6 +423,7 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
   const [note, setNote] = useState('')
   const [busyGerber, setBusyGerber] = useState<number | null>(null)
   const [viewOpt, setViewOpt] = useState<BoardViewOptions>(DEFAULT_VIEW)
+  const [schViewer, setSchViewer] = useState(false)
   const toggleLayerOpt = (k: 'outline' | 'traces' | 'pads' | 'vias' | 'silk' | 'labels'): void => setViewOpt((v) => ({ ...v, [k]: !v[k] }))
   const docStack = layersOf(d && d.doc ? (d.doc as unknown as PcbDocument) : null)
 
@@ -414,6 +490,8 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
   }
 
   const doc = d && d.doc ? (d.doc as unknown as PcbDocument) : null
+  const sch = d && d.sch ? (d.sch as unknown as SchDocument) : null
+  const hasSch = !!sch && ((sch.components?.length ?? 0) + (sch.wires?.length ?? 0) + (sch.labels?.length ?? 0)) > 0
 
   return (
     <div>
@@ -456,6 +534,18 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
             </div>
           </Card>
 
+          {hasSch && sch && (
+            <>
+              <div className='mb-2 mt-5 text-[13px] font-medium text-muted-foreground'>原理图（点击观看大图）</div>
+              <Card className='cursor-pointer overflow-hidden p-0 transition hover:border-primary' onClick={() => setSchViewer(true)} title='点击观看大图'>
+                <div className='relative h-[300px] w-full bg-[#0a1420]'>
+                  <SchSvg sch={sch} />
+                  <div className='pointer-events-none absolute right-3 top-3 flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-[11px] text-white/90'><Eye className='h-3.5 w-3.5' />点击观看</div>
+                </div>
+              </Card>
+            </>
+          )}
+
           <div className='mb-2 mt-5 text-[13px] font-medium text-muted-foreground'>说明</div>
           <Card className='p-4 text-[13px] leading-relaxed'>
             {d.description ? <div className='whitespace-pre-wrap break-words'>{d.description}</div> : <span className='text-muted-foreground'>作者没有填写说明。</span>}
@@ -488,6 +578,17 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
               ))
             )}
           </Card>
+
+          {schViewer && sch && (
+            <Dialog open onOpenChange={(o) => { if (!o) setSchViewer(false) }}>
+              <DialogContent className='max-w-[92vw] sm:max-w-[1040px]'>
+                <DialogHeader><DialogTitle className='flex items-center gap-2 truncate'>{d.name}<span className='text-[11px] font-normal text-muted-foreground'>· 原理图</span></DialogTitle></DialogHeader>
+                <div className='h-[70vh] w-full overflow-hidden rounded-lg border border-border bg-[#0a1420]'>
+                  <SchSvg sch={sch} />
+                </div>
+              </DialogContent>
+            </Dialog>
+          )}
 
           {viewer && (
             <Dialog open onOpenChange={(o) => { if (!o) setViewer(false) }}>

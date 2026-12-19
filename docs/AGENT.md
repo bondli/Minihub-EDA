@@ -122,3 +122,9 @@ Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器�
 - nginx：`/minihub-agent/` 的 location 加 `client_max_body_size 300m; proxy_request_buffering off; proxy_send_timeout/read_timeout 600s;`；新增 `location /minihub-agent/releases/ { alias /opt/minihub-agent/releases/; }` 直接静态提供安装包（备份 `/etc/nginx/nginx.conf.bak-update-feed`）。
 - 客户端 `src/main/updater.ts`：`checkUpdate()` 先请求 `${MINIHUB_UPDATE_BASE:-https://davebella.top/minihub-agent}/v1/app-update`（10s 超时），有 `version` 就用它；失败/无 version 时回退 GitHub `releases/latest`。
 - 发布脚本 `scripts/publish-update.py`：打包后运行，上传 Setup exe / 便携 zip 并生成+上传 app-update.json（上传口令读 `minihub-eda/.update-token`，该文件 gitignore；服务器上是 `.env` 的 `UPLOAD_TOKEN`）。
+## 广场原理图
+- 数据库：`mh_pub_projects` 新增 `sch LONGTEXT NULL` 列（已 ALTER）。
+- 服务端 `POST /v1/showcase` 接受可选 `sch`（dict，≤2MB）存库；`GET /v1/showcase/{id}` 返回 `sch`（null 兼容老数据）。
+- 客户端发布（ExploreView PublishDialog）调 `window.minihub.projects.loadSch(pid)` 取原理图，有内容时随 payload 的 `sch` 一起发布。
+- 详情页新增「原理图」区块：`SchSvg` 只读 SVG 渲染（元件框体+引脚+位号/型号、导线、标签；viewBox 自动取景），点击弹「原理图」大图 Dialog（h-70vh）。
+- 之前已发布的旧项目 `sch` 为 NULL，不显示该区块；重新发布后可看。

@@ -371,6 +371,12 @@ async def showcase_publish(request: Request):
     dtxt = json.dumps(doc, ensure_ascii=False)
     if len(dtxt) > 1024 * 1024:
         raise HTTPException(status_code=413, detail='项目数据超过 1MB')
+    schv = body.get('sch')
+    stxt = None
+    if isinstance(schv, dict):
+        stxt = json.dumps(schv, ensure_ascii=False)
+        if len(stxt) > 2 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail='原理图数据超过 2MB')
     preview = body.get('preview')
     pv = json.dumps(preview, ensure_ascii=False) if isinstance(preview, dict) else None
     allow_download = 1 if body.get('allowDownload', True) else 0
@@ -400,8 +406,8 @@ async def showcase_publish(request: Request):
             cur.execute('SELECT username FROM mh_users WHERE id=%s', (uid,))
             r = cur.fetchone()
             author = r['username'] if r else 'unknown'
-            cur.execute('INSERT INTO mh_pub_projects (user_id, author, name, description, tags, doc, preview, allow_download, created_at, updated_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)',
-                        (uid, author, name, desc, tags, dtxt, pv, allow_download, now, now))
+            cur.execute('INSERT INTO mh_pub_projects (user_id, author, name, description, tags, doc, preview, allow_download, created_at, updated_at, sch) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)',
+                        (uid, author, name, desc, tags, dtxt, pv, allow_download, now, now, stxt))
             pid = cur.lastrowid
             for gn, gc in clean:
                 cur.execute('INSERT INTO mh_pub_gerbers (project_id, name, size, content) VALUES (%s,%s,%s,%s)', (pid, gn, len(gc.encode('utf-8')), gc))
@@ -435,7 +441,13 @@ async def showcase_get(item_id: int, request: Request):
             pv = json.loads(r['preview'])
         except Exception:
             pv = None
-    return {'id': r['id'], 'author': r['author'], 'name': r['name'], 'description': r['description'], 'tags': [x.strip() for x in (r['tags'] or '').split(',') if x.strip()], 'preview': pv, 'doc': doc, 'gerbers': [{'id': g['id'], 'name': g['name'], 'size': int(g['size'] or 0)} for g in gs], 'allowDownload': bool(r.get('allow_download', 1)), 'createdAt': _ms(r['created_at']), 'updatedAt': _ms(r['updated_at']), 'mine': r['user_id'] == uid}
+    schv = None
+    if r.get('sch'):
+        try:
+            schv = json.loads(r['sch'])
+        except Exception:
+            schv = None
+    return {'id': r['id'], 'author': r['author'], 'name': r['name'], 'description': r['description'], 'tags': [x.strip() for x in (r['tags'] or '').split(',') if x.strip()], 'preview': pv, 'doc': doc, 'sch': schv, 'gerbers': [{'id': g['id'], 'name': g['name'], 'size': int(g['size'] or 0)} for g in gs], 'allowDownload': bool(r.get('allow_download', 1)), 'createdAt': _ms(r['created_at']), 'updatedAt': _ms(r['updated_at']), 'mine': r['user_id'] == uid}
 
 
 @app.get('/v1/showcase/{item_id}/gerbers/{gid}')
