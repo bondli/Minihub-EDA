@@ -7,6 +7,8 @@
 - 之后如果换成自训练模型，只要把 UPSTREAM_BASE_URL 指到本地推理服务（vLLM / llama.cpp 等 OpenAI 兼容端口）即可。
 """
 import os
+import time
+from collections import defaultdict, deque
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
@@ -17,6 +19,11 @@ UPSTREAM_BASE = (os.environ.get('UPSTREAM_BASE_URL') or 'https://api.deepseek.co
 UPSTREAM_KEY = os.environ.get('UPSTREAM_API_KEY') or os.environ.get('DEEPSEEK_API_KEY') or ''
 UPSTREAM_MODEL = os.environ.get('UPSTREAM_MODEL') or 'deepseek-flash'
 SERVER_API_KEY = os.environ.get('SERVER_API_KEY') or ''
+# 客户端内置的访问口令（App 自动带 X-Minihub-Client 头，用户无需知道）；留空则不校验
+CLIENT_TOKEN = os.environ.get('CLIENT_TOKEN') or ''
+# 每 IP 每分钟最多请求数（0 表示不限）
+RATE_LIMIT_PER_MIN = int(os.environ.get('RATE_LIMIT_PER_MIN') or '120')
+_hits = defaultdict(deque)
 
 app = FastAPI(title='Minihub Agent Server', version='0.1.0')
 app.add_middleware(CORSMiddleware, allow_origins=['*'], allow_credentials=False, allow_methods=['*'], allow_headers=['*'])
@@ -30,11 +37,29 @@ def _model_for(name):
 
 
 def _check_auth(request: Request) -> None:
-    if not SERVER_API_KEY:
+    """校验顺序：Bearer SERVER_API_KEY（管理员/手动） 或 X-Minihub-Client CLIENT_TOKEN（App 自动带）"""
+    if not SERVER_API_KEY and not CLIENT_TOKEN:
         return
     auth = request.headers.get('authorization', '')
-    if auth != 'Bearer ' + SERVER_API_KEY:
-        raise HTTPException(status_code=401, detail='invalid api key')
+    if SERVER_API_KEY and auth == 'Bearer ' + SERVER_API_KEY:
+        return
+    if CLIENT_TOKEN and request.headers.get('x-minihub-client', '') == CLIENT_TOKEN:
+        return
+    raise HTTPException(status_code=401, detail='unauthorized: 缺少或错误的访问凭据')
+
+
+def _rate_limit(request: Request) -> None:
+    if RATE_LIMIT_PER_MIN <= 0:
+        return
+    ip = request.client.host if request.client else 'unknown'
+    now = time.time()
+    q = _hits[ip]
+    while q and now - q[0] > 60:
+        q.popleft()
+    if len(q) >= RATE_LIMIT_PER_MIN:
+        raise HTTPException(status_code=429, detail='rate limit exceeded')
+    q.append(now)
+
 
 
 @app.get('/')
@@ -44,7 +69,7 @@ async def root():
 
 @app.get('/health')
 async def health():
-    return {'ok': True, 'upstream': UPSTREAM_BASE, 'model': UPSTREAM_MODEL, 'upstream_key_configured': bool(UPSTREAM_KEY), 'server_auth': bool(SERVER_API_KEY)}
+    return {'ok': True, 'upstream': UPSTREAM_BASE, 'model': UPSTREAM_MODEL, 'upstream_key_configured': bool(UPSTREAM_KEY), 'server_auth': bool(SERVER_API_KEY), 'client_token_configured': bool(CLIENT_TOKEN), 'rate_limit_per_min': RATE_LIMIT_PER_MIN}
 
 
 @app.get('/v1/models')
@@ -57,6 +82,7 @@ async def models():
 
 @app.post('/v1/chat/completions')
 async def chat_completions(request: Request):
+    _rate_limit(request)
     _check_auth(request)
     if not UPSTREAM_KEY:
         raise HTTPException(status_code=503, detail='server 未配置 UPSTREAM_API_KEY 环境变量')

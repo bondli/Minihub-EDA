@@ -3,6 +3,8 @@ import type { AgentChatMessage, AgentConfig, AgentToolEvent, IAgentHost, AgentTu
 import { AGENT_TOOLS, executeTool } from './tools'
 
 const CONFIG_KEY = 'minihub.agent.config'
+// 客户端内置访问口令：请求模型服务器时自动带上 X-Minihub-Client 头（用户无需知道/填写）
+export const MINIHUB_CLIENT_TOKEN = 'mh-x7ddWIa4jm1r9cchZ0tcDRlA'
 
 export function loadAgentConfig(): AgentConfig {
   try {
@@ -43,7 +45,7 @@ export const AGENT_SYSTEM_PROMPT = [
 
 export async function callModel(cfg: AgentConfig, messages: AgentChatMessage[], signal?: AbortSignal): Promise<AgentChatMessage> {
   const url = cfg.baseUrl.trim().replace(/\/+$/, '') + '/chat/completions'
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-Minihub-Client': MINIHUB_CLIENT_TOKEN }
   if (cfg.apiKey.trim()) headers.Authorization = 'Bearer ' + cfg.apiKey.trim()
   let res: Response
   try {

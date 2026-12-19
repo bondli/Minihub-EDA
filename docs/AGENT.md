@@ -58,3 +58,6 @@ Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器�
 2. 加修改类动作：`agent/types.ts` 的 `AgentAction` 加一个类型 → `agent/host.ts` 的 `applyActions` 加 case →（如需要）`store/pcbStore.ts` 的 reducer 加动作。
 3. 加检查项：在 `agent/drc.ts` 的 `runDrc` 里 push finding（severity: info/warn/error）。
 4. 本地指令：`agent/llm.ts` 的 `runLocalTurn` 里加中文正则分支。
+## 服务器部署（server/）
+
+`server/` 是给客户端提供 `/v1/chat/completions` 的 Python（FastAPI）服务：上游模型密钥在服务器 `.env`（`UPSTREAM_API_KEY`），App 内置 `X-Minihub-Client` 口令自动鉴权（用户无需填任何 Key），可按 IP 限流。部署与配置见 `server/README.md`。

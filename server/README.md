@@ -43,6 +43,14 @@ sudo systemctl status minihub-agent --no-pager
 - 云服务器控制台的防火墙 / 安全组放行 **TCP 8000**（只对公网开 8000；服务器自己的 SSH 端口保持原样）；
 - 想用 80/443 + 域名：用 Nginx 反代 `http://127.0.0.1:8000`（可选，加 HTTPS 更稳）。
 
+## 访问控制（用户无需手动填 Key）
+
+- App 内置了一个 `CLIENT_TOKEN`，每次请求自动带请求头 `X-Minihub-Client: <token>`；服务器 `.env` 里 `CLIENT_TOKEN` 填同一个值即可。
+  这样外部扫描/陌生人直接 curl 会被 401 挡掉，而用户不用知道也不用填任何 Key。
+- 轮换：改 `.env` 的 `CLIENT_TOKEN` 并同步改 `src/renderer/src/agent/llm.ts` 的 `MINIHUB_CLIENT_TOKEN`，重发版即可。
+- 另有可选的 `SERVER_API_KEY`（Bearer）给管理员/自己调试用；两套任一对即可通过。
+- `RATE_LIMIT_PER_MIN`：每 IP 每分钟最多请求数（默认 120），超出返回 429。
+
 ## 客户端设置（Minihub EDA）
 
 编辑器右上角 ✦ 打开 Agent → ⚙：
@@ -51,7 +59,7 @@ sudo systemctl status minihub-agent --no-pager
 | --- | --- |
 | 模型服务地址 | `http://<服务器公网IP>:8000/v1` |
 | 模型名 | `minihub-agent` |
-| API Key | 若服务器设置了 `SERVER_API_KEY`，就填同一个值；否则留空 |
+| API Key | 留空即可（App 自带 `X-Minihub-Client` 口令）；只有你自己用 SERVER_API_KEY 调试时才填 |
 
 点保存后发「测试当前 PCB」「放一个电阻 在 30,10」等验证。
 
