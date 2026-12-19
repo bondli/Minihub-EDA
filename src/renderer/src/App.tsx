@@ -89,6 +89,7 @@ export default function App(): JSX.Element {
         onOpen={(id, doc, sch) => setView({ kind: 'editor', id, doc, sch })}
         user={user}
         onAccount={() => setView({ kind: 'account' })}
+        onUserChange={(u) => setUser(u)}
       />
     )
   }

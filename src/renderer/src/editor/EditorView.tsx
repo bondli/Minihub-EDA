@@ -73,6 +73,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
   const [placeComponent, setPlaceComponent] = useState<LibraryComponent | null>(null)
   const [agentOpen, setAgentOpen] = useState(false)
   const [saveState, setSaveState] = useState<'saved' | 'dirty'>('saved')
+  const [leaveOpen, setLeaveOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [status, setStatus] = useState('就绪')
   const [routing, setRouting] = useState(false)
@@ -163,10 +164,19 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
     setSaveState('saved')
   }, [projectId])
 
-  const handleBack = useCallback(async (): Promise<void> => {
-    await saveNow()
-    onBack()
-  }, [saveNow, onBack])
+  const handleBack = useCallback((): void => {
+    setLeaveOpen(true)
+  }, [])
+
+  const leaveWithSave = async (): Promise<void> => {
+    try {
+      await saveNow()
+      setLeaveOpen(false)
+      onBack()
+    } catch (e) {
+      setStatus('保存失败：' + (e instanceof Error ? e.message : String(e)))
+    }
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -524,6 +534,19 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
         <span>{status}</span>
       </div>
       </>
+      )}
+      {leaveOpen && (
+        <div className="modal-backdrop" onClick={() => setLeaveOpen(false)}>
+          <div className="modal" style={{ width: 'min(440px, 92vw)' }} onClick={(e) => e.stopPropagation()}>
+            <h3>退出项目</h3>
+            <p className="hint">退出前是否把当前修改保存到云端？</p>
+            <div className="row" style={{ justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+              <button className="btn" onClick={() => setLeaveOpen(false)}>取消</button>
+              <button className="btn" onClick={() => { setLeaveOpen(false); onBack() }}>不保存退出</button>
+              <button className="btn primary" onClick={() => void leaveWithSave()}>保存并退出</button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )

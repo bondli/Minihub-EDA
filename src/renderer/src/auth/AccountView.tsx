@@ -1,17 +1,12 @@
-// 用途：「我的」账户页：头像、注册时间、退出登录、主题/背景切换；底部「设置」弹窗（外观 + Agent 模型配置）。
-import { useState } from 'react'
+// 用途：「我的」账户页：头像、注册时间、退出登录、主题/背景切换（设置弹窗在首页右侧「设置」里）。
 import type { AuthUser } from '@/types/ipc'
-import { loadAgentConfig, saveAgentConfig } from '@/agent/llm'
 import logo from '@/assets/logo.png'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { ArrowLeft, LogOut, Moon, Sun, Settings } from 'lucide-react'
+import { ArrowLeft, LogOut, Moon, Sun } from 'lucide-react'
 import '@/styles/auth.css'
 
 interface AccountViewProps {
@@ -31,62 +26,7 @@ function fmtDate(ts: number): string {
   return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes())
 }
 
-function SettingsDialog({ open, onClose, theme, onToggleTheme, bgStyle, onBgStyle }: {
-  open: boolean
-  onClose: () => void
-  theme: 'dark' | 'light'
-  onToggleTheme: () => void
-  bgStyle: 'black' | 'soft' | 'glass'
-  onBgStyle: (v: 'black' | 'soft' | 'glass') => void
-}): JSX.Element {
-  const [draft, setDraft] = useState(() => loadAgentConfig())
-  return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent className='sm:max-w-md'>
-        <DialogHeader>
-          <DialogTitle className='flex items-center gap-2'><Settings className='h-4 w-4' />设置</DialogTitle>
-        </DialogHeader>
-        <div className='grid gap-4'>
-          <div className='grid gap-2'>
-            <div className='text-[12.5px] font-medium text-muted-foreground'>外观</div>
-            <div className='flex items-center justify-between gap-3 text-[13px]'>
-              <span>主题</span>
-              <Button variant='outline' size='sm' onClick={onToggleTheme}>{theme === 'dark' ? <Sun /> : <Moon />}{theme === 'dark' ? '深色 · 点击切浅色' : '浅色 · 点击切深色'}</Button>
-            </div>
-            <div className='flex items-center justify-between gap-3 text-[13px]'>
-              <span>窗口背景</span>
-              <Select value={bgStyle} onValueChange={(v) => onBgStyle(v as 'black' | 'soft' | 'glass')}>
-                <SelectTrigger className='h-8 w-[150px] text-xs'><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value='black'>背景 · 原版黑</SelectItem>
-                  <SelectItem value='soft'>背景 · 半透明</SelectItem>
-                  <SelectItem value='glass'>背景 · 玻璃</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <Separator />
-          <div className='grid gap-2'>
-            <div className='text-[12.5px] font-medium text-muted-foreground'>Agent 模型服务</div>
-            <Label htmlFor='set-baseurl'>服务地址（OpenAI 兼容）</Label>
-            <Input id='set-baseurl' placeholder='https://davebella.top/minihub-agent/v1' value={draft.baseUrl} onChange={(e) => setDraft({ ...draft, baseUrl: e.target.value })} />
-            <Label htmlFor='set-model'>模型名</Label>
-            <Input id='set-model' placeholder='minihub-agent' value={draft.model} onChange={(e) => setDraft({ ...draft, model: e.target.value })} />
-            <p className='text-[11.5px] leading-relaxed text-muted-foreground'>登录后自动带上你的账号 token，无需填 API Key；留空则用编辑器里的内置指令模式。</p>
-          </div>
-          <div className='text-[11.5px] text-muted-foreground'>Minihub EDA v0.1.0 · 账号与项目广场服务器：davebella.top/minihub-agent</div>
-        </div>
-        <DialogFooter>
-          <Button variant='outline' onClick={onClose}>取消</Button>
-          <Button onClick={() => { saveAgentConfig({ baseUrl: draft.baseUrl.trim(), apiKey: draft.apiKey, model: draft.model.trim() }); onClose() }}>保存</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
 export default function AccountView({ user, onBack, onLogout, onToggleTheme, bgStyle, onBgStyle, theme }: AccountViewProps): JSX.Element {
-  const [settingsOpen, setSettingsOpen] = useState(false)
   return (
     <div className='account-page flex h-full flex-col'>
       <div className='topbar flex items-center gap-2 px-5 py-3'>
@@ -127,11 +67,10 @@ export default function AccountView({ user, onBack, onLogout, onToggleTheme, bgS
             </div>
             <Separator className='my-5' />
             <Button variant='destructive' className='w-full' onClick={onLogout}><LogOut />退出登录</Button>
-            <Button variant='outline' className='mt-2 w-full' onClick={() => setSettingsOpen(true)}><Settings />设置</Button>
+            <div className='mt-3 text-center text-[11.5px] text-muted-foreground'>设置（外观 / 改名字 / 改密码）在首页右侧「设置」</div>
           </CardContent>
         </Card>
       </div>
-      {settingsOpen && <SettingsDialog open onClose={() => setSettingsOpen(false)} theme={theme} onToggleTheme={onToggleTheme} bgStyle={bgStyle} onBgStyle={onBgStyle} />}
     </div>
   )
 }

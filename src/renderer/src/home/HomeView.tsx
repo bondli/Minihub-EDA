@@ -14,7 +14,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Plus, Upload, Sparkles, Sun, Moon, Pencil, Trash2, Layers, Replace, Bot, FolderOpen, Compass } from 'lucide-react'
+import { Plus, Upload, Sparkles, Sun, Moon, Pencil, Trash2, Layers, Replace, Bot, FolderOpen, Compass, Settings, CircleUser } from 'lucide-react'
+import SettingsDialog from '@/components/SettingsDialog'
 import '@/styles/home.css'
 
 interface HomeViewProps {
@@ -25,6 +26,7 @@ interface HomeViewProps {
   onOpen: (id: string, doc: PcbDocument, sch: SchDocument) => void
   user: AuthUser
   onAccount: () => void
+  onUserChange: (u: AuthUser) => void
 }
 
 function NameModal({ title, initial, onConfirm, onClose }: { title: string; initial: string; onConfirm: (n: string) => void; onClose: () => void }): JSX.Element {
@@ -174,7 +176,7 @@ function BoardPreview({ preview }: { preview: ProjectSummary['preview'] }): JSX.
   )
 }
 
-export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onOpen, user, onAccount }: HomeViewProps): JSX.Element {
+export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onOpen, user, onAccount, onUserChange }: HomeViewProps): JSX.Element {
   const [projects, setProjects] = useState<ProjectSummary[]>([])
   const [newOpen, setNewOpen] = useState(false)
   const [renameTarget, setRenameTarget] = useState<ProjectSummary | null>(null)
@@ -183,6 +185,7 @@ export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onO
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [page, setPage] = useState<'projects' | 'explore'>('projects')
+  const [settingsOpen, setSettingsOpen] = useState(false)
 
   const fail = (e: unknown): void => {
     setError(e instanceof Error ? e.message : String(e))
@@ -311,10 +314,6 @@ export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onO
         </Button>
         <Button variant='outline' size='sm' onClick={() => setImportOpen(true)}><Upload />导入 Gerber</Button>
         <Button size='sm' onClick={() => setNewOpen(true)}><Plus />新建项目</Button>
-        <Button variant='ghost' size='sm' className='rounded-full pl-1 pr-3' onClick={onAccount} title='我的'>
-          <span className='flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-[var(--accent)] to-[#9a6cff] text-[11px] font-bold text-white'>{user.name.slice(0, 1).toUpperCase()}</span>
-          <span className='max-w-[96px] truncate'>{user.name}</span>
-        </Button>
       </header>
 
       <div className='flex min-h-0 flex-1'>
@@ -341,7 +340,7 @@ export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onO
         <>
         <Card className='hero mb-6'>
           <div className='hero-main'>
-            <Badge variant='secondary' className='mb-3 border-[#6c8cff33] bg-[color:var(--accent-soft)] text-primary'>板级 EDA · 轻量 · 本地</Badge>
+            <Badge variant='secondary' className='mb-3 border-[#6c8cff33] bg-[color:var(--accent-soft)] text-primary'>板级 EDA · 轻量 · 云端同步</Badge>
             <h1>{greet}，{user.name}</h1>
             <p>画板、走线、放元件，导入导出 Gerber；内置 Agent 帮你看板、检查、改线 —— 都在一个窗口里完成。</p>
             <div className='hero-actions'>
@@ -430,7 +429,38 @@ export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onO
           <ExploreView />
         )}
         </main>
+        <aside className='flex w-[64px] shrink-0 flex-col items-center gap-1.5 border-l border-border py-4'>
+          <button
+            className='flex w-12 flex-col items-center gap-1 rounded-lg py-2 text-[10.5px] text-muted-foreground transition-colors hover:bg-[color:var(--chip-bg)]'
+            title='设置'
+            onClick={() => setSettingsOpen(true)}
+          >
+            <Settings className='h-[18px] w-[18px]' />
+            <span>设置</span>
+          </button>
+          <button
+            className='flex w-12 flex-col items-center gap-1 rounded-lg py-2 text-[10.5px] text-muted-foreground transition-colors hover:bg-[color:var(--chip-bg)]'
+            title='我的'
+            onClick={onAccount}
+          >
+            <CircleUser className='h-[18px] w-[18px]' />
+            <span>我的</span>
+          </button>
+        </aside>
       </div>
+
+      {settingsOpen && (
+        <SettingsDialog
+          open
+          onClose={() => setSettingsOpen(false)}
+          theme={theme}
+          onToggleTheme={onToggleTheme}
+          bgStyle={bgStyle}
+          onBgStyle={onBgStyle}
+          user={user}
+          onUserChange={onUserChange}
+        />
+      )}
 
       {newOpen && <NameModal title='新建项目' initial='' onConfirm={(n) => void createProject(n)} onClose={() => setNewOpen(false)} />}
       {renameTarget && <NameModal title='重命名项目' initial={renameTarget.name} onConfirm={(n) => void renameProject(n)} onClose={() => setRenameTarget(null)} />}

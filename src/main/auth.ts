@@ -133,6 +133,21 @@ export function registerAuthIpc(): void {
     return true
   })
 
+  ipcMain.handle('auth:change-name', async (_e, name: string): Promise<PublicUser> => {
+    const s = await readSession()
+    if (!s) throw new Error('请先登录')
+    const j = (await callApi('POST', '/v1/auth/change-name', { name: String(name || '').trim() }, s.token)) as { user: PublicUser }
+    await saveSession({ token: s.token, user: j.user })
+    return j.user
+  })
+
+  ipcMain.handle('auth:change-password', async (_e, oldPassword: string, newPassword: string): Promise<boolean> => {
+    const s = await readSession()
+    if (!s) throw new Error('请先登录')
+    await callApi('POST', '/v1/auth/change-password', { oldPassword: String(oldPassword || ''), newPassword: String(newPassword || '') }, s.token)
+    return true
+  })
+
   ipcMain.handle('auth:token', async (): Promise<string> => {
     return await currentToken()
   })

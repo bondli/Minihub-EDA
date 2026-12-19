@@ -188,7 +188,10 @@ async def auth_register(request: Request):
             cur.execute('SELECT id FROM mh_users WHERE username=%s', (name,))
             if cur.fetchone():
                 raise HTTPException(status_code=409, detail='用户名已存在')
-            cur.execute('INSERT INTO mh_users (username, pass_hash, created_at) VALUES (%s,%s,%s)', (name, _hash_password(password), datetime.utcnow()))
+            try:
+                cur.execute('INSERT INTO mh_users (username, pass_hash, created_at) VALUES (%s,%s,%s)', (name, _hash_password(password), datetime.utcnow()))
+            except pymysql.err.IntegrityError:
+                raise HTTPException(status_code=409, detail='用户名已存在')
             uid = cur.lastrowid
             token = _create_session(cur, uid)
             cur.execute('SELECT id, username, created_at FROM mh_users WHERE id=%s', (uid,))
@@ -397,6 +400,9 @@ async def showcase_publish(request: Request):
     conn = _db()
     try:
         with conn.cursor() as cur:
+            cur.execute('SELECT 1 FROM mh_pub_projects WHERE user_id=%s AND name=%s LIMIT 1', (uid, name))
+            if cur.fetchone():
+                raise HTTPException(status_code=409, detail='你已经发布过同名项目「' + name + '」')
             cur.execute('SELECT username FROM mh_users WHERE id=%s', (uid,))
             r = cur.fetchone()
             author = r['username'] if r else 'unknown'
@@ -513,6 +519,9 @@ async def projects_create(request: Request):
     conn = _db()
     try:
         with conn.cursor() as cur:
+            cur.execute('SELECT 1 FROM mh_projects WHERE user_id=%s AND name=%s LIMIT 1', (uid, name))
+            if cur.fetchone():
+                raise HTTPException(status_code=409, detail='已有同名项目「' + name + '」，请换个名字')
             cur.execute('INSERT INTO mh_projects (user_id, pid, name, board, sch, stats, preview, created_at, updated_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)',
                         (uid, pid, name, json.dumps(_default_pcb(name), ensure_ascii=False), json.dumps(_default_sch(name), ensure_ascii=False), None, None, now, now))
     finally:
@@ -618,6 +627,9 @@ async def project_rename(pid: str, request: Request):
             r = _get_project(cur, uid, pid)
             if not r:
                 raise HTTPException(status_code=404, detail='项目不存在')
+            cur.execute('SELECT 1 FROM mh_projects WHERE user_id=%s AND name=%s AND pid<>%s LIMIT 1', (uid, name, pid))
+            if cur.fetchone():
+                raise HTTPException(status_code=409, detail='已有同名项目「' + name + '」，请换个名字')
             doc = json.loads(r['board'])
             doc['name'] = name
             doc['updatedAt'] = int(time.time() * 1000)
@@ -677,6 +689,53 @@ async def library_put(request: Request):
     try:
         with conn.cursor() as cur:
             cur.execute('INSERT INTO mh_library (user_id, data, updated_at) VALUES (%s,%s,%s) ON DUPLICATE KEY UPDATE data=VALUES(data), updated_at=VALUES(updated_at)', (uid, txt, datetime.utcnow()))
+    finally:
+        conn.close()
+    return {'ok': True}
+
+
+@app.post('/v1/auth/change-name')
+async def auth_change_name(request: Request):
+    _check_auth(request)
+    uid = _user_id_from_request(request)
+    body = await _json_body(request)
+    name = str(body.get('name') or '').strip()
+    if len(name) < 2 or len(name) > 24:
+        raise HTTPException(status_code=400, detail='用户名长度需为 2-24 个字符')
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('SELECT id FROM mh_users WHERE username=%s AND id<>%s', (name, uid))
+            if cur.fetchone():
+                raise HTTPException(status_code=409, detail='用户名已存在')
+            cur.execute('UPDATE mh_users SET username=%s WHERE id=%s', (name, uid))
+            cur.execute('SELECT id, username, created_at FROM mh_users WHERE id=%s', (uid,))
+            row = cur.fetchone()
+    finally:
+        conn.close()
+    return {'user': _user_out(row)}
+
+
+@app.post('/v1/auth/change-password')
+async def auth_change_password(request: Request):
+    _check_auth(request)
+    uid = _user_id_from_request(request)
+    body = await _json_body(request)
+    old_pw = str(body.get('oldPassword') or '')
+    new_pw = str(body.get('newPassword') or '')
+    if len(new_pw) < 6:
+        raise HTTPException(status_code=400, detail='新密码至少 6 位')
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('SELECT pass_hash FROM mh_users WHERE id=%s', (uid,))
+            row = cur.fetchone()
+            if not row or not _verify_password(old_pw, row['pass_hash']):
+                raise HTTPException(status_code=403, detail='原密码不正确')
+            cur.execute('UPDATE mh_users SET pass_hash=%s WHERE id=%s', (_hash_password(new_pw), uid))
+            token = _bearer(request)
+            if token:
+                cur.execute('DELETE FROM mh_sessions WHERE user_id=%s AND token_hash<>%s', (uid, _tok_hash(token)))
     finally:
         conn.close()
     return {'ok': True}

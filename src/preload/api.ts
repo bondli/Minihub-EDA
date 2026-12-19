@@ -47,6 +47,8 @@ export interface MinihubAPI {
     logout(): Promise<boolean>
     reset(): Promise<boolean>
     token(): Promise<string>
+    changeName(name: string): Promise<AuthUser>
+    changePassword(oldPassword: string, newPassword: string): Promise<boolean>
   }
   chat: {
     get(projectId: string): Promise<{ data: unknown | null; updatedAt: number | null }>

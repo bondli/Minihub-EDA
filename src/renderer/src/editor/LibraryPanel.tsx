@@ -116,7 +116,7 @@ function shapePoints(kind: DragKind, a: Point, b: Point): Point[] {
   return pts
 }
 
-function CustomModal({ onSave, onClose }: { onSave: (c: LibraryComponent) => void; onClose: () => void }): JSX.Element {
+function CustomModal({ onSave, onClose, existingNames }: { onSave: (c: LibraryComponent) => void; onClose: () => void; existingNames: string[] }): JSX.Element {
   const [name, setName] = useState('')
   const [prefix, setPrefix] = useState('U')
   const [value, setValue] = useState('')
@@ -129,6 +129,7 @@ function CustomModal({ onSave, onClose }: { onSave: (c: LibraryComponent) => voi
   const [draft, setDraft] = useState<Point[]>([])
   const [drawing, setDrawing] = useState<{ kind: DragKind; a: Point; b: Point } | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; kind: 'pad' | 'shape'; idx: number } | null>(null)
+  const [err, setErr] = useState('')
   const dragRef = useRef<{ idx: number; dx: number; dy: number } | null>(null)
   const svgRef = useRef<SVGSVGElement>(null)
   const W = 60 / zoom
@@ -272,6 +273,14 @@ function CustomModal({ onSave, onClose }: { onSave: (c: LibraryComponent) => voi
 
   const save = (): void => {
     const nm = name.trim() || '自定义元件'
+    if (existingNames.includes(nm)) {
+      setErr('已有同名元件「' + nm + '」，请换个名字')
+      return
+    }
+    if (pads.length === 0) {
+      setErr('至少需要一个焊盘')
+      return
+    }
     const specs: LibraryPadSpec[] = pads.map((p, i) => ({ shape: p.shape, x: p.x, y: p.y, w: p.w, h: p.h, drill: p.drill > 0 ? p.drill : undefined, pin: String(i + 1) }))
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
     for (const p of pads) {
@@ -421,6 +430,7 @@ function CustomModal({ onSave, onClose }: { onSave: (c: LibraryComponent) => voi
             ))}
           </div>
         </div>
+        {err && <div className="text-[12.5px] text-destructive" style={{ marginTop: 8 }}>{err}</div>}
         <div className="row" style={{ justifyContent: 'flex-end', marginTop: 14 }}>
           <button className="btn" onClick={onClose}>取消</button>
           <button className="btn primary" onClick={save}>保存到元件库</button>
@@ -500,7 +510,7 @@ export default function LibraryPanel({ onPick, activeId }: LibraryPanelProps): J
         ))}
         {items.length === 0 && <div className="lib-empty">没有匹配的元件</div>}
       </div>
-      {modal && <CustomModal onSave={addCustom} onClose={() => setModal(false)} />}
+      {modal && <CustomModal onSave={addCustom} onClose={() => setModal(false)} existingNames={customs.map((c) => c.name)} />}
     </div>
   )
 }

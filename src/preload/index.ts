@@ -30,7 +30,9 @@ const api: MinihubAPI = {
     login: (name, password) => ipcRenderer.invoke('auth:login', name, password),
     logout: () => ipcRenderer.invoke('auth:logout'),
     reset: () => ipcRenderer.invoke('auth:reset'),
-    token: () => ipcRenderer.invoke('auth:token')
+    token: () => ipcRenderer.invoke('auth:token'),
+    changeName: (name) => ipcRenderer.invoke('auth:change-name', name),
+    changePassword: (oldPassword, newPassword) => ipcRenderer.invoke('auth:change-password', oldPassword, newPassword)
   },
   chat: {
     get: (projectId) => ipcRenderer.invoke('chat:get', projectId),
