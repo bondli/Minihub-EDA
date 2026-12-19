@@ -1,16 +1,26 @@
-"""Minihub Agent 服务器端（OpenAI 兼容）
+"""Minihub Agent 服务器端（OpenAI 兼容）+ 云端账号（MySQL）
 
-作用：给 Minihub EDA 客户端的内置 Agent 提供 /v1/chat/completions。
-- 请求体：标准 OpenAI Chat Completions（messages / tools / tool_choice ...），原样转给上游模型；
-- 上游：任何 OpenAI 兼容服务（默认 DeepSeek），密钥只放在服务器环境变量里，客户端不接触；
-- 客户端 ⚙ 里填：服务地址 http://<服务器IP>:8000/v1 ，模型名 minihub-agent（或任意已支持的模型名）；
-- 之后如果换成自训练模型，只要把 UPSTREAM_BASE_URL 指到本地推理服务（vLLM / llama.cpp 等 OpenAI 兼容端口）即可。
+接口：
+- POST /v1/chat/completions   OpenAI 兼容，透传 tools 给上游模型（默认 DeepSeek）
+- POST /v1/auth/register      注册 {name, password} -> {user, token}
+- POST /v1/auth/login         登录 {name, password} -> {user, token}
+- GET  /v1/auth/me            用 Bearer token 取当前用户
+- POST /v1/auth/logout        删除当前 token 对应会话
+- GET  /health, /v1/models
+
+账号库：独立的 database `minihub_eda`（表 mh_users / mh_sessions），专用账号只对这个库有权限；
+不会读写同一 MySQL 实例里的其他库（如 store_pos）。
 """
+import hashlib
+import hmac
 import os
+import secrets
 import time
 from collections import defaultdict, deque
+from datetime import datetime, timedelta, timezone
 
 import httpx
+import pymysql
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -25,7 +35,16 @@ CLIENT_TOKEN = os.environ.get('CLIENT_TOKEN') or ''
 RATE_LIMIT_PER_MIN = int(os.environ.get('RATE_LIMIT_PER_MIN') or '120')
 _hits = defaultdict(deque)
 
-app = FastAPI(title='Minihub Agent Server', version='0.1.0')
+# ---- 云端账号：独立数据库 minihub_eda（只对它有权限）----
+DB_HOST = os.environ.get('DB_HOST') or ''
+DB_PORT = int(os.environ.get('DB_PORT') or '3306')
+DB_USER = os.environ.get('DB_USER') or ''
+DB_PASSWORD = os.environ.get('DB_PASSWORD') or ''
+DB_NAME = os.environ.get('DB_NAME') or 'minihub_eda'
+SESSION_TTL_DAYS = int(os.environ.get('SESSION_TTL_DAYS') or '30')
+DB_CONFIGURED = bool(DB_HOST and DB_USER)
+
+app = FastAPI(title='Minihub Agent Server', version='0.2.0')
 app.add_middleware(CORSMiddleware, allow_origins=['*'], allow_credentials=False, allow_methods=['*'], allow_headers=['*'])
 
 
@@ -61,15 +80,162 @@ def _rate_limit(request: Request) -> None:
     q.append(now)
 
 
+async def _json_body(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail='invalid json')
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail='invalid body')
+    return body
 
+
+# ---------------- 云端账号（MySQL） ----------------
+def _db():
+    if not DB_CONFIGURED:
+        raise HTTPException(status_code=503, detail='账号服务未配置数据库')
+    try:
+        return pymysql.connect(host=DB_HOST, port=DB_PORT, user=DB_USER, password=DB_PASSWORD, database=DB_NAME,
+                               charset='utf8mb4', connect_timeout=8, read_timeout=10, write_timeout=10,
+                               autocommit=True, cursorclass=pymysql.cursors.DictCursor)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=503, detail='账号数据库连接失败: ' + str(e)[:120])
+
+
+def _hash_password(password, salt_hex=None):
+    if salt_hex is None:
+        salt_hex = secrets.token_hex(16)
+    dk = hashlib.scrypt(password.encode('utf-8'), salt=bytes.fromhex(salt_hex), n=16384, r=8, p=1, dklen=32)
+    return 'scrypt$' + salt_hex + '$' + dk.hex()
+
+
+def _verify_password(password, stored):
+    try:
+        scheme, salt_hex, _ = stored.split('$')
+    except Exception:
+        return False
+    if scheme != 'scrypt':
+        return False
+    return hmac.compare_digest(_hash_password(password, salt_hex), stored)
+
+
+def _tok_hash(tok):
+    return hashlib.sha256(tok.encode('utf-8')).hexdigest()
+
+
+def _user_out(row):
+    ca = row.get('created_at')
+    if isinstance(ca, datetime):
+        ms = int(ca.replace(tzinfo=timezone.utc).timestamp() * 1000)
+    else:
+        ms = 0
+    return {'id': str(row['id']), 'name': row['username'], 'createdAt': ms}
+
+
+def _bearer(request):
+    auth = request.headers.get('authorization', '')
+    if auth.lower().startswith('bearer '):
+        return auth[7:].strip()
+    return ''
+
+
+def _create_session(cur, user_id):
+    token = secrets.token_urlsafe(32)
+    now = datetime.utcnow()
+    cur.execute('INSERT INTO mh_sessions (token_hash, user_id, created_at, expires_at) VALUES (%s,%s,%s,%s)',
+                (_tok_hash(token), user_id, now, now + timedelta(days=SESSION_TTL_DAYS)))
+    return token
+
+
+@app.post('/v1/auth/register')
+async def auth_register(request: Request):
+    _rate_limit(request)
+    _check_auth(request)
+    body = await _json_body(request)
+    name = str(body.get('name') or body.get('username') or '').strip()
+    password = str(body.get('password') or '')
+    if len(name) < 2 or len(name) > 24:
+        raise HTTPException(status_code=400, detail='用户名长度需为 2-24 个字符')
+    if len(password) < 6:
+        raise HTTPException(status_code=400, detail='密码至少 6 位')
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('SELECT id FROM mh_users WHERE username=%s', (name,))
+            if cur.fetchone():
+                raise HTTPException(status_code=409, detail='用户名已存在')
+            cur.execute('INSERT INTO mh_users (username, pass_hash, created_at) VALUES (%s,%s,%s)', (name, _hash_password(password), datetime.utcnow()))
+            uid = cur.lastrowid
+            token = _create_session(cur, uid)
+            cur.execute('SELECT id, username, created_at FROM mh_users WHERE id=%s', (uid,))
+            row = cur.fetchone()
+    finally:
+        conn.close()
+    return {'user': _user_out(row), 'token': token}
+
+
+@app.post('/v1/auth/login')
+async def auth_login(request: Request):
+    _rate_limit(request)
+    _check_auth(request)
+    body = await _json_body(request)
+    name = str(body.get('name') or body.get('username') or '').strip()
+    password = str(body.get('password') or '')
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('SELECT id, username, pass_hash, created_at FROM mh_users WHERE username=%s', (name,))
+            row = cur.fetchone()
+            if not row or not _verify_password(password, row['pass_hash']):
+                raise HTTPException(status_code=401, detail='用户名或密码错误')
+            token = _create_session(cur, row['id'])
+    finally:
+        conn.close()
+    return {'user': _user_out(row), 'token': token}
+
+
+@app.get('/v1/auth/me')
+async def auth_me(request: Request):
+    _check_auth(request)
+    token = _bearer(request)
+    if not token:
+        raise HTTPException(status_code=401, detail='missing token')
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('SELECT u.id, u.username, u.created_at FROM mh_sessions s JOIN mh_users u ON u.id = s.user_id WHERE s.token_hash=%s AND s.expires_at > UTC_TIMESTAMP()', (_tok_hash(token),))
+            row = cur.fetchone()
+            if not row:
+                raise HTTPException(status_code=401, detail='session expired or invalid')
+            cur.execute('UPDATE mh_sessions SET last_seen_at = UTC_TIMESTAMP() WHERE token_hash=%s', (_tok_hash(token),))
+    finally:
+        conn.close()
+    return {'user': _user_out(row)}
+
+
+@app.post('/v1/auth/logout')
+async def auth_logout(request: Request):
+    _check_auth(request)
+    token = _bearer(request)
+    if token:
+        conn = _db()
+        try:
+            with conn.cursor() as cur:
+                cur.execute('DELETE FROM mh_sessions WHERE token_hash=%s', (_tok_hash(token),))
+        finally:
+            conn.close()
+    return {'ok': True}
+
+
+# ---------------- 基础信息 ----------------
 @app.get('/')
 async def root():
-    return {'name': 'Minihub Agent Server', 'usage': 'POST /v1/chat/completions (OpenAI compatible)', 'health': '/health'}
+    return {'name': 'Minihub Agent Server', 'usage': 'POST /v1/chat/completions (OpenAI compatible), POST /v1/auth/register|login, GET /v1/auth/me', 'health': '/health'}
 
 
 @app.get('/health')
 async def health():
-    return {'ok': True, 'upstream': UPSTREAM_BASE, 'model': UPSTREAM_MODEL, 'upstream_key_configured': bool(UPSTREAM_KEY), 'server_auth': bool(SERVER_API_KEY), 'client_token_configured': bool(CLIENT_TOKEN), 'rate_limit_per_min': RATE_LIMIT_PER_MIN}
+    return {'ok': True, 'upstream': UPSTREAM_BASE, 'model': UPSTREAM_MODEL, 'upstream_key_configured': bool(UPSTREAM_KEY), 'server_auth': bool(SERVER_API_KEY), 'client_token_configured': bool(CLIENT_TOKEN), 'rate_limit_per_min': RATE_LIMIT_PER_MIN, 'db_configured': DB_CONFIGURED}
 
 
 @app.get('/v1/models')
@@ -86,12 +252,7 @@ async def chat_completions(request: Request):
     _check_auth(request)
     if not UPSTREAM_KEY:
         raise HTTPException(status_code=503, detail='server 未配置 UPSTREAM_API_KEY 环境变量')
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail='invalid json')
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail='invalid body')
+    body = await _json_body(request)
     body['model'] = _model_for(body.get('model'))
     body['stream'] = False
     body.setdefault('temperature', 0.2)

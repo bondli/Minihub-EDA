@@ -1,8 +1,8 @@
-// 用途：本地离线账户：注册/登录/登出/重置会话；密码 scrypt+salt 哈希；读写 users.json 与 session.json。
+// 用途：云端账户：通过 Minihub 服务器的 /v1/auth/*（注册/登录/自动登录/登出）；token 存本机 session.json。
+// 密码只在注册/登录时发给服务器做校验，服务器用 scrypt + salt 存哈希；本机不保存密码。
 import { ipcMain } from 'electron'
 import { promises as fs } from 'fs'
 import { join } from 'path'
-import { randomBytes, scryptSync, timingSafeEqual } from 'crypto'
 import { dataDir } from './dataDir'
 
 export interface PublicUser {
@@ -11,95 +11,126 @@ export interface PublicUser {
   createdAt: number
 }
 
-interface UserRecord extends PublicUser {
-  salt: string
-  hash: string
+const AUTH_BASE = (process.env.MINIHUB_AUTH_BASE || 'https://davebella.top/minihub-agent').replace(/\/+$/, '')
+// 与渲染层 src/renderer/src/agent/llm.ts 的 MINIHUB_CLIENT_TOKEN 保持一致（轮换口令时两处一起改）
+const MINIHUB_CLIENT_TOKEN = 'mh-x7ddWIa4jm1r9cchZ0tcDRlA'
+
+interface StoredSession {
+  token: string
+  user: PublicUser
 }
 
-interface Session {
-  userId: string | null
-}
-
-const usersFile = (): string => join(dataDir(), 'users.json')
 const sessionFile = (): string => join(dataDir(), 'session.json')
 
-async function readUsers(): Promise<UserRecord[]> {
+async function readSession(): Promise<StoredSession | null> {
   try {
-    const raw = await fs.readFile(usersFile(), 'utf8')
-    const arr = JSON.parse(raw) as UserRecord[]
-    return Array.isArray(arr) ? arr : []
+    const j = JSON.parse(await fs.readFile(sessionFile(), 'utf8')) as Partial<StoredSession>
+    if (j && typeof j.token === 'string' && j.token && j.user && typeof j.user.name === 'string') {
+      return { token: j.token, user: j.user }
+    }
+    return null
   } catch {
-    return []
+    return null
   }
 }
 
-async function saveUsers(list: UserRecord[]): Promise<void> {
-  await fs.writeFile(usersFile(), JSON.stringify(list, null, 2), 'utf8')
-}
-
-async function readSession(): Promise<Session> {
-  try {
-    return JSON.parse(await fs.readFile(sessionFile(), 'utf8')) as Session
-  } catch {
-    return { userId: null }
-  }
-}
-
-async function saveSession(s: Session): Promise<void> {
+async function saveSession(s: StoredSession): Promise<void> {
   await fs.writeFile(sessionFile(), JSON.stringify(s), 'utf8')
 }
 
-function hashPassword(password: string, salt: string): string {
-  return scryptSync(password, salt, 32).toString('hex')
+async function clearSession(): Promise<void> {
+  await fs.rm(sessionFile(), { force: true })
+}
 
+function apiError(status: number, body: string): Error {
+  try {
+    const j = JSON.parse(body) as { detail?: unknown; error?: { message?: string } }
+    const d = j.detail ?? j.error?.message
+    if (typeof d === 'string' && d) return new Error(d)
+  } catch {
+    /* ignore */
+  }
+  return new Error('账号服务错误（HTTP ' + status + '）')
+}
+
+async function callApi(method: string, path: string, body?: unknown, token?: string): Promise<unknown> {
+  let res: Response
+  try {
+    res = await fetch(AUTH_BASE + path, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Minihub-Client': MINIHUB_CLIENT_TOKEN,
+        ...(token ? { Authorization: 'Bearer ' + token } : {})
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(15000)
+    })
+  } catch {
+    throw new Error('无法连接账号服务器（' + AUTH_BASE + '），请检查网络')
+  }
+  const text = await res.text()
+  if (!res.ok) throw apiError(res.status, text)
+  try {
+    return JSON.parse(text)
+  } catch {
+    return {}
+  }
 }
 
 export function registerAuthIpc(): void {
   ipcMain.handle('auth:current', async (): Promise<PublicUser | null> => {
-    const sess = await readSession()
-    if (!sess.userId) return null
-    const users = await readUsers()
-    const u = users.find((x) => x.id === sess.userId)
-    return u ? { id: u.id, name: u.name, createdAt: u.createdAt } : null
+    const s = await readSession()
+    if (!s) return null
+    try {
+      const j = (await callApi('GET', '/v1/auth/me', undefined, s.token)) as { user?: PublicUser }
+      if (j.user) {
+        await saveSession({ token: s.token, user: j.user })
+        return j.user
+      }
+      return s.user
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      if (msg.includes('HTTP 401')) {
+        await clearSession()
+        return null
+      }
+      return s.user // 服务器暂时不可达时沿用上次登录状态
+    }
   })
 
   ipcMain.handle('auth:register', async (_e, name: string, password: string): Promise<PublicUser> => {
     const n = String(name || '').trim()
     const p = String(password || '')
-    if (n.length < 2) throw new Error('用户名至少 2 个字符')
-    if (n.length > 24) throw new Error('用户名最多 24 个字符')
-    if (p.length < 6) throw new Error('密码至少 6 位')
-    const users = await readUsers()
-    if (users.some((u) => u.name === n)) throw new Error('用户名已存在')
-    const salt = randomBytes(16).toString('hex')
-    const rec: UserRecord = { id: 'u-' + Date.now().toString(36), name: n, createdAt: Date.now(), salt, hash: hashPassword(p, salt) }
-    users.push(rec)
-    await saveUsers(users)
-    await saveSession({ userId: rec.id })
-    return { id: rec.id, name: rec.name, createdAt: rec.createdAt }
+    const j = (await callApi('POST', '/v1/auth/register', { name: n, password: p })) as { user: PublicUser; token: string }
+    await saveSession({ token: j.token, user: j.user })
+    return j.user
   })
 
   ipcMain.handle('auth:login', async (_e, name: string, password: string): Promise<PublicUser> => {
     const n = String(name || '').trim()
     const p = String(password || '')
-    const users = await readUsers()
-    const u = users.find((x) => x.name === n)
-    if (!u) throw new Error('用户名或密码错误')
-    const h = Buffer.from(hashPassword(p, u.salt), 'hex')
-    const stored = Buffer.from(u.hash, 'hex')
-    if (h.length !== stored.length || !timingSafeEqual(h, stored)) throw new Error('用户名或密码错误')
-    await saveSession({ userId: u.id })
-    return { id: u.id, name: u.name, createdAt: u.createdAt }
+    const j = (await callApi('POST', '/v1/auth/login', { name: n, password: p })) as { user: PublicUser; token: string }
+    await saveSession({ token: j.token, user: j.user })
+    return j.user
   })
 
   ipcMain.handle('auth:logout', async (): Promise<boolean> => {
-    await saveSession({ userId: null })
+    const s = await readSession()
+    if (s) {
+      try {
+        await callApi('POST', '/v1/auth/logout', {}, s.token)
+      } catch {
+        /* 服务器不可达也清本地 */
+      }
+    }
+    await clearSession()
     return true
   })
 
   ipcMain.handle('auth:reset', async (): Promise<boolean> => {
-    await fs.rm(usersFile(), { force: true })
-    await fs.rm(sessionFile(), { force: true })
+    await clearSession()
+    await fs.rm(join(dataDir(), 'users.json'), { force: true })
     return true
   })
 }

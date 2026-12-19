@@ -61,3 +61,6 @@ Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器�
 ## 服务器部署（server/）
 
 `server/` 是给客户端提供 `/v1/chat/completions` 的 Python（FastAPI）服务：上游模型密钥在服务器 `.env`（`UPSTREAM_API_KEY`），App 内置 `X-Minihub-Client` 口令自动鉴权（用户无需填任何 Key），可按 IP 限流。部署与配置见 `server/README.md`。
+## 云端账号
+
+客户端 `src/main/auth.ts` 调服务器的 `/v1/auth/register|login|me|logout`（MySQL 独立库 `minihub_eda`，表 `mh_users`/`mh_sessions`，专用账号只授权该库）。token 存 `data/session.json`；服务器不可达时沿用上次登录状态，401 时清本地 token。

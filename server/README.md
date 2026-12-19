@@ -9,6 +9,22 @@
 - `GET /health` —— 检查：上游地址、模型、是否配置了 key
 - `GET /v1/models` —— 模型列表（minihub-agent / UPSTREAM_MODEL）
 
+## 云端账号接口（MySQL）
+
+账号存在独立数据库 `minihub_eda`（表 `mh_users` / `mh_sessions`），专用账号 `minihub_app` 只被授权对该库操作，
+与同一 MySQL 实例里的其他库（如 store_pos）完全隔离。
+
+| 接口 | 说明 |
+| --- | --- |
+| `POST /v1/auth/register` | `{name, password}` → `{user:{id,name,createdAt}, token}`；用户名 2-24 字符、密码 ≥6 位 |
+| `POST /v1/auth/login` | `{name, password}` → `{user, token}` |
+| `GET /v1/auth/me` | `Authorization: Bearer <token>` → `{user}` |
+| `POST /v1/auth/logout` | 删除当前 token 的会话 |
+
+密码用 scrypt + 随机 salt 存哈希；token 只存 sha256 哈希；会话 30 天过期（`SESSION_TTL_DAYS`）。
+需要 `.env` 里配置 `DB_HOST / DB_PORT / DB_USER / DB_PASSWORD / DB_NAME`（见 `.env.example`）。
+客户端（Electron 主进程 `src/main/auth.ts`）默认请求 `https://davebella.top/minihub-agent/v1/auth/*`（可用环境变量 `MINIHUB_AUTH_BASE` 覆盖），token 存 `data/session.json`。
+
 ## 在服务器上部署（Ubuntu / Debian / Alibaba Cloud Linux 都适用）
 
 ```bash

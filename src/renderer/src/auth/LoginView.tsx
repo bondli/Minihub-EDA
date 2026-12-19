@@ -61,7 +61,7 @@ export default function LoginView({ onDone }: LoginViewProps): JSX.Element {
         <CardHeader className='items-center gap-2 pb-2 text-center'>
           <img className='brand-logo !h-12 !w-12 !rounded-2xl' src={logo} alt='Minihub EDA' />
           <CardTitle className='text-xl'>Minihub EDA</CardTitle>
-          <CardDescription>本机离线账户 · 账号数据只保存在这台电脑上</CardDescription>
+          <CardDescription>云端账户 · 登录后可在任意电脑上使用</CardDescription>
         </CardHeader>
         <CardContent className='space-y-4 pt-1'>
           <Tabs
@@ -102,7 +102,7 @@ export default function LoginView({ onDone }: LoginViewProps): JSX.Element {
             {busy ? '处理中…' : mode === 'login' ? '登录' : '注册并登录'}
           </Button>
           <div className='text-center text-[11.5px] leading-relaxed text-muted-foreground'>
-            本机账户 · 首次使用请点上面的「注册」
+            首次使用请点上面的「注册」创建账号
             <br />
             <button
               className='mt-1 text-[11.5px] text-muted-foreground underline-offset-4 transition-colors hover:text-primary hover:underline'
@@ -115,7 +115,7 @@ export default function LoginView({ onDone }: LoginViewProps): JSX.Element {
                 })
               }}
             >
-              清空本机账户（忘记密码时使用）
+              清除本机登录状态
             </button>
           </div>
         </CardContent>
