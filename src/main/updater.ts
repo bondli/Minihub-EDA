@@ -35,9 +35,42 @@ export function isNewerVersion(latest: string, current: string): boolean {
   return false
 }
 
+const FEED_BASE = (process.env.MINIHUB_UPDATE_BASE || 'https://davebella.top/minihub-agent').replace(/\/+$/, '')
+
+function mapAssets(list: { name?: string; url?: string; size?: number }[] | undefined): UpdateAsset[] {
+  return (list ?? [])
+    .map((a) => ({ name: String(a.name || ''), url: String(a.url || ''), size: Number(a.size || 0) }))
+    .filter((a) => a.url)
+}
+
 export async function checkUpdate(): Promise<UpdateInfo> {
   const current = app.getVersion()
   const base: UpdateInfo = { current, latest: current, hasUpdate: false, url: 'https://github.com/' + REPO + '/releases', notes: '', publishedAt: '', assets: [] }
+  // 1) 自己的更新源（服务器托管，国内直连）：GET /v1/app-update
+  try {
+    const res = await fetch(FEED_BASE + '/v1/app-update', {
+      headers: { Accept: 'application/json', 'User-Agent': 'minihub-eda/' + current },
+      signal: AbortSignal.timeout(10000)
+    })
+    if (res.ok) {
+      const j = (await res.json()) as { version?: string; notes?: string; publishedAt?: string; url?: string; assets?: { name?: string; url?: string; size?: number }[] }
+      const latest = String(j.version || '').replace(/^v/i, '')
+      if (latest) {
+        return {
+          ...base,
+          latest,
+          hasUpdate: isNewerVersion(latest, current),
+          url: String(j.url || base.url),
+          notes: String(j.notes || ''),
+          publishedAt: String(j.publishedAt || ''),
+          assets: mapAssets(j.assets)
+        }
+      }
+    }
+  } catch {
+    /* 回退 GitHub Releases API */
+  }
+  // 2) 回退：GitHub Releases API（releases/latest）
   try {
     const res = await fetch('https://api.github.com/repos/' + REPO + '/releases/latest', {
       headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'minihub-eda/' + current },

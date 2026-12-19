@@ -9,3 +9,6 @@ data
 # Python
 __pycache__/
 *.pyc
+
+# 更新源上传口令（本地私有，不提交）
+.update-token

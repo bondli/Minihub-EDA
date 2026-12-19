@@ -182,7 +182,7 @@ export default function SettingsView({ onClose, theme, onToggleTheme, bgStyle, o
           <div className='grid gap-2'>
             <div className='text-[13px] font-medium text-muted-foreground'>更新（GitHub Releases：bondli/Minihub-EDA）</div>
             <div className='flex flex-wrap items-center gap-3 text-[13px]'>
-              <span>当前版本 v{upd ? upd.current : '0.2.1'}</span>
+              <span>当前版本 v{upd ? upd.current : '0.2.2'}</span>
               <Button variant='outline' size='sm' disabled={checking} onClick={() => void checkUpd()}>{checking ? '检查中…' : '检查更新'}</Button>
               {upd && !upd.error && !upd.hasUpdate && <span className='text-muted-foreground'>已是最新版本</span>}
             </div>
@@ -202,7 +202,7 @@ export default function SettingsView({ onClose, theme, onToggleTheme, bgStyle, o
               </div>
             )}
           </div>
-          <div className='text-[11.5px] text-muted-foreground'>Minihub EDA v{upd ? upd.current : '0.2.1'} · 账号与项目广场服务器：davebella.top/minihub-agent</div>
+          <div className='text-[11.5px] text-muted-foreground'>Minihub EDA v{upd ? upd.current : '0.2.2'} · 账号与项目广场服务器：davebella.top/minihub-agent</div>
         </div>
       </div>
     </div>

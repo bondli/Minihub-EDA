@@ -116,3 +116,9 @@ Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器�
 - `src/main/updater.ts`：`checkUpdate()` 请求 `https://api.github.com/repos/bondli/Minihub-EDA/releases/latest`（Accept: github+json），返回 `UpdateInfo {current, latest, hasUpdate, url, notes, publishedAt, assets[], error?}`；semver 比较 `isNewerVersion()`；IPC `updater:check` / `updater:open`（仅 https，shell.openExternal）。
 - 渲染层：设置全屏页新增「更新」区块（当前版本 / 检查更新 / 新版本说明+下载安装包(Setup exe asset)/打开发布页）；HomeView 启动时静默检查，有新版本在顶栏显示「新版本 vX.Y.Z」按钮打开发布页。
 - 注意：仓库目前是私有的，未认证的 GitHub API 会 404；更新检测已对 404/403 给出明确提示。仓库改为 Public 后即可自动检测。
+## 服务器更新源（0.2.2 起）
+
+- 服务端 `app.py`：`GET /v1/app-update` 读 `/opt/minihub-agent/releases/app-update.json`（给每个 asset 补 `url = https://davebella.top/minihub-agent/releases/<file>`）；`POST /v1/admin/upload?name=<file>`（header `X-Upload-Token` == 环境变量 `UPLOAD_TOKEN`，流式写入 `releases/<file>`，≤400MB，文件名 `[A-Za-z0-9._-]{1,120}`）。
+- nginx：`/minihub-agent/` 的 location 加 `client_max_body_size 300m; proxy_request_buffering off; proxy_send_timeout/read_timeout 600s;`；新增 `location /minihub-agent/releases/ { alias /opt/minihub-agent/releases/; }` 直接静态提供安装包（备份 `/etc/nginx/nginx.conf.bak-update-feed`）。
+- 客户端 `src/main/updater.ts`：`checkUpdate()` 先请求 `${MINIHUB_UPDATE_BASE:-https://davebella.top/minihub-agent}/v1/app-update`（10s 超时），有 `version` 就用它；失败/无 version 时回退 GitHub `releases/latest`。
+- 发布脚本 `scripts/publish-update.py`：打包后运行，上传 Setup exe / 便携 zip 并生成+上传 app-update.json（上传口令读 `minihub-eda/.update-token`，该文件 gitignore；服务器上是 `.env` 的 `UPLOAD_TOKEN`）。

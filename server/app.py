@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import time
 from collections import defaultdict, deque
@@ -732,6 +733,60 @@ async def auth_change_password(request: Request):
     finally:
         conn.close()
     return {'ok': True}
+
+
+# ---------------- 应用更新源：服务器托管 Release 资源（/v1/app-update + 上传） ----------------
+UPDATE_DIR = os.environ.get('UPDATE_DIR') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'releases')
+UPLOAD_TOKEN = os.environ.get('UPLOAD_TOKEN') or ''
+PUBLIC_BASE = (os.environ.get('PUBLIC_BASE_URL') or 'https://davebella.top/minihub-agent').rstrip('/')
+
+
+@app.get('/v1/app-update')
+async def app_update_manifest():
+    path = os.path.join(UPDATE_DIR, 'app-update.json')
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+    except Exception:
+        raise HTTPException(status_code=404, detail='尚未发布更新信息')
+    if isinstance(data, dict):
+        data.setdefault('url', 'https://github.com/bondli/Minihub-EDA/releases')
+        for a in data.get('assets', []) or []:
+            if isinstance(a, dict) and a.get('file') and not a.get('url'):
+                a['url'] = PUBLIC_BASE + '/releases/' + a['file']
+    return JSONResponse(data)
+
+
+@app.post('/v1/admin/upload')
+async def admin_upload(request: Request, name: str = ''):
+    if not UPLOAD_TOKEN:
+        raise HTTPException(status_code=503, detail='未配置 UPLOAD_TOKEN')
+    if not hmac.compare_digest(request.headers.get('x-upload-token', ''), UPLOAD_TOKEN):
+        raise HTTPException(status_code=403, detail='upload token invalid')
+    fn = os.path.basename(name or '')
+    if not fn or not re.match(r'^[A-Za-z0-9._-]{1,120}$', fn):
+        raise HTTPException(status_code=400, detail='bad file name')
+    os.makedirs(UPDATE_DIR, exist_ok=True)
+    tmp = os.path.join(UPDATE_DIR, '.' + fn + '.part')
+    total = 0
+    max_bytes = 400 * 1024 * 1024
+    try:
+        with open(tmp, 'wb') as f:
+            async for chunk in request.stream():
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > max_bytes:
+                    raise HTTPException(status_code=413, detail='file too large')
+                f.write(chunk)
+        os.replace(tmp, os.path.join(UPDATE_DIR, fn))
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except Exception:
+                pass
+    return {'ok': True, 'name': fn, 'size': total}
 
 
 # ---------------- 基础信息 ----------------
