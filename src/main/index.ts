@@ -5,6 +5,7 @@ import { existsSync } from 'fs'
 import { registerProjectIpc } from './projects'
 import { registerFileIpc } from './files'
 import { registerAuthIpc } from './auth'
+import { registerChatIpc } from './chat'
 import { initUpdater } from './updater'
 
 // 部分 Windows 机器上，杀软/输入法/其他 Electron 应用注入的 DLL 会触发
@@ -71,6 +72,7 @@ app.whenReady().then(() => {
   registerProjectIpc()
   registerFileIpc()
   registerAuthIpc()
+  registerChatIpc()
   initUpdater()
   createWindow()
 

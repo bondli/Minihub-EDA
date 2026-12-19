@@ -13,6 +13,7 @@
 """
 import hashlib
 import hmac
+import json
 import os
 import secrets
 import time
@@ -147,6 +148,29 @@ def _create_session(cur, user_id):
     return token
 
 
+def _ms(dt):
+    if isinstance(dt, datetime):
+        return int(dt.replace(tzinfo=timezone.utc).timestamp() * 1000)
+    return 0
+
+
+def _user_id_from_request(request: Request):
+    """要求带有效的用户登录 token（Authorization: Bearer <user token>），返回 user_id；无效则 401。"""
+    token = _bearer(request)
+    if not token:
+        raise HTTPException(status_code=401, detail='请先登录（缺少用户 token）')
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('SELECT u.id FROM mh_sessions s JOIN mh_users u ON u.id = s.user_id WHERE s.token_hash=%s AND s.expires_at > UTC_TIMESTAMP()', (_tok_hash(token),))
+            row = cur.fetchone()
+    finally:
+        conn.close()
+    if not row:
+        raise HTTPException(status_code=401, detail='登录已过期，请重新登录')
+    return row['id']
+
+
 @app.post('/v1/auth/register')
 async def auth_register(request: Request):
     _rate_limit(request)
@@ -227,6 +251,80 @@ async def auth_logout(request: Request):
     return {'ok': True}
 
 
+# ---------------- 聊天记录（每个用户、每个项目独立一行） ----------------
+# 表 mh_chats(user_id, project_id, data JSON{ui, api}, created_at, updated_at)，主键 (user_id, project_id)
+@app.get('/v1/chats')
+async def chat_list(request: Request):
+    _check_auth(request)
+    uid = _user_id_from_request(request)
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('SELECT project_id, updated_at, CHAR_LENGTH(data) AS size FROM mh_chats WHERE user_id=%s ORDER BY updated_at DESC LIMIT 200', (uid,))
+            rows = cur.fetchall()
+    finally:
+        conn.close()
+    return {'projects': [{'projectId': r['project_id'], 'updatedAt': _ms(r['updated_at']), 'size': r['size']} for r in rows]}
+
+
+@app.get('/v1/chats/{project_id}')
+async def chat_get(project_id: str, request: Request):
+    _check_auth(request)
+    uid = _user_id_from_request(request)
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('SELECT data, updated_at FROM mh_chats WHERE user_id=%s AND project_id=%s', (uid, project_id))
+            row = cur.fetchone()
+    finally:
+        conn.close()
+    if not row:
+        return {'projectId': project_id, 'data': None, 'updatedAt': None}
+    try:
+        data = json.loads(row['data'])
+    except Exception:
+        data = None
+    return {'projectId': project_id, 'data': data, 'updatedAt': _ms(row['updated_at'])}
+
+
+@app.put('/v1/chats/{project_id}')
+async def chat_put(project_id: str, request: Request):
+    _check_auth(request)
+    uid = _user_id_from_request(request)
+    if not project_id or len(project_id) > 128:
+        raise HTTPException(status_code=400, detail='invalid project id')
+    body = await _json_body(request)
+    data = body.get('data')
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail='data must be an object {ui, api}')
+    text = json.dumps(data, ensure_ascii=False)
+    if len(text) > 512 * 1024:
+        raise HTTPException(status_code=413, detail='chat too large')
+    now = datetime.utcnow()
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('INSERT INTO mh_chats (user_id, project_id, data, created_at, updated_at) VALUES (%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE data=VALUES(data), updated_at=VALUES(updated_at)',
+                        (uid, project_id, text, now, now))
+    finally:
+        conn.close()
+    return {'ok': True, 'updatedAt': _ms(now)}
+
+
+@app.delete('/v1/chats/{project_id}')
+async def chat_delete(project_id: str, request: Request):
+    _check_auth(request)
+    uid = _user_id_from_request(request)
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('DELETE FROM mh_chats WHERE user_id=%s AND project_id=%s', (uid, project_id))
+            n = cur.rowcount
+    finally:
+        conn.close()
+    return {'ok': True, 'deleted': int(n or 0)}
+
+
 # ---------------- 基础信息 ----------------
 @app.get('/')
 async def root():
@@ -250,6 +348,7 @@ async def models():
 async def chat_completions(request: Request):
     _rate_limit(request)
     _check_auth(request)
+    _user_id_from_request(request)  # 必须带有效的用户登录 token（Bearer）
     if not UPSTREAM_KEY:
         raise HTTPException(status_code=503, detail='server 未配置 UPSTREAM_API_KEY 环境变量')
     body = await _json_body(request)

@@ -11,9 +11,9 @@ export interface PublicUser {
   createdAt: number
 }
 
-const AUTH_BASE = (process.env.MINIHUB_AUTH_BASE || 'https://davebella.top/minihub-agent').replace(/\/+$/, '')
+export const AUTH_BASE = (process.env.MINIHUB_AUTH_BASE || 'https://davebella.top/minihub-agent').replace(/\/+$/, '')
 // 与渲染层 src/renderer/src/agent/llm.ts 的 MINIHUB_CLIENT_TOKEN 保持一致（轮换口令时两处一起改）
-const MINIHUB_CLIENT_TOKEN = 'mh-x7ddWIa4jm1r9cchZ0tcDRlA'
+export const MINIHUB_CLIENT_TOKEN = 'mh-x7ddWIa4jm1r9cchZ0tcDRlA'
 
 interface StoredSession {
   token: string
@@ -40,6 +40,11 @@ async function saveSession(s: StoredSession): Promise<void> {
 
 async function clearSession(): Promise<void> {
   await fs.rm(sessionFile(), { force: true })
+}
+
+export async function currentToken(): Promise<string> {
+  const s = await readSession()
+  return s ? s.token : ''
 }
 
 function apiError(status: number, body: string): Error {
@@ -126,6 +131,10 @@ export function registerAuthIpc(): void {
     }
     await clearSession()
     return true
+  })
+
+  ipcMain.handle('auth:token', async (): Promise<string> => {
+    return await currentToken()
   })
 
   ipcMain.handle('auth:reset', async (): Promise<boolean> => {

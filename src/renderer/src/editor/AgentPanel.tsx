@@ -35,28 +35,58 @@ export default function AgentPanel({ host, projectId, onClose }: AgentPanelProps
   const storeKey = 'minihub.agent.chat.' + projectId
   const loadedRef = useRef(false)
 
+  const justClearedRef = useRef(false)
+
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(storeKey)
-      if (raw) {
-        const j = JSON.parse(raw) as { ui?: UiMsg[]; api?: AgentChatMessage[] }
-        if (Array.isArray(j.ui)) setUiMsgs(j.ui.slice(-40))
-        if (Array.isArray(j.api)) apiRef.current = j.api.slice(-60)
+    let cancelled = false
+    loadedRef.current = false
+    apiRef.current = []
+    setUiMsgs([])
+    const local = ((): { ui?: UiMsg[]; api?: AgentChatMessage[] } | null => {
+      try {
+        const raw = localStorage.getItem(storeKey)
+        return raw ? (JSON.parse(raw) as { ui?: UiMsg[]; api?: AgentChatMessage[] }) : null
+      } catch {
+        return null
       }
-    } catch {
-      /* ignore */
+    })()
+    const apply = (j: { ui?: UiMsg[]; api?: AgentChatMessage[] } | null): void => {
+      if (cancelled) return
+      if (j && Array.isArray(j.ui)) setUiMsgs(j.ui.slice(-40))
+      if (j && Array.isArray(j.api)) apiRef.current = j.api.slice(-60)
+      loadedRef.current = true
     }
-    loadedRef.current = true
-  }, [storeKey])
+    // 云端记录为准（每个账号、每个项目独立一条）；取不到（离线/未登录）时用本机缓存兜底
+    window.minihub.chat
+      .get(projectId)
+      .then((r) => {
+        const d = r.data as { ui?: UiMsg[]; api?: AgentChatMessage[] } | null
+        if (d) apply(d)
+        else apply(local)
+      })
+      .catch(() => apply(local))
+    return () => {
+      cancelled = true
+    }
+  }, [projectId, storeKey])
 
   useEffect(() => {
     if (!loadedRef.current) return
+    if (justClearedRef.current && uiMsgs.length === 0 && apiRef.current.length === 0) return
+    justClearedRef.current = false
+    const payload = { ui: uiMsgs.slice(-40), api: apiRef.current.slice(-60) }
     try {
-      localStorage.setItem(storeKey, JSON.stringify({ ui: uiMsgs.slice(-40), api: apiRef.current.slice(-60) }))
+      localStorage.setItem(storeKey, JSON.stringify(payload))
     } catch {
       /* ignore */
     }
-  }, [uiMsgs, storeKey])
+    const t = window.setTimeout(() => {
+      window.minihub.chat.save(projectId, payload).catch(() => {
+        /* 离线时本机缓存已存，等下次保存再同步 */
+      })
+    }, 600)
+    return () => window.clearTimeout(t)
+  }, [uiMsgs, projectId, storeKey])
 
   useEffect(() => {
     const el = bodyRef.current
@@ -96,6 +126,22 @@ export default function AgentPanel({ host, projectId, onClose }: AgentPanelProps
     }
   }
 
+  const clearChat = (): void => {
+    if (busy) return
+    if (!window.confirm('清空本项目的对话记录？')) return
+    justClearedRef.current = true
+    window.minihub.chat.remove(projectId).catch(() => {
+      /* ignore */
+    })
+    try {
+      localStorage.removeItem(storeKey)
+    } catch {
+      /* ignore */
+    }
+    apiRef.current = []
+    setUiMsgs([])
+  }
+
   const onKey = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
@@ -122,6 +168,7 @@ export default function AgentPanel({ host, projectId, onClose }: AgentPanelProps
         </div>
         <div className='agent-head-actions'>
           <button className={'icon-btn' + (settingsOpen ? ' active' : '')} title='模型设置' onClick={() => { setDraft(config); setSettingsOpen(!settingsOpen) }}>⚙</button>
+          <button className='icon-btn' title='清空本项目对话' disabled={busy} onClick={clearChat}>🗑</button>
           <button className='icon-btn' title='关闭' onClick={onClose}>✕</button>
         </div>
       </div>
@@ -136,9 +183,7 @@ export default function AgentPanel({ host, projectId, onClose }: AgentPanelProps
             <option value='deepseek-flash' />
             <option value='deepseek-v4-pro' />
           </datalist>
-          <label>API Key（可选）</label>
-          <input type='password' placeholder='sk-...' value={draft.apiKey} onChange={(e) => setDraft({ ...draft, apiKey: e.target.value })} />
-          <div className='agent-settings-note'>请求发往 <code>地址 + /chat/completions</code>，带 tools（函数调用）。留空则用内置指令模式：测试 / 放元件 / 移动 / 删除 / 连线 等。</div>
+          <div className='agent-settings-note'>请求发往 <code>地址 + /chat/completions</code>，带 tools（函数调用）；登录后自动带用户 token，无需填 API Key。地址留空则用内置指令模式：测试 / 放元件 / 移动 / 删除 / 连线 等。</div>
           <div className='row' style={{ justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
             <button className='btn' onClick={() => setSettingsOpen(false)}>取消</button>
             <button className='btn primary' onClick={saveCfg}>保存</button>

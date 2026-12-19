@@ -67,6 +67,20 @@ sudo systemctl status minihub-agent --no-pager
 - 另有可选的 `SERVER_API_KEY`（Bearer）给管理员/自己调试用；两套任一对即可通过。
 - `RATE_LIMIT_PER_MIN`：每 IP 每分钟最多请求数（默认 120），超出返回 429。
 
+## 聊天记录接口（需用户登录 token）
+
+`/v1/chat/completions` 与 `/v1/chats/*` 都要求 `Authorization: Bearer <用户登录 token>` + 客户端口令 `X-Minihub-Client`（缺任一 → 401）。
+
+| 接口 | 说明 |
+| --- | --- |
+| `GET /v1/chats` | 当前用户有聊天记录的项目列表 `{projects:[{projectId, updatedAt, size}]}` |
+| `GET /v1/chats/{projectId}` | 取该项目记录 `{projectId, data:{ui, api}, updatedAt}`；没有则 `data:null` |
+| `PUT /v1/chats/{projectId}` | 保存整份记录 `{data:{ui, api}}`（UPSERT，≤512KB） |
+| `DELETE /v1/chats/{projectId}` | 清空该项目记录 |
+
+存储：表 `mh_chats(user_id, project_id, data, created_at, updated_at)`，主键 `(user_id, project_id)`——
+**每个账号的每个项目各一行，互不影响**；不同账号也互相看不到（查询都带 `user_id`）。
+
 ## 客户端设置（Minihub EDA）
 
 编辑器右上角 ✦ 打开 Agent → ⚙：

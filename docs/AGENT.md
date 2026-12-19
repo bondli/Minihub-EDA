@@ -64,3 +64,7 @@ Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器�
 ## 云端账号
 
 客户端 `src/main/auth.ts` 调服务器的 `/v1/auth/register|login|me|logout`（MySQL 独立库 `minihub_eda`，表 `mh_users`/`mh_sessions`，专用账号只授权该库）。token 存 `data/session.json`；服务器不可达时沿用上次登录状态，401 时清本地 token。
+## Agent 需要登录 + 云端聊天记录
+
+- `/v1/chat/completions` 现在要求 `Authorization: Bearer <用户登录 token>`（渲染层 `llm.ts` 通过 `window.minihub.auth.token()` 取主进程保存的 token）；旧 ⚙ 里的 API Key 已不需要。
+- 聊天记录存 MySQL 表 `mh_chats`（主键 user_id + project_id，每账号每项目一条，data JSON {ui, api}）；主进程 `src/main/chat.ts` 暴露 `window.minihub.chat.get/save/remove` IPC，`AgentPanel` 项目切换时从云端加载、变更后自动保存（debounce 600ms），本地 localStorage 只作离线兜底。

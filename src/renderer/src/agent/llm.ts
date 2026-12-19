@@ -45,8 +45,10 @@ export const AGENT_SYSTEM_PROMPT = [
 
 export async function callModel(cfg: AgentConfig, messages: AgentChatMessage[], signal?: AbortSignal): Promise<AgentChatMessage> {
   const url = cfg.baseUrl.trim().replace(/\/+$/, '') + '/chat/completions'
-  const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-Minihub-Client': MINIHUB_CLIENT_TOKEN }
-  if (cfg.apiKey.trim()) headers.Authorization = 'Bearer ' + cfg.apiKey.trim()
+  // 服务器要求：客户端口令（X-Minihub-Client）+ 用户登录 token（Authorization: Bearer）
+  const userToken = await window.minihub.auth.token()
+  if (!userToken) throw new Error('请先登录后再使用 Agent')
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-Minihub-Client': MINIHUB_CLIENT_TOKEN, Authorization: 'Bearer ' + userToken }
   let res: Response
   try {
     res = await fetch(url, {
@@ -63,8 +65,8 @@ export async function callModel(cfg: AgentConfig, messages: AgentChatMessage[], 
     try {
       const body = await res.text()
       try {
-        const j = JSON.parse(body) as { error?: { message?: string } }
-        detail = j.error && j.error.message ? j.error.message : body.slice(0, 300)
+        const j = JSON.parse(body) as { error?: { message?: string }; detail?: string }
+        detail = (j.error && j.error.message) || j.detail || body.slice(0, 300)
       } catch {
         detail = body.slice(0, 300)
       }
