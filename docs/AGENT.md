@@ -89,3 +89,7 @@ Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器�
 - 项目只存云端：`src/main/projects.ts` 已删除本机迁移逻辑与本地目录读写（README 已更新）。
 - 多层板：层数选择扩大到 2~32 层（偶数，LayersPanel 里下拉选）；铜层列表固定最大高度 230px 可滚动（滑条），不随层数把面板撑长；stackOf 上限 32。
 - 项目广场「下载 ZIP」：主进程 `makeZip()` 纯 Node 实现的最小 ZIP（store 不压缩、UTF-8 文件名、crc32）把全部 Gerber 打成一个 <项目名>.zip；SaveDialog 保存，写失败（EPERM）退回 data/gerber-download/<项目名>.zip。单文件下载仍为单独文件 + 兜底目录。
+## 自定义元件画布 + 云端元件库
+
+- `LibraryPanel.tsx` 的 CustomModal 重写为 SVG 画布编辑器（单位 mm，viewBox 60×40/zoom，可 50%~400% 缩放）：工具「选择/拖动」「放焊盘」（矩形/圆形/椭圆 + 宽高孔径）「画丝印」（逐点点击，双击/右键结束一条）；选中焊盘 Delete 删除；下面仍是可编辑的焊盘数值表（点行选中、与画布联动）；保存时若没画丝印则自动用焊盘外框矩形作丝印。
+- 元件库云端同步：服务器 `/v1/library`（GET/PUT {components}，表 mh_library(user_id PK, data, updated_at)，≤1MB）；主进程 `src/main/library.ts` → `window.minihub.library.get/save`；LibraryPanel 打开时从云端拉取（离线回落 localStorage），新增元件后保存到云端 + localStorage 缓存。

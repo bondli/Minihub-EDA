@@ -62,6 +62,10 @@ export interface MinihubAPI {
     download(id: number, gid: number): Promise<{ saved: boolean; path?: string }>
     downloadAll(id: number): Promise<{ saved: boolean; count?: number; path?: string; error?: string }>
   }
+  library: {
+    get(): Promise<unknown[]>
+    save(components: unknown[]): Promise<boolean>
+  }
 }
 export interface ShowcasePreview {
   outline: number[][][]

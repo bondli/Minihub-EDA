@@ -7,6 +7,7 @@ import { registerFileIpc } from './files'
 import { registerAuthIpc } from './auth'
 import { registerChatIpc } from './chat'
 import { registerShowcaseIpc } from './showcase'
+import { registerLibraryIpc } from './library'
 import { initUpdater } from './updater'
 
 // 部分 Windows 机器上，杀软/输入法/其他 Electron 应用注入的 DLL 会触发
@@ -75,6 +76,7 @@ app.whenReady().then(() => {
   registerAuthIpc()
   registerChatIpc()
   registerShowcaseIpc()
+  registerLibraryIpc()
   initUpdater()
   createWindow()
 

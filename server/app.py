@@ -641,6 +641,47 @@ async def project_delete(pid: str, request: Request):
     return {'ok': True, 'deleted': int(n or 0)}
 
 
+# ---------------- 云端元件库（自定义元件，每账号一份） ----------------
+@app.get('/v1/library')
+async def library_get(request: Request):
+    _check_auth(request)
+    uid = _user_id_from_request(request)
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('SELECT data FROM mh_library WHERE user_id=%s', (uid,))
+            r = cur.fetchone()
+    finally:
+        conn.close()
+    items = []
+    if r:
+        try:
+            items = json.loads(r['data'])
+        except Exception:
+            items = []
+    return {'components': items if isinstance(items, list) else []}
+
+
+@app.put('/v1/library')
+async def library_put(request: Request):
+    _check_auth(request)
+    uid = _user_id_from_request(request)
+    body = await _json_body(request)
+    comps = body.get('components')
+    if not isinstance(comps, list):
+        raise HTTPException(status_code=400, detail='components 必须是数组')
+    txt = json.dumps(comps, ensure_ascii=False)
+    if len(txt) > 1024 * 1024:
+        raise HTTPException(status_code=413, detail='元件库数据超过 1MB')
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('INSERT INTO mh_library (user_id, data, updated_at) VALUES (%s,%s,%s) ON DUPLICATE KEY UPDATE data=VALUES(data), updated_at=VALUES(updated_at)', (uid, txt, datetime.utcnow()))
+    finally:
+        conn.close()
+    return {'ok': True}
+
+
 # ---------------- 基础信息 ----------------
 @app.get('/')
 async def root():
