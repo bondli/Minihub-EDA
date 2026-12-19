@@ -87,17 +87,38 @@ interface PadRow {
 
 const padSnap = (v: number, g = 0.25): number => Math.round(v / g) * g
 
+type DrawTool = 'select' | 'pad' | 'line' | 'rect' | 'circle' | 'poly' | 'silk'
+type DragKind = 'line' | 'rect' | 'circle'
+
+function shapePoints(kind: DragKind, a: Point, b: Point): Point[] {
+  if (kind === 'line') return [a, b]
+  if (kind === 'rect') {
+    const x1 = Math.min(a.x, b.x), x2 = Math.max(a.x, b.x), y1 = Math.min(a.y, b.y), y2 = Math.max(a.y, b.y)
+    return [{ x: x1, y: y1 }, { x: x2, y: y1 }, { x: x2, y: y2 }, { x: x1, y: y2 }, { x: x1, y: y1 }]
+  }
+  // circle / ellipse (由拖拽矩形决定长短轴)
+  const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2, rx = Math.abs(b.x - a.x) / 2, ry = Math.abs(b.y - a.y) / 2
+  const n = 36
+  const pts: Point[] = []
+  for (let i = 0; i <= n; i++) {
+    const t = (Math.PI * 2 * i) / n
+    pts.push({ x: Math.round((cx + rx * Math.cos(t)) * 100) / 100, y: Math.round((cy + ry * Math.sin(t)) * 100) / 100 })
+  }
+  return pts
+}
+
 function CustomModal({ onSave, onClose }: { onSave: (c: LibraryComponent) => void; onClose: () => void }): JSX.Element {
   const [name, setName] = useState('')
   const [prefix, setPrefix] = useState('U')
   const [value, setValue] = useState('')
   const [pads, setPads] = useState<PadRow[]>([{ shape: 'rect', w: 1.5, h: 1.5, x: 0, y: 0, drill: 0 }])
-  const [silk, setSilk] = useState<Point[][]>([])
-  const [tool, setTool] = useState<'select' | 'pad' | 'silk'>('select')
+  const [shapes, setShapes] = useState<Point[][]>([])   // 画出来的图形（丝印层）：直线/矩形/圆/多边形/折线
+  const [tool, setTool] = useState<DrawTool>('select')
   const [sel, setSel] = useState<number | null>(0)
   const [zoom, setZoom] = useState(1)
   const [newPad, setNewPad] = useState<{ shape: PadRow['shape']; w: number; h: number; drill: number }>({ shape: 'rect', w: 1.5, h: 1.5, drill: 0 })
   const [draft, setDraft] = useState<Point[]>([])
+  const [drawing, setDrawing] = useState<{ kind: DragKind; a: Point; b: Point } | null>(null)
   const dragRef = useRef<{ idx: number; dx: number; dy: number } | null>(null)
   const svgRef = useRef<SVGSVGElement>(null)
   const W = 60 / zoom
@@ -118,6 +139,7 @@ function CustomModal({ onSave, onClose }: { onSave: (c: LibraryComponent) => voi
     const onKey = (e: KeyboardEvent): void => {
       const tag = (document.activeElement && document.activeElement.tagName) || ''
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return
+      if (e.key === 'Escape') { setDraft([]); setDrawing(null); return }
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel !== null) {
         e.preventDefault()
         setPads((ps) => (ps.length > 1 ? ps.filter((_, i) => i !== sel) : ps))
@@ -128,8 +150,11 @@ function CustomModal({ onSave, onClose }: { onSave: (c: LibraryComponent) => voi
     return () => window.removeEventListener('keydown', onKey)
   }, [sel])
 
-  const finishSilk = (): void => {
-    if (draft.length >= 2) setSilk((s) => [...s, draft])
+  const finishDraft = (): void => {
+    if ((tool === 'poly' || tool === 'silk') && draft.length >= 2) {
+      const pts = tool === 'poly' ? [...draft, draft[0]] : draft
+      setShapes((s) => [...s, pts])
+    }
     setDraft([])
   }
 
@@ -141,18 +166,46 @@ function CustomModal({ onSave, onClose }: { onSave: (c: LibraryComponent) => voi
       setPads((ps) => [...ps, { shape: newPad.shape, w: newPad.w, h: newPad.h, x: p.x, y: p.y, drill: newPad.drill }])
       return
     }
-    if (tool === 'silk') {
-      setDraft((d) => [...d, p])
+    if (tool === 'poly' || tool === 'silk') {
+      setDraft((d) => {
+        const last = d[d.length - 1]
+        if (last && Math.abs(last.x - p.x) < 0.02 && Math.abs(last.y - p.y) < 0.02) return d
+        return [...d, p]
+      })
+      return
+    }
+    if (tool === 'line' || tool === 'rect' || tool === 'circle') {
+      setDrawing({ kind: tool, a: p, b: p })
       return
     }
     setSel(null)
   }
 
   const onMove = (e: React.MouseEvent): void => {
+    if (drawing) {
+      setDrawing({ ...drawing, b: toMm(e) })
+      return
+    }
     const dr = dragRef.current
     if (!dr) return
     const p = toMm(e)
     setPad(dr.idx, { x: padSnap(p.x - dr.dx), y: padSnap(p.y - dr.dy) })
+  }
+
+  const onUp = (): void => {
+    if (drawing) {
+      const pts = shapePoints(drawing.kind, drawing.a, drawing.b)
+      const len = Math.abs(drawing.b.x - drawing.a.x) + Math.abs(drawing.b.y - drawing.a.y)
+      if (drawing.kind === 'line' ? len > 0.2 : len > 0.3) setShapes((s) => [...s, pts])
+      setDrawing(null)
+      return
+    }
+    dragRef.current = null
+  }
+
+  const undoShape = (): void => {
+    if (draft.length > 0) { setDraft([]); return }
+    setShapes((s) => s.slice(0, -1))
   }
 
   const save = (): void => {
@@ -167,7 +220,7 @@ function CustomModal({ onSave, onClose }: { onSave: (c: LibraryComponent) => voi
     }
     if (!isFinite(minX)) { minX = -1; maxX = 1; minY = -1; maxY = 1 }
     const m = 0.4
-    const drawn = [...silk, ...(draft.length >= 2 ? [draft] : [])]
+    const drawn = [...shapes, ...(draft.length >= 2 ? [tool === 'poly' ? [...draft, draft[0]] : draft] : [])]
     const silkscreen: Point[][] = drawn.length > 0 ? drawn : [[{ x: minX - m, y: minY - m }, { x: maxX + m, y: minY - m }, { x: maxX + m, y: maxY + m }, { x: minX - m, y: maxY + m }]]
     const comp: LibraryComponent = {
       id: 'custom-' + Date.now().toString(36),
@@ -185,14 +238,21 @@ function CustomModal({ onSave, onClose }: { onSave: (c: LibraryComponent) => voi
   const grid: JSX.Element[] = []
   for (let x = Math.ceil(-W / 2); x <= Math.floor(W / 2); x++) grid.push(<line key={'gx' + x} x1={x} y1={-H / 2} x2={x} y2={H / 2} stroke={x === 0 ? 'var(--border-strong)' : 'var(--border)'} strokeWidth={x === 0 ? 0.07 : 0.03} />)
   for (let y = Math.ceil(-H / 2); y <= Math.floor(H / 2); y++) grid.push(<line key={'gy' + y} x1={-W / 2} y1={y} x2={W / 2} y2={y} stroke={y === 0 ? 'var(--border-strong)' : 'var(--border)'} strokeWidth={y === 0 ? 0.07 : 0.03} />)
-  const allSilk = draft.length >= 2 ? [...silk, draft] : silk
   const zoomBy = (f: number): void => setZoom((z) => Math.min(4, Math.max(0.5, +(z * f).toFixed(3))))
+  const previewShapes: { pts: Point[]; accent: boolean }[] = [
+    ...shapes.map((pts) => ({ pts, accent: false })),
+    ...(drawing ? [{ pts: shapePoints(drawing.kind, drawing.a, drawing.b), accent: true }] : []),
+    ...(draft.length >= 2 ? [{ pts: draft, accent: true }] : [])
+  ]
+  const toolBtn = (id: DrawTool, label: string): JSX.Element => (
+    <button key={id} className={tool === id ? 'on' : ''} onClick={() => { setTool(id); setDraft([]); setDrawing(null) }}>{label}</button>
+  )
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" style={{ width: 'min(880px, 95vw)', maxHeight: '90vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
+      <div className="modal" style={{ width: 'min(920px, 96vw)', maxHeight: '92vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
         <h3>自定义元件（自己画封装）</h3>
-        <p className="hint">在下面的画布上直接画：放焊盘 → 用「选择 / 拖动」挪位置；「画丝印」逐点点击，双击或右键完成一条线；选中焊盘后按 Delete 可删除。</p>
+        <p className="hint">在画布上直接画：焊盘、直线、矩形、圆/椭圆、多边形、折线都能画。图形画在丝印层；保存后在元件库「自定义」里，拖到 PCB 上就是你的元件。</p>
         <div className="row" style={{ gap: 10 }}>
           <div className="field" style={{ flex: 1 }}><label>名称</label><input type="text" value={name} placeholder="例如 我的传感器" onChange={(e) => setName(e.target.value)} /></div>
           <div className="field" style={{ width: 90 }}><label>位号前缀</label><input type="text" value={prefix} onChange={(e) => setPrefix(e.target.value)} /></div>
@@ -201,24 +261,30 @@ function CustomModal({ onSave, onClose }: { onSave: (c: LibraryComponent) => voi
         <div className="row" style={{ gap: 6, marginTop: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <span className="mini-lbl">工具</span>
           <div className="seg">
-            <button className={tool === 'select' ? 'on' : ''} onClick={() => setTool('select')}>选择 / 拖动</button>
-            <button className={tool === 'pad' ? 'on' : ''} onClick={() => setTool('pad')}>放焊盘</button>
-            <button className={tool === 'silk' ? 'on' : ''} onClick={() => setTool('silk')}>画丝印</button>
+            {toolBtn('select', '选择/拖动')}
+            {toolBtn('pad', '放焊盘')}
+            {toolBtn('line', '直线')}
+            {toolBtn('rect', '矩形')}
+            {toolBtn('circle', '圆/椭圆')}
+            {toolBtn('poly', '多边形')}
+            {toolBtn('silk', '折线')}
           </div>
           {tool === 'pad' && (
             <>
               <select value={newPad.shape} onChange={(e) => setNewPad({ ...newPad, shape: e.target.value as PadRow['shape'] })}>
-                <option value="rect">矩形</option>
-                <option value="circle">圆形</option>
-                <option value="oval">椭圆</option>
+                <option value="rect">矩形</option><option value="circle">圆形</option><option value="oval">椭圆</option>
               </select>
               <label className="mini-lbl">宽<input type="number" step={0.1} value={newPad.w} onChange={(e) => setNewPad({ ...newPad, w: parseFloat(e.target.value) || 0 })} /></label>
               <label className="mini-lbl">高<input type="number" step={0.1} value={newPad.h} onChange={(e) => setNewPad({ ...newPad, h: parseFloat(e.target.value) || 0 })} /></label>
               <label className="mini-lbl">孔<input type="number" step={0.1} value={newPad.drill} onChange={(e) => setNewPad({ ...newPad, drill: parseFloat(e.target.value) || 0 })} /></label>
             </>
           )}
-          {tool === 'silk' && <span className="mini-lbl">逐点点击 · 双击 / 右键结束一条线</span>}
+          {(tool === 'line' || tool === 'rect' || tool === 'circle') && <span className="mini-lbl">按住左键从起点拖到终点</span>}
+          {tool === 'poly' && <span className="mini-lbl">逐点点击 · 双击/右键闭合多边形</span>}
+          {tool === 'silk' && <span className="mini-lbl">逐点点击 · 双击/右键结束一条折线</span>}
           <div style={{ flex: 1 }} />
+          <button className="btn" disabled={shapes.length === 0 && draft.length === 0} title="撤销上一笔" onClick={undoShape}>撤销上一笔</button>
+          <button className="btn" disabled={shapes.length === 0} title="清空所有图形" onClick={() => setShapes([])}>清空图形</button>
           <button className="btn" title="缩小" onClick={() => zoomBy(1 / 1.25)}>－</button>
           <span className="mini-lbl">{Math.round(zoom * 100)}%</span>
           <button className="btn" title="放大" onClick={() => zoomBy(1.25)}>＋</button>
@@ -229,13 +295,14 @@ function CustomModal({ onSave, onClose }: { onSave: (c: LibraryComponent) => voi
           style={{ width: '100%', aspectRatio: '3 / 2', display: 'block', marginTop: 8, background: 'var(--bg-panel)', border: '1px solid var(--border)', borderRadius: 8, cursor: tool === 'select' ? 'default' : 'crosshair', userSelect: 'none' }}
           onMouseDown={onDown}
           onMouseMove={onMove}
-          onMouseUp={() => { dragRef.current = null }}
-          onDoubleClick={finishSilk}
-          onContextMenu={(e) => { e.preventDefault(); finishSilk() }}
+          onMouseUp={onUp}
+          onMouseLeave={onUp}
+          onDoubleClick={finishDraft}
+          onContextMenu={(e) => { e.preventDefault(); finishDraft() }}
         >
           {grid}
-          {allSilk.map((poly, i) => (
-            <polyline key={'sl' + i} points={poly.map((p) => p.x + ',' + p.y).join(' ')} fill="none" stroke={i === silk.length && draft.length >= 2 ? 'var(--accent)' : '#cfd6df'} strokeWidth={0.18} strokeLinejoin="round" strokeLinecap="round" />
+          {previewShapes.map((sp, i) => (
+            <polyline key={'sh' + i} points={sp.pts.map((p) => p.x + ',' + p.y).join(' ')} fill="none" stroke={sp.accent ? 'var(--accent)' : '#cfd6df'} strokeWidth={0.18} strokeLinejoin="round" strokeLinecap="round" />
           ))}
           {draft.length === 1 && <circle cx={draft[0].x} cy={draft[0].y} r={0.3} fill="var(--accent)" />}
           {pads.map((p, i) => (
@@ -272,9 +339,7 @@ function CustomModal({ onSave, onClose }: { onSave: (c: LibraryComponent) => voi
               <div key={i} className="row custom-pad-row" style={{ outline: sel === i ? '1px solid var(--accent)' : 'none', borderRadius: 4, cursor: 'pointer' }} onClick={() => setSel(i)}>
                 <span className="prop-label" style={{ width: 40 }}>#{i + 1}</span>
                 <select value={p.shape} onChange={(e) => setPad(i, { shape: e.target.value as PadRow['shape'] })}>
-                  <option value="rect">矩形</option>
-                  <option value="circle">圆形</option>
-                  <option value="oval">椭圆</option>
+                  <option value="rect">矩形</option><option value="circle">圆形</option><option value="oval">椭圆</option>
                 </select>
                 <label className="mini-lbl">宽<input type="number" step={0.1} value={p.w} onChange={(e) => setPad(i, { w: parseFloat(e.target.value) || 0 })} /></label>
                 <label className="mini-lbl">高<input type="number" step={0.1} value={p.h} onChange={(e) => setPad(i, { h: parseFloat(e.target.value) || 0 })} /></label>
