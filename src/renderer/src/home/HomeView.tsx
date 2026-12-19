@@ -15,7 +15,7 @@ import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Plus, Upload, Sparkles, Sun, Moon, Pencil, Trash2, Layers, Replace, Bot, FolderOpen, Compass, Settings, CircleUser } from 'lucide-react'
-import SettingsDialog from '@/components/SettingsDialog'
+import SettingsView from '@/components/SettingsView'
 import '@/styles/home.css'
 
 interface HomeViewProps {
@@ -334,6 +334,23 @@ export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onO
             <Compass className='h-[18px] w-[18px]' />
             <span>推荐</span>
           </button>
+          <div className='flex-1' />
+          <button
+            className='flex w-12 flex-col items-center gap-1 rounded-lg py-2 text-[10.5px] text-muted-foreground transition-colors hover:bg-[color:var(--chip-bg)]'
+            title='设置'
+            onClick={() => setSettingsOpen(true)}
+          >
+            <Settings className='h-[18px] w-[18px]' />
+            <span>设置</span>
+          </button>
+          <button
+            className='flex w-12 flex-col items-center gap-1 rounded-lg py-2 text-[10.5px] text-muted-foreground transition-colors hover:bg-[color:var(--chip-bg)]'
+            title='我的'
+            onClick={onAccount}
+          >
+            <CircleUser className='h-[18px] w-[18px]' />
+            <span>我的</span>
+          </button>
         </aside>
         <main className='home-main min-w-0 flex-1 overflow-y-auto px-10 py-7'>
         {page === 'projects' ? (
@@ -429,29 +446,10 @@ export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onO
           <ExploreView />
         )}
         </main>
-        <aside className='flex w-[64px] shrink-0 flex-col items-center gap-1.5 border-l border-border py-4'>
-          <button
-            className='flex w-12 flex-col items-center gap-1 rounded-lg py-2 text-[10.5px] text-muted-foreground transition-colors hover:bg-[color:var(--chip-bg)]'
-            title='设置'
-            onClick={() => setSettingsOpen(true)}
-          >
-            <Settings className='h-[18px] w-[18px]' />
-            <span>设置</span>
-          </button>
-          <button
-            className='flex w-12 flex-col items-center gap-1 rounded-lg py-2 text-[10.5px] text-muted-foreground transition-colors hover:bg-[color:var(--chip-bg)]'
-            title='我的'
-            onClick={onAccount}
-          >
-            <CircleUser className='h-[18px] w-[18px]' />
-            <span>我的</span>
-          </button>
-        </aside>
       </div>
 
       {settingsOpen && (
-        <SettingsDialog
-          open
+        <SettingsView
           onClose={() => setSettingsOpen(false)}
           theme={theme}
           onToggleTheme={onToggleTheme}

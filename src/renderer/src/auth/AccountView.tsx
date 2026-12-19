@@ -67,7 +67,7 @@ export default function AccountView({ user, onBack, onLogout, onToggleTheme, bgS
             </div>
             <Separator className='my-5' />
             <Button variant='destructive' className='w-full' onClick={onLogout}><LogOut />退出登录</Button>
-            <div className='mt-3 text-center text-[11.5px] text-muted-foreground'>设置（外观 / 改名字 / 改密码）在首页右侧「设置」</div>
+            <div className='mt-3 text-center text-[11.5px] text-muted-foreground'>设置（外观 / 改名字 / 改密码）在首页左侧栏「设置」</div>
           </CardContent>
         </Card>
       </div>

@@ -99,7 +99,7 @@ Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器�
 ## 防重名 / 设置入口 / 改名字改密码 / 退出确认
 
 - 防重名（服务端强制，409）：注册用户名（已有唯一索引 + IntegrityError 兜底）、新建项目与重命名项目（同用户同名）、广场发布（同用户同名）、改名（换成别人的用户名报错）；客户端自定义元件同名在 CustomModal 里校验。
-- 设置弹窗抽成共享组件 `components/SettingsDialog.tsx`（外观 + Agent 模型服务 + 账号改名字 + 账号改密码），从首页右侧栏「设置」打开；AccountView 不再放设置；首页右上角用户名按钮去掉，改成右侧栏「我的」。
+- 设置做成全屏页面 `components/SettingsView.tsx`（fixed inset-0，顶部返回栏 + 居中内容 max-w-2xl：外观 + Agent 模型服务 + 账号改名字 + 账号改密码），从首页左侧栏底部的「设置」打开；「我的」也在左侧栏底部（AccountView）；首页右上角用户名按钮已去掉，没有右侧栏。
 - `/v1/auth/change-name`、`/v1/auth/change-password`（校验原密码、scrypt 重哈希、注销该用户其它会话保留当前）；主进程 auth.ts 增加 auth:change-name / auth:change-password，preload 暴露 changeName/changePassword；改名后 App 的 user 状态即时更新。
 - 编辑器返回按钮（←）现在弹确认框：取消 / 不保存退出 / 保存并退出（保存调 saveNow → PUT /v1/projects/{id}/board）。
 - 首页 hero 徽章文案「板级 EDA · 轻量 · 本地」→「板级 EDA · 轻量 · 云端同步」。
