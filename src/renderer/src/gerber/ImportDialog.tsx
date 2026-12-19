@@ -80,7 +80,7 @@ export default function ImportDialog({ onDone, onClose }: ImportDialogProps): JS
               <div className="drill-banner ok">✓ 检测到 {drillCount} 个钻孔文件，将一并导入。</div>
             )}
 
-            <div style={{ maxHeight: 280, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 6 }}>
+            <div className='import-list-scroll' style={{ maxHeight: 280, overflowY: 'scroll', border: '1px solid var(--border)', borderRadius: 6 }}>
             <table className="import-table" style={{ margin: 0 }}>
               <thead>
                 <tr>

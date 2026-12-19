@@ -104,3 +104,8 @@
 .project-card:hover { border-color: var(--accent); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.35); }
 .project-card .card-title { font-size: 14.5px; }
 .meta-chip { background: var(--bg); }
+/* 导入 Gerber 文件列表：始终显示一条明显可见的滚动条 */
+.import-list-scroll { scrollbar-width: thin; scrollbar-color: var(--accent) transparent; }
+.import-list-scroll::-webkit-scrollbar { width: 12px; background: transparent; }
+.import-list-scroll::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+.import-list-scroll::-webkit-scrollbar-thumb:hover { background: var(--accent); background-clip: padding-box; }
