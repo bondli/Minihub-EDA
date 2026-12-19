@@ -10,6 +10,14 @@
     border-style: solid;
     border-color: var(--border-strong);
   }
+  /* preflight 关闭后浏览器默认 button 是白底 + 黑字 → 统一下成全透明 + 继承文字/字体（有 bg-xxx / text-xxx 类或旧 .btn 规则的以它们为准） */
+  button {
+    background-color: transparent;
+    background-image: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
 }
 
 @layer utilities {

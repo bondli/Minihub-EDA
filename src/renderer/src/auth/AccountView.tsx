@@ -55,13 +55,14 @@ export default function AccountView({ user, onBack, onLogout, onToggleTheme, bgS
               {user.name.slice(0, 1).toUpperCase()}
             </div>
             <CardTitle className='text-lg'>{user.name}</CardTitle>
-            <Badge variant='secondary'>本机账户 · 离线模式</Badge>
+            <Badge variant='secondary'>本机账户 · 本地登录</Badge>
           </CardHeader>
           <CardContent>
             <div className='space-y-2.5 text-[13px]'>
               <div className='flex items-center justify-between gap-3'><span className='text-muted-foreground'>注册时间</span><b className='font-medium'>{fmtDate(user.createdAt)}</b></div>
               <div className='flex items-center justify-between gap-3'><span className='text-muted-foreground'>存储位置</span><b className='font-medium'>本机应用数据目录</b></div>
-              <div className='flex items-center justify-between gap-3'><span className='text-muted-foreground'>云端同步</span><b className='font-medium'>尚未接入（服务器上线后开放）</b></div>
+              <div className='flex items-center justify-between gap-3'><span className='text-muted-foreground'>账号同步</span><b className='font-medium'>暂未接入（仅本机账户）</b></div>
+              <div className='flex items-center justify-between gap-3'><span className='text-muted-foreground'>Agent 模型服务</span><b className='font-medium'>在编辑器 ⚙ 里配置</b></div>
             </div>
             <Separator className='my-5' />
             <Button variant='destructive' className='w-full' onClick={onLogout}><LogOut />退出登录</Button>

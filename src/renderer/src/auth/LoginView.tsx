@@ -56,7 +56,7 @@ export default function LoginView({ onDone }: LoginViewProps): JSX.Element {
   }
 
   return (
-    <div className='auth-page'>
+    <div className='auth-page flex items-center justify-center px-4'>
       <Card className='w-full max-w-[400px] shadow-2xl'>
         <CardHeader className='items-center gap-2 pb-2 text-center'>
           <img className='brand-logo !h-12 !w-12 !rounded-2xl' src={logo} alt='Minihub EDA' />
