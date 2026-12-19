@@ -329,7 +329,10 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
     setNote('')
     try {
       const r = await window.minihub.showcase.downloadAll(id)
-      if (r.saved) setNote('已保存 ' + (r.count ?? 0) + ' 个文件到 ' + (r.dir ?? ''))
+      if (r.saved) {
+        setNote('已保存 ' + (r.count ?? 0) + ' 个文件到 ' + (r.dir ?? '') + (r.error ? '（' + r.error + '）' : ''))
+        if (r.error && !(r.count && r.count > 0)) setErr('保存失败：' + r.error + '。请换一个可写的文件夹再试')
+      }
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
     }

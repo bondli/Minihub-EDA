@@ -60,7 +60,7 @@ export interface MinihubAPI {
     remove(id: number): Promise<boolean>
     gerber(id: number, gid: number): Promise<{ id: number; name: string; size: number; content: string }>
     download(id: number, gid: number): Promise<{ saved: boolean; path?: string }>
-    downloadAll(id: number): Promise<{ saved: boolean; count?: number; dir?: string }>
+    downloadAll(id: number): Promise<{ saved: boolean; count?: number; dir?: string; error?: string }>
   }
 }
 export interface ShowcasePreview {
