@@ -297,7 +297,7 @@ export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onO
         <div className='flex items-center gap-2'>
           <img className='brand-logo' src={logo} alt='Minihub EDA' />
           <span className='text-sm font-semibold tracking-wide'>Minihub EDA</span>
-          <Badge variant='secondary' className='ml-1 text-[10px]'>v0.2.0</Badge>
+          <Badge variant='secondary' className='ml-1 text-[10px]'>v0.2.1</Badge>
         </div>
         <div className='flex-1' />
         <Select value={bgStyle} onValueChange={(v) => onBgStyle(v as 'black' | 'soft' | 'glass')}>

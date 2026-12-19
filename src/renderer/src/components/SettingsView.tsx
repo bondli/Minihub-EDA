@@ -160,7 +160,7 @@ export default function SettingsView({ onClose, theme, onToggleTheme, bgStyle, o
             {pwErr && <div className='text-[12px] text-destructive'>{pwErr}</div>}
             {pwMsg && <div className='text-[12px] text-primary'>{pwMsg}</div>}
           </div>
-          <div className='text-[11.5px] text-muted-foreground'>Minihub EDA v0.2.0 · 账号与项目广场服务器：davebella.top/minihub-agent</div>
+          <div className='text-[11.5px] text-muted-foreground'>Minihub EDA v0.2.1 · 账号与项目广场服务器：davebella.top/minihub-agent</div>
         </div>
       </div>
     </div>
