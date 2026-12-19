@@ -373,7 +373,7 @@ export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onO
 
         <div className='section-head mb-3.5 mt-1.5 flex items-baseline gap-3'>
           <span className='flex items-center gap-2 text-base font-semibold'><FolderOpen className='h-4 w-4 text-primary' />项目</span>
-          <span className='section-sub text-[12.5px] text-muted-foreground'>{projects.length} 个项目 · 数据保存在本机</span>
+          <span className='section-sub text-[12.5px] text-muted-foreground'>{projects.length} 个项目 · 数据保存在云端（随账号同步）</span>
         </div>
 
         {projects.length === 0 ? (

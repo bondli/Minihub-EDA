@@ -107,7 +107,7 @@ sudo systemctl status minihub-agent --no-pager
 | `DELETE /v1/projects/{pid}` | 删除项目 |
 
 表 `mh_projects(user_id, pid, name, board, sch, stats, preview, created_at, updated_at)`，主键 `(user_id, pid)`——每个账号的项目互相隔离。
-客户端主进程 `src/main/projects.ts` 已改为全部走这套接口；首次启动会把旧的本机 `data/projects` 一次性迁移上传（写 `.cloud-migrated` 标记）。
+客户端主进程 `src/main/projects.ts` 全部走这套接口（仅云端，不读写本机项目目录）。默认板子文档带 `layers: ['top','bottom']`，可在图层面板切成 4/6/8 层，层栈随 doc 一起保存。
 
 ## 客户端设置（Minihub EDA）
 

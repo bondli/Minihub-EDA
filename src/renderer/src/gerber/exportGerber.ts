@@ -1,6 +1,7 @@
 // 用途：Gerber 导出：RS-274X (X1) 与 Gerber X2 + Excellon 钻孔，共 5 个文件（GTL/GBL/GTO/GKO/TXT）。
 import type { PcbDocument, Point, CopperRegion } from '@/types/pcb'
 import { fpPoint } from '@/lib/geo'
+import { layersOf } from '@/types/layers'
 
 export interface ExportFile {
   name: string
@@ -39,7 +40,7 @@ function round2(v: number): number {
   return Math.round(v * 100) / 100
 }
 
-function collectCopper(doc: PcbDocument, layer: 'top' | 'bottom'): { aps: ApertureEntry[]; flashes: FlashSpec[] } {
+function collectCopper(doc: PcbDocument, layer: string): { aps: ApertureEntry[]; flashes: FlashSpec[] } {
   const map = new Map<string, ApertureEntry>()
   const flashes: FlashSpec[] = []
   const add = (ap: string, func: string): void => {
@@ -49,7 +50,7 @@ function collectCopper(doc: PcbDocument, layer: 'top' | 'bottom'): { aps: Apertu
   for (const t of doc.traces) {
     if (t.layer === layer) add('C,' + mm3(t.width), 'Conductor')
   }
-  for (const r of doc.copper[layer]) {
+  for (const r of doc.copper[layer] ?? []) {
     if (r.shape === 'trace') add('C,' + mm3(r.width ?? r.w ?? 0.2), 'Conductor')
     else if (r.shape === 'circle') add('C,' + mm3(r.w ?? 0.4), 'Conductor')
     else if (r.shape === 'rect') add('R,' + mm3(r.w ?? 0.4) + 'X' + mm3(r.h ?? r.w ?? 0.4), 'Conductor')
@@ -97,9 +98,13 @@ function header(x2: boolean, fileFunction: string, title: string): string[] {
   return lines
 }
 
-function buildCopperFile(doc: PcbDocument, layer: 'top' | 'bottom', x2: boolean): string {
+function buildCopperFile(doc: PcbDocument, layer: string, x2: boolean): string {
+  const stack = layersOf(doc)
+  const idx = stack.indexOf(layer) + 1
+  const pos = layer === 'top' ? 'L1,Top' : layer === 'bottom' ? 'L' + stack.length + ',Bot' : 'L' + idx + ',Inr'
+  const title = layer === 'top' ? 'top copper' : layer === 'bottom' ? 'bottom copper' : 'inner copper ' + layer
   const { aps, flashes } = collectCopper(doc, layer)
-  const lines = header(x2, 'Copper,' + (layer === 'top' ? 'L1,Top' : 'L2,Bot'), (layer === 'top' ? 'top copper' : 'bottom copper'))
+  const lines = header(x2, 'Copper,' + pos, title)
   const codeFor = new Map<string, number>()
   let code = 10
   for (const e of aps) {
@@ -117,7 +122,7 @@ function buildCopperFile(doc: PcbDocument, layer: 'top' | 'bottom', x2: boolean)
     for (let i = 1; i < pts.length; i++) lines.push('X' + fmt(pts[i].x) + 'Y' + fmt(yFlip(pts[i].y)) + 'D01*')
   }
 
-  for (const r of doc.copper[layer]) {
+  for (const r of doc.copper[layer] ?? []) {
     if (r.shape === 'polygon' && r.points.length >= 3) {
       lines.push('G36*')
       lines.push('X' + fmt(r.points[0].x) + 'Y' + fmt(yFlip(r.points[0].y)) + 'D02*')
@@ -129,7 +134,7 @@ function buildCopperFile(doc: PcbDocument, layer: 'top' | 'bottom', x2: boolean)
   for (const t of doc.traces) {
     if (t.layer === layer) writeTrace(t.points, t.width)
   }
-  for (const r of doc.copper[layer]) {
+  for (const r of doc.copper[layer] ?? []) {
     if (r.shape === 'trace') writeTrace(r.points, r.width ?? r.w ?? 0.2)
   }
   for (const f of flashes) {
@@ -217,9 +222,13 @@ function buildDrillFile(doc: PcbDocument): string {
 export function exportGerber(doc: PcbDocument, format: 'x1' | 'x2'): ExportFile[] {
   const base = sanitizeName(doc.name)
   const x2 = format === 'x2'
+  const stack = layersOf(doc)
+  const copperFiles: ExportFile[] = stack.map((layer) => ({
+    name: base + (layer === 'top' ? '.GTL' : layer === 'bottom' ? '.GBL' : '.G' + layer.replace('inner', '')),
+    content: buildCopperFile(doc, layer, x2)
+  }))
   return [
-    { name: base + '.GTL', content: buildCopperFile(doc, 'top', x2) },
-    { name: base + '.GBL', content: buildCopperFile(doc, 'bottom', x2) },
+    ...copperFiles,
     { name: base + '.GTO', content: buildSilkFile(doc, x2) },
     { name: base + '.GKO', content: buildOutlineFile(doc, x2) },
     { name: base + '.TXT', content: buildDrillFile(doc) }

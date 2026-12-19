@@ -1,10 +1,6 @@
-// 用途：项目存储 IPC（云端）：列表(含统计/预览)/新建/加载/保存/重命名/删除；项目数据存服务器 MySQL（每账号每项目一行）。
-// 首次运行时会把旧的本机 data/projects 下的项目自动迁移上传一次（迁移完成后写 .cloud-migrated 标记）。
+// 用途：项目存储 IPC（云端，仅云端）：列表(含统计/预览)/新建/加载/保存/重命名/删除；项目数据存服务器 MySQL（每账号每项目一行），不读写本机项目目录。
 import { ipcMain } from 'electron'
-import { promises as fs } from 'fs'
-import { join } from 'path'
 import { AUTH_BASE, MINIHUB_CLIENT_TOKEN, currentToken } from './auth'
-import { dataDir } from './dataDir'
 
 export interface ProjectSummary {
   id: string
@@ -14,7 +10,6 @@ export interface ProjectSummary {
   preview: { outline: number[][][]; parts: number[][] }
 }
 
-const projectsRoot = (): string => join(dataDir(), 'projects')
 const validId = (id: string): boolean => /^[A-Za-z0-9_-]{1,64}$/.test(id)
 
 async function api(method: string, path: string, body?: unknown): Promise<unknown> {
@@ -58,13 +53,13 @@ function summarize(doc: Record<string, unknown>): { stats: ProjectSummary['stats
     return out
   })
   const fps = (doc.footprints as { x: number; y: number }[] | undefined) ?? []
-  const copper = doc.copper as { top?: unknown[]; bottom?: unknown[] } | undefined
+  const copper = doc.copper as Record<string, unknown[] | undefined> | undefined
   return {
     stats: {
       footprints: fps.length,
       traces: ((doc.traces as unknown[] | undefined) ?? []).length,
       vias: ((doc.vias as unknown[] | undefined) ?? []).length,
-      copper: (copper?.top?.length ?? 0) + (copper?.bottom?.length ?? 0),
+      copper: Object.values(copper ?? {}).reduce<number>((n, arr) => n + (Array.isArray(arr) ? arr.length : 0), 0),
       outline: outlineRaw.length
     },
     preview: {
@@ -74,53 +69,8 @@ function summarize(doc: Record<string, unknown>): { stats: ProjectSummary['stats
   }
 }
 
-// 把旧的本机项目（data/projects/<id>/board.minihub.json + sch.minihub.json）上传到云端一次
-async function migrateLocalOnce(): Promise<void> {
-  const flag = join(dataDir(), '.cloud-migrated')
-  try {
-    await fs.access(flag)
-    return
-  } catch {
-    /* 还没迁移过 */
-  }
-  let entries: string[] = []
-  try {
-    entries = (await fs.readdir(projectsRoot(), { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name)
-  } catch {
-    entries = []
-  }
-  let allOk = true
-  for (const dirName of entries) {
-    try {
-      const boardRaw = await fs.readFile(join(projectsRoot(), dirName, 'board.minihub.json'), 'utf8')
-      const doc = JSON.parse(boardRaw) as Record<string, unknown>
-      const name = String(doc.name || dirName).slice(0, 120)
-      let schDoc: unknown = null
-      try {
-        schDoc = JSON.parse(await fs.readFile(join(projectsRoot(), dirName, 'sch.minihub.json'), 'utf8'))
-      } catch {
-        schDoc = null
-      }
-      const created = (await api('POST', '/v1/projects', { name })) as { id: string }
-      const s = summarize(doc)
-      await api('PUT', '/v1/projects/' + encodeURIComponent(created.id) + '/board', { doc, stats: s.stats, preview: s.preview })
-      if (schDoc) await api('PUT', '/v1/projects/' + encodeURIComponent(created.id) + '/sch', { doc: schDoc })
-    } catch {
-      allOk = false
-    }
-  }
-  if (allOk) {
-    try {
-      await fs.writeFile(flag, String(Date.now()), 'utf8')
-    } catch {
-      /* ignore */
-    }
-  }
-}
-
 export function registerProjectIpc(): void {
   ipcMain.handle('projects:list', async (): Promise<ProjectSummary[]> => {
-    await migrateLocalOnce()
     const r = (await api('GET', '/v1/projects')) as { projects?: ProjectSummary[] }
     return r.projects ?? []
   })

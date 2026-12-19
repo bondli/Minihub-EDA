@@ -76,7 +76,7 @@ export function createAgentHost(
             const tr = {
               id: uid('t-'),
               net,
-              layer: a.layer === 'bottom' ? 'bottom' as const : 'top' as const,
+              layer: a.layer || 'top',
               width: typeof a.width === 'number' && a.width > 0 ? a.width : doc.rules.defaultTraceWidth,
               points: pts
             }
@@ -116,7 +116,7 @@ export function createAgentHost(
             if (a.target === 'pad') okTarget = doc.footprints.some((f) => f.pads.some((p) => p.id === a.id))
             else if (a.target === 'via') okTarget = doc.vias.some((v) => v.id === a.id)
             else if (a.target === 'trace') okTarget = doc.traces.some((t) => t.id === a.id)
-            else if (a.target === 'copper') okTarget = doc.copper.top.some((r) => r.id === a.id) || doc.copper.bottom.some((r) => r.id === a.id)
+            else if (a.target === 'copper') okTarget = Object.values(doc.copper).some((arr) => arr.some((r) => r.id === a.id))
             if (!okTarget) { errors.push('找不到 ' + a.target + ' 对象 ' + a.id); break }
             dispatch({ type: 'set-net', target: a.target, id: a.id, net: a.net })
             applied.push('已把 ' + a.target + ' ' + a.id + ' 的网络设为 ' + (a.net || '（清空）'))

@@ -179,7 +179,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
         type: 'object',
         properties: {
           net: { type: 'string' },
-          layer: { type: 'string', enum: ['top', 'bottom'] },
+          layer: { type: 'string', description: '铜层：top / bottom / inner1 / inner2 ...（见 layersOf）' },
           width: { type: 'number' },
           points: {
             type: 'array',
@@ -268,7 +268,7 @@ export function buildSummary(host: IAgentHost): Record<string, unknown> {
       footprints: doc.footprints.length,
       traces: doc.traces.length,
       vias: doc.vias.length,
-      copperRegions: doc.copper.top.length + doc.copper.bottom.length,
+      copperRegions: Object.values(doc.copper).reduce((s, arr) => s + (Array.isArray(arr) ? arr.length : 0), 0),
       outlinePolygons: doc.outline.length
     },
     board: bbox ? { width: num(bbox.maxX - bbox.minX), height: num(bbox.maxY - bbox.minY), x: num(bbox.minX), y: num(bbox.minY) } : null,
@@ -403,7 +403,7 @@ export function executeTool(host: IAgentHost, name: string, rawArgs: unknown): A
         if (doc.traces.some((tr) => tr.id === t)) { add('trace', t); continue }
         if (doc.vias.some((v) => v.id === t)) { add('via', t); continue }
         if (doc.footprints.some((f) => f.pads.some((p) => p.id === t))) { add('pad', t); continue }
-        if (doc.copper.top.some((r) => r.id === t) || doc.copper.bottom.some((r) => r.id === t)) { add('copper', t); continue }
+        if (Object.values(doc.copper).some((arr) => arr.some((r) => r.id === t))) { add('copper', t); continue }
         notes.push('找不到 ' + t)
       }
       if (actions.length === 0) return { text: JSON.stringify({ ok: false, applied: [], notes }), data: { ok: false, applied: [], notes } }
@@ -526,7 +526,7 @@ export function executeTool(host: IAgentHost, name: string, rawArgs: unknown): A
       const r = host.applyActions([{
         type: 'add-trace',
         net: typeof args.net === 'string' ? args.net : undefined,
-        layer: args.layer === 'bottom' ? 'bottom' : 'top',
+        layer: typeof args.layer === 'string' && args.layer.trim() ? args.layer.trim() : 'top',
         width: typeof args.width === 'number' ? args.width : undefined,
         points
       }])

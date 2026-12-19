@@ -49,8 +49,8 @@ export function hitTest(doc: PcbDocument, world: Point, tol: number): HitResult 
       }
     }
   }
-  for (const layer of ['top', 'bottom'] as const) {
-    for (const r of doc.copper[layer]) {
+  for (const layer of Object.keys(doc.copper)) {
+    for (const r of doc.copper[layer] ?? []) {
       if (hitRegion(r, world, tol)) return { kind: 'copper', id: r.id }
     }
   }

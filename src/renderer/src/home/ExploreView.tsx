@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import type { PcbDocument, Pad } from '@/types/pcb'
 import type { ProjectSummary, ShowcaseDetail, ShowcaseItem, ShowcasePreview } from '@/types/ipc'
+import { layersOf, layerColor, layerLabel } from '@/types/layers'
 import { Button } from '@/components/ui/button'
 import { Card, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -64,17 +65,16 @@ function PadSvg({ pad, fx, fy }: { pad: Pad; fx: number; fy: number }): JSX.Elem
 
 // 整板 PCB 渲染（SVG）：板框、走线、焊盘、过孔、丝印、位号。用于详情页的「项目框」和大图查看。
 interface BoardViewOptions {
-  layer: 'all' | 'top' | 'bottom'
+  layer: string
   outline: boolean
-  top: boolean
-  bottom: boolean
+  traces: boolean
   pads: boolean
   vias: boolean
   silk: boolean
   labels: boolean
 }
 
-const DEFAULT_VIEW: BoardViewOptions = { layer: 'all', outline: true, top: true, bottom: true, pads: true, vias: true, silk: true, labels: true }
+const DEFAULT_VIEW: BoardViewOptions = { layer: 'all', outline: true, traces: true, pads: true, vias: true, silk: true, labels: true }
 
 function BoardSvg({ doc, className, view }: { doc: PcbDocument; className?: string; view?: BoardViewOptions }): JSX.Element {
   const uid = useId().replace(/:/g, '')
@@ -103,8 +103,8 @@ function BoardSvg({ doc, className, view }: { doc: PcbDocument; className?: stri
       <rect x={b.minX - pad} y={b.minY - pad} width={bw + pad * 2} height={bh + pad * 2} fill={'url(#sbg-' + uid + ')'} />
       {vw.outline && first && <polygon points={first.map((p) => p.x + ',' + p.y).join(' ')} fill={'url(#sbd-' + uid + ')'} stroke='#9db2d0' strokeOpacity={0.6} strokeWidth={1.2} vectorEffect='non-scaling-stroke' />}
       {vw.outline && (doc.outline ?? []).slice(1).map((poly, i) => <polygon key={'o' + i} points={poly.map((p) => p.x + ',' + p.y).join(' ')} fill='none' stroke='#9db2d0' strokeOpacity={0.5} strokeWidth={1.2} vectorEffect='non-scaling-stroke' />)}
-      {(doc.traces ?? []).filter((tr) => (tr.layer === 'bottom' ? vw.bottom && vw.layer !== 'top' : vw.top && vw.layer !== 'bottom')).map((tr, i) => (
-        <polyline key={'t' + i} points={tr.points.map((p) => p.x + ',' + p.y).join(' ')} fill='none' stroke={tr.layer === 'bottom' ? '#7aa2ff' : '#f0a070'} strokeOpacity={0.92} strokeWidth={Math.max(tr.width, maxDim * 0.007)} strokeLinecap='round' strokeLinejoin='round' />
+      {(doc.traces ?? []).filter((tr) => vw.traces && (vw.layer === 'all' || tr.layer === vw.layer)).map((tr, i) => (
+        <polyline key={'t' + i} points={tr.points.map((p) => p.x + ',' + p.y).join(' ')} fill='none' stroke={tr.layer === 'top' ? '#f0a070' : tr.layer === 'bottom' ? '#7aa2ff' : layerColor(tr.layer)} strokeOpacity={0.92} strokeWidth={Math.max(tr.width, maxDim * 0.007)} strokeLinecap='round' strokeLinejoin='round' />
       ))}
       {(doc.footprints ?? []).map((fp) => (
         <g key={fp.id} transform={'rotate(' + (fp.rotation || 0) + ' ' + fp.x + ' ' + fp.y + ')'}>
@@ -310,7 +310,8 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
   const [note, setNote] = useState('')
   const [busyGerber, setBusyGerber] = useState<number | null>(null)
   const [viewOpt, setViewOpt] = useState<BoardViewOptions>(DEFAULT_VIEW)
-  const toggleLayerOpt = (k: 'outline' | 'top' | 'bottom' | 'pads' | 'vias' | 'silk' | 'labels'): void => setViewOpt((v) => ({ ...v, [k]: !v[k] }))
+  const toggleLayerOpt = (k: 'outline' | 'traces' | 'pads' | 'vias' | 'silk' | 'labels'): void => setViewOpt((v) => ({ ...v, [k]: !v[k] }))
+  const docStack = layersOf(d && d.doc ? (d.doc as unknown as PcbDocument) : null)
 
   useEffect(() => {
     let cancelled = false
@@ -453,14 +454,14 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
                 <DialogHeader><DialogTitle className='flex items-center gap-2 truncate'>{d.name}<span className='text-[11px] font-normal text-muted-foreground'>· 观看模式</span></DialogTitle></DialogHeader>
                 <div className='flex flex-wrap items-center gap-1.5'>
                   <span className='mr-1 text-[11.5px] text-muted-foreground'>换层</span>
-                  {(['all', 'top', 'bottom'] as const).map((l) => (
+                  {(['all', ...docStack] as string[]).map((l) => (
                     <Button key={l} size='sm' variant={viewOpt.layer === l ? 'default' : 'outline'} className='h-7 px-2.5 text-xs' onClick={() => setViewOpt({ ...viewOpt, layer: l })}>
-                      {l === 'all' ? '全部' : l === 'top' ? '顶层' : '底层'}
+                      {l === 'all' ? '全部' : layerLabel(l)}
                     </Button>
                   ))}
                   <span className='mx-1 h-4 w-px bg-border' />
                   <span className='mr-1 text-[11.5px] text-muted-foreground'>显示图层</span>
-                  {([['outline', '板框'], ['top', '顶层走线'], ['bottom', '底层走线'], ['pads', '焊盘'], ['vias', '过孔'], ['silk', '丝印'], ['labels', '位号']] as const).map(([k, label]) => (
+                  {([['outline', '板框'], ['traces', '走线'], ['pads', '焊盘'], ['vias', '过孔'], ['silk', '丝印'], ['labels', '位号']] as const).map(([k, label]) => (
                     <button key={k} className={'h-7 rounded-md border px-2 text-[11.5px] transition-colors ' + (viewOpt[k] ? 'border-primary/60 bg-[color:var(--accent-soft)] text-primary' : 'border-border text-muted-foreground hover:bg-[color:var(--chip-bg)]')} onClick={() => toggleLayerOpt(k)}>
                       {label}
                     </button>
@@ -469,7 +470,7 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
                 <div className='h-[62vh] w-full overflow-hidden rounded-lg border border-border bg-[#0a1420]'>
                   {doc ? <BoardSvg doc={doc} view={viewOpt} /> : null}
                 </div>
-                <div className='text-[11.5px] text-muted-foreground'>换层：全部 / 顶层 / 底层（底层走线蓝色，顶层走线橙色）；显示图层可单独开关。</div>
+                <div className='text-[11.5px] text-muted-foreground'>换层：全部 / 各铜层（顶层橙、底层蓝、内层各有配色）；显示图层可单独开关。</div>
               </DialogContent>
             </Dialog>
           )}

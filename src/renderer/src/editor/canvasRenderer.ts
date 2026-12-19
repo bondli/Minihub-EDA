@@ -1,6 +1,7 @@
 // 用途：PCB 渲染：网格、板框、走线、过孔、焊盘/元件、选中高亮、走线预览、标尺；documentBounds 等。
 import type { PcbDocument, Point, Footprint, CopperRegion } from '@/types/pcb'
 import { fpPoint } from '@/lib/geo'
+import { layersOf, layerColor } from '@/types/layers'
 
 export interface ViewState {
   scale: number
@@ -9,8 +10,7 @@ export interface ViewState {
 }
 
 export interface LayerVis {
-  top: boolean
-  bottom: boolean
+  copper: Record<string, boolean>
   silkscreen: boolean
   outline: boolean
   drill: boolean
@@ -96,10 +96,16 @@ export function renderPcb(
 
   if (layers.outline) drawOutline(ctx, doc, sx, sy, pal, opts)
   if (layers.drill) drawDrills(ctx, doc, sx, sy, pal)
-  if (layers.bottom) drawCopper(ctx, doc.copper.bottom, 'bottom', sx, sy, pal, opts)
-  if (layers.top) drawCopper(ctx, doc.copper.top, 'top', sx, sy, pal, opts)
-  if (layers.top) drawTraces(ctx, doc, 'top', sx, sy, pal, opts)
-  if (layers.bottom) drawTraces(ctx, doc, 'bottom', sx, sy, pal, opts)
+  const stack = layersOf(doc)
+  // 先画内层再到外层：自下而上
+  for (const l of [...stack].reverse()) {
+    if (layers.copper[l] === false) continue
+    drawCopper(ctx, doc.copper[l] ?? [], l, sx, sy, pal, opts)
+  }
+  for (const l of stack) {
+    if (layers.copper[l] === false) continue
+    drawTraces(ctx, doc, l, sx, sy, pal, opts)
+  }
   drawVias(ctx, doc, sx, sy, pal, opts)
   drawFootprints(ctx, doc, sx, sy, view, pal, opts)
 
@@ -243,8 +249,8 @@ function drawDrills(ctx: CanvasRenderingContext2D, doc: PcbDocument, sx: (n: num
   }
 }
 
-function drawCopper(ctx: CanvasRenderingContext2D, regions: CopperRegion[], layer: 'top' | 'bottom', sx: (n: number) => number, sy: (n: number) => number, pal: Record<string, string>, opts: RenderOpts): void {
-  const color = pal[layer]
+function drawCopper(ctx: CanvasRenderingContext2D, regions: CopperRegion[], layer: string, sx: (n: number) => number, sy: (n: number) => number, pal: Record<string, string>, opts: RenderOpts): void {
+  const color = layer === 'top' ? pal.top : layer === 'bottom' ? pal.bottom : layerColor(layer)
   for (const r of regions) {
     const sel = opts.selection.has(r.id)
     ctx.strokeStyle = sel ? pal.select : color
@@ -300,8 +306,8 @@ function drawCopper(ctx: CanvasRenderingContext2D, regions: CopperRegion[], laye
   }
 }
 
-function drawTraces(ctx: CanvasRenderingContext2D, doc: PcbDocument, layer: 'top' | 'bottom', sx: (n: number) => number, sy: (n: number) => number, pal: Record<string, string>, opts: RenderOpts): void {
-  const color = pal[layer]
+function drawTraces(ctx: CanvasRenderingContext2D, doc: PcbDocument, layer: string, sx: (n: number) => number, sy: (n: number) => number, pal: Record<string, string>, opts: RenderOpts): void {
+  const color = layer === 'top' ? pal.top : layer === 'bottom' ? pal.bottom : layerColor(layer)
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
   for (const t of doc.traces) {
@@ -503,8 +509,8 @@ export function documentBounds(doc: PcbDocument): { minX: number; minY: number; 
     if (y + r > maxY) maxY = y + r
   }
   for (const poly of doc.outline) for (const p of poly) eat(p.x, p.y)
-  for (const layer of ['top', 'bottom'] as const) {
-    for (const r of doc.copper[layer]) {
+  for (const layer of layersOf(doc)) {
+    for (const r of doc.copper[layer] ?? []) {
       if (r.shape === 'trace') {
         const w = (r.width ?? r.w ?? 0.2) / 2
         for (const p of r.points) eat(p.x, p.y, w)

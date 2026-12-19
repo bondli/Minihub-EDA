@@ -16,6 +16,7 @@ import LayersPanel from './LayersPanel'
 import PropertiesPanel from './PropertiesPanel'
 import AgentPanel from './AgentPanel'
 import type { LayerVis } from './canvasRenderer'
+import { layersOf, stackOf, layerLabel } from '@/types/layers'
 import '@/styles/editor.css'
 
 interface EditorViewProps {
@@ -66,8 +67,9 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
   const [padH, setPadH] = useState(1.5)
   const [padDrill, setPadDrill] = useState(0)
   const [grid, setGrid] = useState(0.5)
-  const [layers, setLayers] = useState<LayerVis>({ top: true, bottom: true, silkscreen: true, outline: true, drill: true })
-  const [routeLayer, setRouteLayer] = useState<'top' | 'bottom'>('top')
+  const [layers, setLayers] = useState<LayerVis>({ copper: { top: true, bottom: true }, silkscreen: true, outline: true, drill: true })
+  const [routeLayer, setRouteLayer] = useState<string>('top')
+  const docLayers = layersOf(doc)
   const [placeComponent, setPlaceComponent] = useState<LibraryComponent | null>(null)
   const [agentOpen, setAgentOpen] = useState(false)
   const [saveState, setSaveState] = useState<'saved' | 'dirty'>('saved')
@@ -259,10 +261,8 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
           const movable = [...selection].filter((id) => {
             const d = docRef.current
             if (d.traces.some((t) => t.id === id)) return false
-            const ct = d.copper.top.find((r) => r.id === id)
-            if (ct) return ct.shape !== 'trace'
-            const cb = d.copper.bottom.find((r) => r.id === id)
-            if (cb) return cb.shape !== 'trace'
+            const cr = Object.values(d.copper).flat().find((r) => r.id === id)
+            if (cr) return cr.shape !== 'trace'
             return true
           })
           if (movable.length > 0) applyDispatch({ type: 'translate-ids', ids: movable, dx, dy })
@@ -400,8 +400,9 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
           <>
             <span className="opt-label">走线层</span>
             <div className="seg">
-              <button className={routeLayer === 'top' ? 'on' : ''} onClick={() => setRouteLayer('top')}>顶层</button>
-              <button className={routeLayer === 'bottom' ? 'on' : ''} onClick={() => setRouteLayer('bottom')}>底层</button>
+              {docLayers.map((l) => (
+                <button key={l} className={routeLayer === l ? 'on' : ''} onClick={() => setRouteLayer(l)}>{layerLabel(l)}</button>
+              ))}
             </div>
             <span className="opt-label">线宽</span>
             <input className="opt-num" type="number" step={0.05} min={0.1} value={doc.rules.defaultTraceWidth} onChange={(e) => { const v = parseFloat(e.target.value); if (!Number.isNaN(v)) applyDispatch({ type: 'set-rule', key: 'defaultTraceWidth', value: v }) }} />
@@ -501,8 +502,14 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
           <LayersPanel
             layers={layers}
             setLayers={setLayers}
+            copperLayers={docLayers}
             routeLayer={routeLayer}
             setRouteLayer={setRouteLayer}
+            onSetLayerCount={(n) => {
+              const stack = stackOf(n)
+              applyDispatch({ type: 'set-layers', layers: stack })
+              if (!stack.includes(routeLayer)) setRouteLayer('top')
+            }}
             grid={grid}
             setGrid={setGrid}
           />

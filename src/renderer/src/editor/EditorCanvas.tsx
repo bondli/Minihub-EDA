@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Point, Footprint, PcbDocument } from '@/types/pcb'
 import type { LibraryComponent } from '@/types/library'
 import { renderPcb, documentBounds, type ViewState, type LayerVis } from './canvasRenderer'
+import { layersOf } from '@/types/layers'
 import { hitTest, findPadAt, bend45, nextNet } from './tools'
 import { snapPoint, uid, dist } from '@/lib/geo'
 import { instantiateFootprint, type PcbAction } from '@/store/pcbStore'
@@ -49,7 +50,7 @@ interface EditorCanvasProps {
   layers: LayerVis
   theme: 'dark' | 'light'
   placeComponent: LibraryComponent | null
-  routeLayer: 'top' | 'bottom'
+  routeLayer: string
   routeMode: RouteMode
   padOpts: { shape: 'rect' | 'circle' | 'oval'; w: number; h: number; drill: number }
   selection: Set<string>
@@ -70,7 +71,7 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
   const hover = useRef<Point | null>(null)
   const ghost = useRef<Footprint | null>(null)
   const anchors = useRef<Point[] | null>(null)
-  const routeMeta = useRef<{ net: string; layer: 'top' | 'bottom' } | null>(null)
+  const routeMeta = useRef<{ net: string; layer: string } | null>(null)
   const draft = useRef<Point[] | null>(null)
   const rectStart = useRef<Point | null>(null)
   const drag = useRef<{ ids: string[]; last: Point } | null>(null)
@@ -256,7 +257,12 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
           type: 'add-via',
           via: { id: uid('v-'), net: routeMeta.current.net, x: last.x, y: last.y, drill: p.doc.rules.defaultViaDrill, diameter: p.doc.rules.defaultViaDiameter }
         })
-        routeMeta.current = { net: routeMeta.current.net, layer: routeMeta.current.layer === 'top' ? 'bottom' : 'top' }
+        {
+          const stack = layersOf(p.doc)
+          const idx = stack.indexOf(routeMeta.current.layer)
+          const next = stack[(idx + 1) % stack.length] ?? 'top'
+          routeMeta.current = { net: routeMeta.current.net, layer: next }
+        }
         anchors.current = [last]
       } else if (e.key === 'Backspace' && routeMeta.current && anchors.current) {
         e.preventDefault()
@@ -346,9 +352,7 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
         if (hit) {
           const hitIsTrace =
             hit.kind === 'trace' ||
-            (hit.kind === 'copper' &&
-              (p.doc.copper.top.some((r) => r.id === hit.id && r.shape === 'trace') ||
-                p.doc.copper.bottom.some((r) => r.id === hit.id && r.shape === 'trace')))
+            (hit.kind === 'copper' && Object.values(p.doc.copper).some((arr) => arr.some((r) => r.id === hit.id && r.shape === 'trace')))
           drag.current = hitIsTrace ? null : { ids: [hit.id], last: sp }
           pointDrag.current = null
           const tr = hit.kind === 'trace' ? p.doc.traces.find((t) => t.id === hit.id) : undefined

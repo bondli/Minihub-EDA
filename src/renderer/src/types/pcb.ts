@@ -1,5 +1,5 @@
 // 用途：PCB 文档类型：Point/CopperRegion/Pad/Footprint/Trace/Via/Drill/PcbRules/PcbDocument。
-export type CopperLayer = 'top' | 'bottom'
+export type CopperLayer = string
 
 export interface Point {
   x: number
@@ -87,7 +87,8 @@ export interface PcbDocument {
   name: string
   updatedAt: number
   outline: Point[][]
-  copper: { top: CopperRegion[]; bottom: CopperRegion[] }
+  copper: Record<string, CopperRegion[]>
+  layers?: string[]
   footprints: Footprint[]
   traces: Trace[]
   vias: Via[]

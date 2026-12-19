@@ -474,7 +474,7 @@ async def showcase_delete(item_id: int, request: Request):
 
 # ---------------- 云端项目（板子/原理图数据）：每个用户的每个项目一行 ----------------
 def _default_pcb(name):
-    return {'format': 'minihub-pcb', 'version': 1, 'name': name, 'updatedAt': int(time.time() * 1000), 'outline': [], 'copper': {'top': [], 'bottom': []}, 'footprints': [], 'traces': [], 'vias': [], 'drills': [], 'rules': {'defaultTraceWidth': 0.3, 'defaultClearance': 0.2, 'defaultViaDrill': 0.4, 'defaultViaDiameter': 0.8}}
+    return {'format': 'minihub-pcb', 'version': 1, 'name': name, 'updatedAt': int(time.time() * 1000), 'outline': [], 'layers': ['top', 'bottom'], 'copper': {'top': [], 'bottom': []}, 'footprints': [], 'traces': [], 'vias': [], 'drills': [], 'rules': {'defaultTraceWidth': 0.3, 'defaultClearance': 0.2, 'defaultViaDrill': 0.4, 'defaultViaDiameter': 0.8}}
 
 
 def _default_sch(name):

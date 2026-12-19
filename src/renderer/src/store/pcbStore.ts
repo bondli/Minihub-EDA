@@ -20,11 +20,18 @@ export type PcbAction =
   | { type: 'translate-ids'; ids: string[]; dx: number; dy: number }
   | { type: 'set-outline'; polys: Point[][] }
   | { type: 'add-copper'; region: CopperRegion }
+  | { type: 'set-layers'; layers: string[] }
   | { type: 'set-drills'; drills: Drill[] }
   | { type: 'set-rule'; key: keyof PcbRules; value: number }
 
 function touch(doc: PcbDocument): PcbDocument {
   return { ...doc, updatedAt: Date.now() }
+}
+
+function mapCopper(copper: Record<string, CopperRegion[]>, fn: (arr: CopperRegion[], layer: string) => CopperRegion[]): Record<string, CopperRegion[]> {
+  const out: Record<string, CopperRegion[]> = {}
+  for (const k of Object.keys(copper)) out[k] = fn(copper[k], k)
+  return out
 }
 
 export function pcbReducer(state: PcbDocument, action: PcbAction): PcbDocument {
@@ -61,10 +68,7 @@ export function pcbReducer(state: PcbDocument, action: PcbAction): PcbDocument {
         traces: state.traces.filter((t) => !s.has(t.id)),
         vias: state.vias.filter((v) => !s.has(v.id)),
         drills: state.drills.filter((d) => !s.has(d.id)),
-        copper: {
-          top: state.copper.top.filter((r) => !s.has(r.id)),
-          bottom: state.copper.bottom.filter((r) => !s.has(r.id))
-        }
+        copper: mapCopper(state.copper, (arr) => arr.filter((r) => !s.has(r.id)))
       })
     }
     case 'translate-ids': {
@@ -82,10 +86,7 @@ export function pcbReducer(state: PcbDocument, action: PcbAction): PcbDocument {
         traces: state.traces.map((t) => (s.has(t.id) ? { ...t, points: move(t.points) } : t)),
         vias: state.vias.map((v) => (s.has(v.id) ? { ...v, x: v.x + action.dx, y: v.y + action.dy } : v)),
         drills: state.drills.map((d) => (s.has(d.id) ? { ...d, x: d.x + action.dx, y: d.y + action.dy } : d)),
-        copper: {
-          top: state.copper.top.map((r) => (s.has(r.id) ? { ...r, points: move(r.points) } : r)),
-          bottom: state.copper.bottom.map((r) => (s.has(r.id) ? { ...r, points: move(r.points) } : r))
-        }
+        copper: mapCopper(state.copper, (arr) => arr.map((r) => (s.has(r.id) ? { ...r, points: move(r.points) } : r)))
       })
     }
     case 'add-trace':
@@ -131,10 +132,7 @@ export function pcbReducer(state: PcbDocument, action: PcbAction): PcbDocument {
         case 'copper':
           return touch({
             ...state,
-            copper: {
-              top: state.copper.top.map((r) => (r.id === action.id ? { ...r, net: action.net || undefined } : r)),
-              bottom: state.copper.bottom.map((r) => (r.id === action.id ? { ...r, net: action.net || undefined } : r))
-            }
+            copper: mapCopper(state.copper, (arr) => arr.map((r) => (r.id === action.id ? { ...r, net: action.net || undefined } : r)))
           })
         default:
           return state
@@ -146,7 +144,19 @@ export function pcbReducer(state: PcbDocument, action: PcbAction): PcbDocument {
       return touch({ ...state, outline: action.polys })
     case 'add-copper': {
       const layer = action.region.layer
-      return touch({ ...state, copper: { ...state.copper, [layer]: [...state.copper[layer], action.region] } })
+      return touch({ ...state, copper: { ...state.copper, [layer]: [...(state.copper[layer] ?? []), action.region] } })
+    }
+    case 'set-layers': {
+      const next = action.layers
+      const set = new Set(next)
+      const copper: Record<string, CopperRegion[]> = {}
+      for (const l of next) copper[l] = state.copper[l] ?? []
+      return touch({
+        ...state,
+        layers: next,
+        copper,
+        traces: state.traces.filter((t) => set.has(t.layer))
+      })
     }
     case 'set-drills':
       return touch({ ...state, drills: action.drills })
@@ -164,6 +174,7 @@ export function newDocument(name: string): PcbDocument {
     name,
     updatedAt: Date.now(),
     outline: [],
+    layers: ['top', 'bottom'],
     copper: { top: [], bottom: [] },
     footprints: [],
     traces: [],

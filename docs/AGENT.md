@@ -79,3 +79,11 @@ Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器�
 - 推荐列表为空时不再渲染空状态卡片。
 - 项目数据已改存云端：`src/main/projects.ts` 调 `/v1/projects*`（MySQL 表 `mh_projects`，主键 user_id+pid）；首次 `projects:list` 会把本机旧 `data/projects` 一次性迁移上传（`data/.cloud-migrated` 标记）。IPC 接口不变（projects:list/create/load/save/load-sch/save-sch/rename/remove），渲染层无改动。
 - 项目广场 Gerber 真正下载：`src/main/showcase.ts` 新增 `showcase:download`（保存单个文件，SaveDialog）与 `showcase:downloadAll`（选目录批量保存）；`ExploreView` 详情页的 Gerber 行有「下载」按钮，列表上方有「下载全部」，内容查看弹窗底部也有「下载到本地…」。
+## 多层板（铜层栈）
+
+- 类型：`types/pcb.ts` 的 `CopperLayer = string`，`PcbDocument.layers?: string[]`（顺序 top → inner1..N → bottom，缺省 ['top','bottom']），`copper: Record<layer, CopperRegion[]>`；工具函数在 `types/layers.ts`（stackOf/layersOf/layerLabel/layerColor）。
+- 层数：图层面板「层数」2/4/6/8 层按钮 → `set-layers` action（减层会删掉被去掉层上的走线）；内层走线用 `drawTraces`/`drawCopper` 按 `layersOf(doc)` 逐层画，内层颜色由 layerColor 决定；`LayerVis` 改为 `{ copper: Record<string, boolean>, silkscreen, outline, drill }`。
+- 编辑器：走线工具栏与图层面板显示所有铜层，走线层可切任意层；走线时按 W 在层栈里循环换层并打过孔。
+- Gerber 导出：按层栈输出 GTL / G<N>（内层）/ GBL + GTO/GKO/TXT；DRC 同层间距比较对任意层成立（按 layer 相等）。
+- 广场观看大图：换层按钮=全部+各铜层；显示图层=板框/走线/焊盘/过孔/丝印/位号。
+- 项目只存云端：`src/main/projects.ts` 已删除本机迁移逻辑与本地目录读写（README 已更新）。
