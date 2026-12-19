@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useId, useState } from 'react'
 import type { PcbDocument } from '@/types/pcb'
 import type { SchDocument } from '@/types/sch'
-import type { ProjectSummary, AuthUser } from '@/types/ipc'
+import type { ProjectSummary, AuthUser, UpdateInfo } from '@/types/ipc'
 import ImportDialog from '@/gerber/ImportDialog'
 import { sampleDocument } from './sample'
 import ExploreView from './ExploreView'
@@ -14,7 +14,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Plus, Upload, Sparkles, Sun, Moon, Pencil, Trash2, Layers, Replace, Bot, FolderOpen, Compass, Settings, CircleUser } from 'lucide-react'
+import { Plus, Upload, Sparkles, Sun, Moon, Pencil, Trash2, Layers, Replace, Bot, FolderOpen, Compass, Settings, CircleUser, Download } from 'lucide-react'
 import SettingsView from '@/components/SettingsView'
 import '@/styles/home.css'
 
@@ -186,6 +186,14 @@ export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onO
   const [error, setError] = useState('')
   const [page, setPage] = useState<'projects' | 'explore'>('projects')
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [updInfo, setUpdInfo] = useState<UpdateInfo | null>(null)
+
+  useEffect(() => {
+    window.minihub.updater
+      .check()
+      .then((r) => { if (r && r.hasUpdate) setUpdInfo(r) })
+      .catch(() => { /* 检查更新失败不影响使用 */ })
+  }, [])
 
   const fail = (e: unknown): void => {
     setError(e instanceof Error ? e.message : String(e))
@@ -312,6 +320,11 @@ export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onO
           {theme === 'dark' ? <Sun /> : <Moon />}
           {theme === 'dark' ? '浅色' : '深色'}
         </Button>
+        {updInfo && (
+          <Button variant='outline' size='sm' className='text-primary' title={'发现新版本 v' + updInfo.latest + '，点击打开发布页'} onClick={() => void window.minihub.updater.open(updInfo.url)}>
+            <Download className='h-3.5 w-3.5' />新版本 v{updInfo.latest}
+          </Button>
+        )}
         <Button variant='outline' size='sm' onClick={() => setImportOpen(true)}><Upload />导入 Gerber</Button>
         <Button size='sm' onClick={() => setNewOpen(true)}><Plus />新建项目</Button>
       </header>

@@ -1,6 +1,6 @@
 // 用途：全屏「设置」页（首页左侧栏「设置」进入）：外观（主题/背景）+ Agent 模型服务 + 账号（改名字 / 改密码）。
 import { useEffect, useState } from 'react'
-import type { AuthUser } from '@/types/ipc'
+import type { AuthUser, UpdateInfo } from '@/types/ipc'
 import { loadAgentConfig, saveAgentConfig } from '@/agent/llm'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -36,6 +36,9 @@ export default function SettingsView({ onClose, theme, onToggleTheme, bgStyle, o
   const [pwErr, setPwErr] = useState('')
   const [pwMsg, setPwMsg] = useState('')
   const [busyPw, setBusyPw] = useState(false)
+  const [upd, setUpd] = useState<UpdateInfo | null>(null)
+  const [updErr, setUpdErr] = useState('')
+  const [checking, setChecking] = useState(false)
 
   useEffect(() => {
     setDraft(loadAgentConfig())
@@ -94,6 +97,21 @@ export default function SettingsView({ onClose, theme, onToggleTheme, bgStyle, o
       setBusyPw(false)
     }
   }
+
+  const checkUpd = async (): Promise<void> => {
+    setChecking(true)
+    setUpdErr('')
+    try {
+      const r = await window.minihub.updater.check()
+      setUpd(r)
+    } catch (e) {
+      setUpdErr(cleanErr(e))
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  const setupAsset = upd ? upd.assets.find((a) => /setup.*\.exe$/i.test(a.name)) ?? upd.assets.find((a) => /\.exe$/i.test(a.name)) : undefined
 
   return (
     <div className='fixed inset-0 z-50 flex flex-col bg-[var(--bg)]'>
@@ -160,7 +178,31 @@ export default function SettingsView({ onClose, theme, onToggleTheme, bgStyle, o
             {pwErr && <div className='text-[12px] text-destructive'>{pwErr}</div>}
             {pwMsg && <div className='text-[12px] text-primary'>{pwMsg}</div>}
           </div>
-          <div className='text-[11.5px] text-muted-foreground'>Minihub EDA v0.2.1 · 账号与项目广场服务器：davebella.top/minihub-agent</div>
+          <Separator />
+          <div className='grid gap-2'>
+            <div className='text-[13px] font-medium text-muted-foreground'>更新（GitHub Releases：bondli/Minihub-EDA）</div>
+            <div className='flex flex-wrap items-center gap-3 text-[13px]'>
+              <span>当前版本 v{upd ? upd.current : '0.2.1'}</span>
+              <Button variant='outline' size='sm' disabled={checking} onClick={() => void checkUpd()}>{checking ? '检查中…' : '检查更新'}</Button>
+              {upd && !upd.error && !upd.hasUpdate && <span className='text-muted-foreground'>已是最新版本</span>}
+            </div>
+            {updErr && <div className='text-[12px] text-destructive'>检查失败：{updErr}</div>}
+            {upd && upd.error && !updErr && <div className='text-[12px] text-destructive'>检查失败：{upd.error}（可手动打开发布页查看）</div>}
+            {upd && (upd.hasUpdate || upd.error) && (
+              <Button variant='outline' size='sm' className='w-fit' onClick={() => void window.minihub.updater.open(upd.url)}>打开发布页</Button>
+            )}
+            {upd && upd.hasUpdate && (
+              <div className='rounded-lg border border-border p-3 text-[12.5px]'>
+                <div className='font-medium text-primary'>发现新版本 v{upd.latest}{upd.publishedAt ? ' · ' + upd.publishedAt.slice(0, 10) : ''}（当前 v{upd.current}）</div>
+                {upd.notes && <pre className='mt-1 max-h-[160px] overflow-auto whitespace-pre-wrap font-sans text-[12px] leading-relaxed text-muted-foreground'>{upd.notes}</pre>}
+                <div className='mt-2 flex flex-wrap gap-2'>
+                  {setupAsset && <Button size='sm' onClick={() => void window.minihub.updater.open(setupAsset.url)}>下载安装包（{setupAsset.name}）</Button>}
+                  <Button variant='outline' size='sm' onClick={() => void window.minihub.updater.open(upd.url)}>打开发布页（Releases）</Button>
+                </div>
+              </div>
+            )}
+          </div>
+          <div className='text-[11.5px] text-muted-foreground'>Minihub EDA v{upd ? upd.current : '0.2.1'} · 账号与项目广场服务器：davebella.top/minihub-agent</div>
         </div>
       </div>
     </div>

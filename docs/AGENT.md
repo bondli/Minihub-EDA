@@ -111,3 +111,8 @@ Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器�
 - 背景选项文案「背景 · 原版黑」→「背景 · 纯色」（Home/Settings/Account 三处）。
 - 导入 Gerber 对话框（ImportDialog）：modal 加 maxHeight 88vh + overflowY auto；文件表格包在 maxHeight 280px 的可滚动容器里（文件多时有滚动条，不挡底部按钮）。
 - 广场观看大图（ExploreView BoardSvg）支持外部导入的 Gerber 文档：原来只画 doc.traces / footprints，而导入的铜箔全部在 doc.copper[layer]（polygon/trace/rect/oval/circle 的 CopperRegion）→ 现在按层渲染 copper regions（颜色：顶橙/底蓝/内层 layerColor），vias 之外也画 doc.drills；boundsOf 也把 copper regions 与 drills 计入包围盒，保证取景正确。
+## 更新检测（GitHub Releases）
+
+- `src/main/updater.ts`：`checkUpdate()` 请求 `https://api.github.com/repos/bondli/Minihub-EDA/releases/latest`（Accept: github+json），返回 `UpdateInfo {current, latest, hasUpdate, url, notes, publishedAt, assets[], error?}`；semver 比较 `isNewerVersion()`；IPC `updater:check` / `updater:open`（仅 https，shell.openExternal）。
+- 渲染层：设置全屏页新增「更新」区块（当前版本 / 检查更新 / 新版本说明+下载安装包(Setup exe asset)/打开发布页）；HomeView 启动时静默检查，有新版本在顶栏显示「新版本 vX.Y.Z」按钮打开发布页。
+- 注意：仓库目前是私有的，未认证的 GitHub API 会 404；更新检测已对 404/403 给出明确提示。仓库改为 Public 后即可自动检测。

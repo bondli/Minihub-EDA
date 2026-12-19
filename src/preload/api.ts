@@ -68,6 +68,10 @@ export interface MinihubAPI {
     get(): Promise<unknown[]>
     save(components: unknown[]): Promise<boolean>
   }
+  updater: {
+    check(): Promise<UpdateInfo>
+    open(url: string): Promise<boolean>
+  }
 }
 export interface ShowcasePreview {
   outline: number[][][]
@@ -115,4 +119,20 @@ export interface ShowcasePublishPayload {
   preview: ShowcasePreview | null
   gerbers: { name: string; content: string }[]
   allowDownload: boolean
+}
+export interface UpdateAsset {
+  name: string
+  url: string
+  size: number
+}
+
+export interface UpdateInfo {
+  current: string
+  latest: string
+  hasUpdate: boolean
+  url: string
+  notes: string
+  publishedAt: string
+  assets: UpdateAsset[]
+  error?: string
 }

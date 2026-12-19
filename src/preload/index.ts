@@ -51,6 +51,10 @@ const api: MinihubAPI = {
   library: {
     get: () => ipcRenderer.invoke('library:get'),
     save: (components) => ipcRenderer.invoke('library:save', components)
+  },
+  updater: {
+    check: () => ipcRenderer.invoke('updater:check'),
+    open: (url) => ipcRenderer.invoke('updater:open', url)
   }
 }
 
