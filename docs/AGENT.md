@@ -109,3 +109,5 @@ Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器�
 - Agent 的 API Key：设置页与编辑器 ⚙ 都恢复「API Key / 访问口令（你自己的）」输入框；`llm.ts` 的 Authorization = cfg.apiKey（填了用自己的 Key，可直连任何 OpenAI 兼容服务）否则用登录 token（调本服务器）。
 - 默认主题改浅色：App.tsx `useState<'dark'|'light'>('light')`。
 - 背景选项文案「背景 · 原版黑」→「背景 · 纯色」（Home/Settings/Account 三处）。
+- 导入 Gerber 对话框（ImportDialog）：modal 加 maxHeight 88vh + overflowY auto；文件表格包在 maxHeight 280px 的可滚动容器里（文件多时有滚动条，不挡底部按钮）。
+- 广场观看大图（ExploreView BoardSvg）支持外部导入的 Gerber 文档：原来只画 doc.traces / footprints，而导入的铜箔全部在 doc.copper[layer]（polygon/trace/rect/oval/circle 的 CopperRegion）→ 现在按层渲染 copper regions（颜色：顶橙/底蓝/内层 layerColor），vias 之外也画 doc.drills；boundsOf 也把 copper regions 与 drills 计入包围盒，保证取景正确。

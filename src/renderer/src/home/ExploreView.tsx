@@ -47,6 +47,21 @@ function boundsOf(doc: PcbDocument): { minX: number; minY: number; maxX: number;
   }
   for (const tr of doc.traces ?? []) for (const p of tr.points ?? []) add(p.x, p.y)
   for (const v of doc.vias ?? []) add(v.x, v.y)
+  for (const l of layersOf(doc)) {
+    for (const r of doc.copper[l] ?? []) {
+      if (!r.points || r.points.length === 0) continue
+      if (r.shape === 'polygon' || r.shape === 'trace') {
+        for (const p of r.points) add(p.x, p.y)
+      } else {
+        const rad = Math.max(r.w ?? 0, r.h ?? r.w ?? 0) / 2
+        for (const p of r.points) {
+          add(p.x - rad, p.y - rad)
+          add(p.x + rad, p.y + rad)
+        }
+      }
+    }
+  }
+  for (const d of doc.drills ?? []) add(d.x, d.y)
   if (!isFinite(minX)) return null
   return { minX, minY, maxX, maxY }
 }
@@ -84,6 +99,7 @@ function BoardSvg({ doc, className, view }: { doc: PcbDocument; className?: stri
   const bw = Math.max(b.maxX - b.minX, 1)
   const bh = Math.max(b.maxY - b.minY, 1)
   const maxDim = Math.max(bw, bh)
+  const stack = layersOf(doc)
   const pad = maxDim * 0.06 + 0.3
   const vb = (b.minX - pad) + ' ' + (b.minY - pad) + ' ' + (bw + pad * 2) + ' ' + (bh + pad * 2)
   const first = (doc.outline ?? []).find((poly) => poly.length >= 3)
@@ -106,6 +122,25 @@ function BoardSvg({ doc, className, view }: { doc: PcbDocument; className?: stri
       {(doc.traces ?? []).filter((tr) => vw.traces && (vw.layer === 'all' || tr.layer === vw.layer)).map((tr, i) => (
         <polyline key={'t' + i} points={tr.points.map((p) => p.x + ',' + p.y).join(' ')} fill='none' stroke={tr.layer === 'top' ? '#f0a070' : tr.layer === 'bottom' ? '#7aa2ff' : layerColor(tr.layer)} strokeOpacity={0.92} strokeWidth={Math.max(tr.width, maxDim * 0.007)} strokeLinecap='round' strokeLinejoin='round' />
       ))}
+      {stack.filter((l) => vw.layer === 'all' || vw.layer === l).map((l) => {
+        const color = l === 'top' ? '#f0a070' : l === 'bottom' ? '#7aa2ff' : layerColor(l)
+        return (doc.copper[l] ?? []).filter((r) => vw.traces).map((r, i) => {
+          if (r.shape === 'trace') {
+            return <polyline key={'cr' + l + i} points={r.points.map((p) => p.x + ',' + p.y).join(' ')} fill='none' stroke={color} strokeOpacity={0.92} strokeWidth={Math.max(r.width ?? r.w ?? 0.2, maxDim * 0.007)} strokeLinecap='round' strokeLinejoin='round' />
+          }
+          if (r.shape === 'polygon') {
+            if (r.points.length < 3) return null
+            return <polygon key={'cr' + l + i} points={r.points.map((p) => p.x + ',' + p.y).join(' ')} fill={color} fillOpacity={0.85} stroke='none' />
+          }
+          const p0 = r.points[0]
+          if (!p0) return null
+          const w = Math.max(r.w ?? 0.4, 0.05)
+          const h = Math.max(r.h ?? r.w ?? 0.4, 0.05)
+          if (r.shape === 'circle') return <circle key={'cr' + l + i} cx={p0.x} cy={p0.y} r={w / 2} fill={color} fillOpacity={0.92} />
+          if (r.shape === 'oval') return <ellipse key={'cr' + l + i} cx={p0.x} cy={p0.y} rx={w / 2} ry={h / 2} fill={color} fillOpacity={0.92} />
+          return <rect key={'cr' + l + i} x={p0.x - w / 2} y={p0.y - h / 2} width={w} height={h} fill={color} fillOpacity={0.92} />
+        })
+      })}
       {(doc.footprints ?? []).map((fp) => (
         <g key={fp.id} transform={'rotate(' + (fp.rotation || 0) + ' ' + fp.x + ' ' + fp.y + ')'}>
           {(vw.silk ? fp.silkscreen ?? [] : []).map((s, si) => <polyline key={si} points={(s.points ?? []).map((p) => (fp.x + p.x) + ',' + (fp.y + p.y)).join(' ')} fill='none' stroke='#c9d6e5' strokeOpacity={0.45} strokeWidth={1} vectorEffect='non-scaling-stroke' />)}
@@ -117,6 +152,9 @@ function BoardSvg({ doc, className, view }: { doc: PcbDocument; className?: stri
           <circle cx={v.x} cy={v.y} r={Math.max(v.diameter, 0.3) / 2} fill='#d8b26a' />
           <circle cx={v.x} cy={v.y} r={Math.max(v.drill, 0.1) / 2} fill='#0b1622' />
         </g>
+      ))}
+      {vw.vias && (doc.drills ?? []).map((d, i) => (
+        <circle key={'dr' + i} cx={d.x} cy={d.y} r={Math.max(d.diameter, 0.15) / 2} fill='#0b1622' stroke='#8a93a0' strokeWidth={Math.max(d.diameter * 0.12, 0.02)} />
       ))}
       {vw.labels && (doc.footprints ?? []).map((fp) => (
         <text key={'lbl' + fp.id} x={fp.x} y={fp.y} fontSize={maxDim * 0.036} textAnchor='middle' dominantBaseline='middle' fill='#e6eefa' style={{ pointerEvents: 'none' }}>{fp.ref}</text>
