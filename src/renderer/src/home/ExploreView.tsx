@@ -549,7 +549,9 @@ export default function ExploreView(): JSX.Element {
 
       {loading ? (
         <div className='py-10 text-center text-xs text-muted-foreground'>加载中…</div>
-      ) : filtered.length === 0 ? null : (
+      ) : filtered.length === 0 ? (
+        <div className='flex h-[50vh] items-center justify-center text-[13px] text-muted-foreground'>{items.length === 0 ? '还没有人发布项目 —— 点右上角「发布项目」发第一个吧' : '没有匹配的项目'}</div>
+      ) : (
         <div className='grid gap-3'>
           {filtered.map((p) => (
             <Card key={p.id} className='group cursor-pointer p-0 transition-all duration-200 hover:border-primary hover:shadow-lg' onClick={() => setDetailId(p.id)}>

@@ -126,7 +126,10 @@ export function registerShowcaseIpc(): void {
   ipcMain.handle('showcase:download', async (_e, id: number, gid: number): Promise<{ saved: boolean; path?: string }> => {
     const g = (await showApi('GET', '/v1/showcase/' + encodeURIComponent(String(id)) + '/gerbers/' + encodeURIComponent(String(gid)))) as { name?: string; content?: string }
     const name = String(g.name || 'gerber.txt').replace(/[\\/:*?"<>|]/g, '_')
-    const res = await dialog.showSaveDialog({ title: '保存 Gerber 文件', defaultPath: name })
+    const outDir = join(dataDir(), 'gerber-download')
+    try { await fs.mkdir(outDir, { recursive: true }) } catch { /* ignore */ }
+    // 默认落到应用数据目录（本应用对桌面/文档/下载等受保护目录没有写权限）
+    const res = await dialog.showSaveDialog({ title: '保存 Gerber 文件（默认：应用数据目录 gerber-download）', defaultPath: join(outDir, name) })
     if (res.canceled || !res.filePath) return { saved: false }
     try {
       await fs.writeFile(res.filePath, String(g.content ?? ''), 'utf8')
@@ -156,7 +159,9 @@ export function registerShowcaseIpc(): void {
     }
     const zip = makeZip(files)
     const base = String(d.name || 'gerber').replace(/[\\/:*?"<>|]/g, '_').trim().slice(0, 60) || 'gerber'
-    const res = await dialog.showSaveDialog({ title: '保存 Gerber 压缩包', defaultPath: base + '.zip', filters: [{ name: 'ZIP 压缩包', extensions: ['zip'] }] })
+    const outDir = join(dataDir(), 'gerber-download')
+    try { await fs.mkdir(outDir, { recursive: true }) } catch { /* ignore */ }
+    const res = await dialog.showSaveDialog({ title: '保存 Gerber 压缩包（默认：应用数据目录 gerber-download）', defaultPath: join(outDir, base + '.zip'), filters: [{ name: 'ZIP 压缩包', extensions: ['zip'] }] })
     if (res.canceled || !res.filePath) return { saved: false }
     try {
       await fs.writeFile(res.filePath, zip)
