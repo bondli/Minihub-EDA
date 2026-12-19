@@ -68,3 +68,9 @@ Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器�
 
 - `/v1/chat/completions` 现在要求 `Authorization: Bearer <用户登录 token>`（渲染层 `llm.ts` 通过 `window.minihub.auth.token()` 取主进程保存的 token）；旧 ⚙ 里的 API Key 已不需要。
 - 聊天记录存 MySQL 表 `mh_chats`（主键 user_id + project_id，每账号每项目一条，data JSON {ui, api}）；主进程 `src/main/chat.ts` 暴露 `window.minihub.chat.get/save/remove` IPC，`AgentPanel` 项目切换时从云端加载、变更后自动保存（debounce 600ms），本地 localStorage 只作离线兜底。
+## 项目推荐（广场）与设置
+
+- 首页左侧栏新增「项目」「推荐」两个图标（HomeView）：推荐页 `home/ExploreView.tsx`。
+- 推荐页：GitHub 风格项目卡片列表 + 搜索 + 「发布项目」（选本机项目、名称、说明、标签、可选 Gerber 文件，走 `window.minihub.dialog.openFiles`）；点卡片进详情：项目预览框（SVG 渲染 PcbDocument，点击弹大图）+ 说明 + Gerber 文件列表（点击查看内容）；自己的发布可删除。
+- 主进程 `src/main/showcase.ts`（/v1/showcase*）；MySQL 表 mh_pub_projects / mh_pub_gerbers。
+- 账户页底部新增「设置」按钮 → 对话框：主题/背景 + Agent 模型服务地址与模型名（保存到 localStorage minihub.agent.config）。

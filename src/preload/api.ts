@@ -53,4 +53,55 @@ export interface MinihubAPI {
     save(projectId: string, data: unknown): Promise<boolean>
     remove(projectId: string): Promise<boolean>
   }
+  showcase: {
+    list(q?: string): Promise<ShowcaseListResult>
+    get(id: number): Promise<ShowcaseDetail>
+    publish(payload: ShowcasePublishPayload): Promise<{ id: number }>
+    remove(id: number): Promise<boolean>
+    gerber(id: number, gid: number): Promise<{ id: number; name: string; size: number; content: string }>
+  }
+}
+export interface ShowcasePreview {
+  outline: number[][][]
+  parts: number[][]
+}
+
+export interface ShowcaseItem {
+  id: number
+  author: string
+  name: string
+  description: string
+  tags: string[]
+  preview: ShowcasePreview | null
+  gerberCount: number
+  createdAt: number
+  updatedAt: number
+  mine: boolean
+}
+
+export interface ShowcaseListResult {
+  projects: ShowcaseItem[]
+}
+
+export interface ShowcaseDetail {
+  id: number
+  author: string
+  name: string
+  description: string
+  tags: string[]
+  preview: ShowcasePreview | null
+  doc: Record<string, unknown> | null
+  gerbers: { id: number; name: string; size: number }[]
+  createdAt: number
+  updatedAt: number
+  mine: boolean
+}
+
+export interface ShowcasePublishPayload {
+  name: string
+  description: string
+  tags: string
+  doc: unknown
+  preview: ShowcasePreview | null
+  gerbers: { name: string; content: string }[]
 }

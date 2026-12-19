@@ -36,6 +36,13 @@ const api: MinihubAPI = {
     get: (projectId) => ipcRenderer.invoke('chat:get', projectId),
     save: (projectId, data) => ipcRenderer.invoke('chat:save', projectId, data),
     remove: (projectId) => ipcRenderer.invoke('chat:remove', projectId)
+  },
+  showcase: {
+    list: (q) => ipcRenderer.invoke('showcase:list', q ?? ''),
+    get: (id) => ipcRenderer.invoke('showcase:get', id),
+    publish: (payload) => ipcRenderer.invoke('showcase:publish', payload),
+    remove: (id) => ipcRenderer.invoke('showcase:remove', id),
+    gerber: (id, gid) => ipcRenderer.invoke('showcase:gerber', id, gid)
   }
 }
 

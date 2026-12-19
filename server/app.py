@@ -325,6 +325,150 @@ async def chat_delete(project_id: str, request: Request):
     return {'ok': True, 'deleted': int(n or 0)}
 
 
+# ---------------- 项目广场（推荐）：用户发布项目，他人可读 ----------------
+@app.get('/v1/showcase')
+async def showcase_list(request: Request, q: str = ''):
+    _check_auth(request)
+    uid = _user_id_from_request(request)
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('SELECT p.id, p.user_id, p.author, p.name, p.description, p.tags, p.preview, p.created_at, p.updated_at, (SELECT COUNT(*) FROM mh_pub_gerbers g WHERE g.project_id=p.id) AS gerber_count FROM mh_pub_projects p ORDER BY p.updated_at DESC LIMIT 100')
+            rows = cur.fetchall()
+    finally:
+        conn.close()
+    kw = (q or '').strip().lower()
+    out = []
+    for r in rows:
+        hay = (r['name'] + ' ' + (r['description'] or '') + ' ' + (r['tags'] or '') + ' ' + r['author']).lower()
+        if kw and kw not in hay:
+            continue
+        pv = None
+        if r.get('preview'):
+            try:
+                pv = json.loads(r['preview'])
+            except Exception:
+                pv = None
+        out.append({'id': r['id'], 'author': r['author'], 'name': r['name'], 'description': r['description'], 'tags': [x.strip() for x in (r['tags'] or '').split(',') if x.strip()], 'preview': pv, 'gerberCount': int(r['gerber_count'] or 0), 'createdAt': _ms(r['created_at']), 'updatedAt': _ms(r['updated_at']), 'mine': r['user_id'] == uid})
+    return {'projects': out}
+
+
+@app.post('/v1/showcase')
+async def showcase_publish(request: Request):
+    _check_auth(request)
+    uid = _user_id_from_request(request)
+    body = await _json_body(request)
+    name = str(body.get('name') or '').strip()
+    desc = str(body.get('description') or '').strip()
+    tags = body.get('tags') or ''
+    if isinstance(tags, list):
+        tags = ','.join(str(x) for x in tags)
+    tags = str(tags).strip()[:200]
+    if not name or len(name) > 100:
+        raise HTTPException(status_code=400, detail='项目名称需为 1-100 个字符')
+    if len(desc) > 5000:
+        raise HTTPException(status_code=400, detail='说明最多 5000 字')
+    doc = body.get('doc')
+    if not isinstance(doc, dict):
+        raise HTTPException(status_code=400, detail='缺少项目数据（doc）')
+    dtxt = json.dumps(doc, ensure_ascii=False)
+    if len(dtxt) > 1024 * 1024:
+        raise HTTPException(status_code=413, detail='项目数据超过 1MB')
+    preview = body.get('preview')
+    pv = json.dumps(preview, ensure_ascii=False) if isinstance(preview, dict) else None
+    gerbers = body.get('gerbers') or []
+    if not isinstance(gerbers, list):
+        raise HTTPException(status_code=400, detail='gerbers 必须是数组')
+    clean = []
+    total = 0
+    for g in gerbers[:40]:
+        if not isinstance(g, dict):
+            continue
+        gn = str(g.get('name') or 'gerber.txt').replace('\\', '/').split('/')[-1][:150] or 'gerber.txt'
+        gc = str(g.get('content') or '')
+        if len(gc) > 4 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail='单个 Gerber 文件超过 4MB')
+        total += len(gc)
+        clean.append((gn, gc))
+    if total > 8 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail='Gerber 总大小超过 8MB')
+    now = datetime.utcnow()
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('SELECT username FROM mh_users WHERE id=%s', (uid,))
+            r = cur.fetchone()
+            author = r['username'] if r else 'unknown'
+            cur.execute('INSERT INTO mh_pub_projects (user_id, author, name, description, tags, doc, preview, created_at, updated_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)',
+                        (uid, author, name, desc, tags, dtxt, pv, now, now))
+            pid = cur.lastrowid
+            for gn, gc in clean:
+                cur.execute('INSERT INTO mh_pub_gerbers (project_id, name, size, content) VALUES (%s,%s,%s,%s)', (pid, gn, len(gc.encode('utf-8')), gc))
+    finally:
+        conn.close()
+    return {'id': pid, 'createdAt': _ms(now)}
+
+
+@app.get('/v1/showcase/{item_id}')
+async def showcase_get(item_id: int, request: Request):
+    _check_auth(request)
+    uid = _user_id_from_request(request)
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('SELECT * FROM mh_pub_projects WHERE id=%s', (item_id,))
+            r = cur.fetchone()
+            if not r:
+                raise HTTPException(status_code=404, detail='项目不存在')
+            cur.execute('SELECT id, name, size FROM mh_pub_gerbers WHERE project_id=%s ORDER BY id', (item_id,))
+            gs = cur.fetchall()
+    finally:
+        conn.close()
+    try:
+        doc = json.loads(r['doc'])
+    except Exception:
+        doc = None
+    pv = None
+    if r.get('preview'):
+        try:
+            pv = json.loads(r['preview'])
+        except Exception:
+            pv = None
+    return {'id': r['id'], 'author': r['author'], 'name': r['name'], 'description': r['description'], 'tags': [x.strip() for x in (r['tags'] or '').split(',') if x.strip()], 'preview': pv, 'doc': doc, 'gerbers': [{'id': g['id'], 'name': g['name'], 'size': int(g['size'] or 0)} for g in gs], 'createdAt': _ms(r['created_at']), 'updatedAt': _ms(r['updated_at']), 'mine': r['user_id'] == uid}
+
+
+@app.get('/v1/showcase/{item_id}/gerbers/{gid}')
+async def showcase_gerber(item_id: int, gid: int, request: Request):
+    _check_auth(request)
+    _user_id_from_request(request)
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('SELECT id, name, size, content FROM mh_pub_gerbers WHERE id=%s AND project_id=%s', (gid, item_id))
+            g = cur.fetchone()
+    finally:
+        conn.close()
+    if not g:
+        raise HTTPException(status_code=404, detail='Gerber 文件不存在')
+    return {'id': g['id'], 'name': g['name'], 'size': g['size'], 'content': g['content']}
+
+
+@app.delete('/v1/showcase/{item_id}')
+async def showcase_delete(item_id: int, request: Request):
+    _check_auth(request)
+    uid = _user_id_from_request(request)
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('DELETE FROM mh_pub_projects WHERE id=%s AND user_id=%s', (item_id, uid))
+            n = cur.rowcount
+    finally:
+        conn.close()
+    if not n:
+        raise HTTPException(status_code=404, detail='项目不存在或不是你的')
+    return {'ok': True, 'deleted': int(n)}
+
+
 # ---------------- 基础信息 ----------------
 @app.get('/')
 async def root():

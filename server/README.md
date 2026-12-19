@@ -81,6 +81,19 @@ sudo systemctl status minihub-agent --no-pager
 存储：表 `mh_chats(user_id, project_id, data, created_at, updated_at)`，主键 `(user_id, project_id)`——
 **每个账号的每个项目各一行，互不影响**；不同账号也互相看不到（查询都带 `user_id`）。
 
+## 项目推荐（广场）接口（需用户登录 token）
+
+| 接口 | 说明 |
+| --- | --- |
+| `GET /v1/showcase?q=` | 公开项目列表（按更新时间倒序，最多 100 条）：id/author/name/description/tags/preview/gerberCount/createdAt/updatedAt/mine |
+| `POST /v1/showcase` | 发布：`{name, description, tags, doc, preview, gerbers:[{name,content}]}`；doc 是项目 JSON 快照（≤1MB），Gerber 每个 ≤4MB、合计 ≤8MB、最多 40 个 |
+| `GET /v1/showcase/{id}` | 详情：含 doc、preview、gerbers 列表（不含文件内容） |
+| `GET /v1/showcase/{id}/gerbers/{gid}` | 读取某个 Gerber 文件内容 |
+| `DELETE /v1/showcase/{id}` | 仅发布者本人可删（级联删掉其 Gerber） |
+
+表：`mh_pub_projects`（author、name、description、tags、doc、preview…）+ `mh_pub_gerbers`（project_id、name、size、content）；用户删除账号时级联删除。
+客户端主进程 `src/main/showcase.ts` 暴露 `window.minihub.showcase.list/get/publish/remove/gerber`；首页左侧栏「推荐」→ `home/ExploreView.tsx`。
+
 ## 客户端设置（Minihub EDA）
 
 编辑器右上角 ✦ 打开 Agent → ⚙：

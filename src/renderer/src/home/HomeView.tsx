@@ -5,6 +5,7 @@ import type { SchDocument } from '@/types/sch'
 import type { ProjectSummary, AuthUser } from '@/types/ipc'
 import ImportDialog from '@/gerber/ImportDialog'
 import { sampleDocument } from './sample'
+import ExploreView from './ExploreView'
 import logo from '@/assets/logo.png'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -13,7 +14,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Plus, Upload, Sparkles, Sun, Moon, Pencil, Trash2, Layers, Replace, Bot, FolderOpen } from 'lucide-react'
+import { Plus, Upload, Sparkles, Sun, Moon, Pencil, Trash2, Layers, Replace, Bot, FolderOpen, Compass } from 'lucide-react'
 import '@/styles/home.css'
 
 interface HomeViewProps {
@@ -181,6 +182,7 @@ export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onO
   const [confirmId, setConfirmId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [page, setPage] = useState<'projects' | 'explore'>('projects')
 
   const fail = (e: unknown): void => {
     setError(e instanceof Error ? e.message : String(e))
@@ -315,7 +317,28 @@ export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onO
         </Button>
       </header>
 
-      <main className='home-main flex-1 overflow-y-auto px-10 py-7'>
+      <div className='flex min-h-0 flex-1'>
+        <aside className='flex w-[64px] shrink-0 flex-col items-center gap-1.5 border-r border-border py-4'>
+          <button
+            className={'flex w-12 flex-col items-center gap-1 rounded-lg py-2 text-[10.5px] transition-colors ' + (page === 'projects' ? 'bg-[color:var(--accent-soft)] text-primary' : 'text-muted-foreground hover:bg-[color:var(--chip-bg)]')}
+            title='我的项目'
+            onClick={() => setPage('projects')}
+          >
+            <FolderOpen className='h-[18px] w-[18px]' />
+            <span>项目</span>
+          </button>
+          <button
+            className={'flex w-12 flex-col items-center gap-1 rounded-lg py-2 text-[10.5px] transition-colors ' + (page === 'explore' ? 'bg-[color:var(--accent-soft)] text-primary' : 'text-muted-foreground hover:bg-[color:var(--chip-bg)]')}
+            title='项目推荐'
+            onClick={() => setPage('explore')}
+          >
+            <Compass className='h-[18px] w-[18px]' />
+            <span>推荐</span>
+          </button>
+        </aside>
+        <main className='home-main min-w-0 flex-1 overflow-y-auto px-10 py-7'>
+        {page === 'projects' ? (
+        <>
         <Card className='hero mb-6'>
           <div className='hero-main'>
             <Badge variant='secondary' className='mb-3 border-[#6c8cff33] bg-[color:var(--accent-soft)] text-primary'>板级 EDA · 轻量 · 本地</Badge>
@@ -402,7 +425,12 @@ export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onO
             </Card>
           ))}
         </div>
-      </main>
+        </>
+        ) : (
+          <ExploreView />
+        )}
+        </main>
+      </div>
 
       {newOpen && <NameModal title='新建项目' initial='' onConfirm={(n) => void createProject(n)} onClose={() => setNewOpen(false)} />}
       {renameTarget && <NameModal title='重命名项目' initial={renameTarget.name} onConfirm={(n) => void renameProject(n)} onClose={() => setRenameTarget(null)} />}
