@@ -25,12 +25,13 @@ async function ask(q, def) {
   return await new Promise((res) => rl.question(q + (def ? ' [' + def + ']' : '') + ': ', (a) => { rl.close(); res(a.trim() || def) }))
 }
 
-function nextPatch(v) { const p = v.split('.').map((x) => parseInt(x, 10) || 0); p[2] = (p[2] || 0) + 1; return p.join('.') }
-
 const oldVer = readVersion()
 let ver = arg('--version')
 let notes = arg('--notes')
-if (!ver) ver = await ask('新版本号（当前 ' + oldVer + '）', nextPatch(oldVer))
+if (!ver) {
+  ver = await ask('新版本号（当前 ' + oldVer + '）自己填，例如 0.3.0', '')
+  if (!ver) { console.error('必须填一个版本号（格式 x.y.z）'); process.exit(1) }
+}
 ver = ver.replace(/^v/i, '')
 if (!/^\d+\.\d+\.\d+$/.test(ver)) { console.error('版本号格式应为 x.y.z'); process.exit(1) }
 if (!notes) notes = await ask('更新说明（一行，可留空）', '')
