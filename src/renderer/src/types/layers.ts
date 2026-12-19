@@ -2,7 +2,7 @@
 export const DEFAULT_LAYERS = ['top', 'bottom']
 
 export function stackOf(count: number): string[] {
-  const n = Math.max(2, Math.min(16, Math.round(count)))
+  const n = Math.max(2, Math.min(32, Math.round(count)))
   if (n <= 2) return ['top', 'bottom']
   const mid: string[] = []
   for (let i = 1; i <= n - 2; i++) mid.push('inner' + i)

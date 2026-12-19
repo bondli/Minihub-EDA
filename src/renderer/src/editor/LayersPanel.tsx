@@ -1,4 +1,4 @@
-// 用途：图层面板：铜层列表（顶层/内层/底层：点名字设为走线层、点圆点显隐）、丝印/板框/钻孔显隐、层数选择（2/4/6/8 层）、栅格选择。
+// 用途：图层面板：铜层列表（顶层/内层/底层：点名字设为走线层、点圆点显隐）、丝印/板框/钻孔显隐、层数选择（2~32 层，铜层列表可滚动）、栅格选择。
 import type { LayerVis } from './canvasRenderer'
 import { layerColor, layerLabel } from '@/types/layers'
 
@@ -26,7 +26,7 @@ export default function LayersPanel({ layers, setLayers, copperLayers, routeLaye
   return (
     <div className="panel layers-panel">
       <div className="panel-title">图层</div>
-      <div className="layers-list">
+      <div className="layers-list" style={{ maxHeight: 230, overflowY: 'auto', overflowX: 'hidden' }}>
         {copperLayers.map((id) => {
           const vis = layers.copper[id] !== false
           return (
@@ -55,19 +55,16 @@ export default function LayersPanel({ layers, setLayers, copperLayers, routeLaye
       <div className="layers-list">
         <div className="layer-row" style={{ cursor: 'default' }}>
           <span className="layer-name">铜层数</span>
-          <div style={{ display: 'flex', gap: 4 }}>
-            {[2, 4, 6, 8].map((n) => (
-              <button
-                key={n}
-                className={'btn' + (copperLayers.length === n ? ' primary' : '')}
-                style={{ padding: '2px 7px', fontSize: 11 }}
-                title={'设为 ' + n + ' 层板' + (n < copperLayers.length ? '（超出层上的走线会被删除）' : '')}
-                onClick={() => { if (copperLayers.length !== n) onSetLayerCount(n) }}
-              >
-                {n}层
-              </button>
+          <select
+            value={copperLayers.length}
+            title='设为 N 层板（减层时被去掉层上的走线会被删除）'
+            style={{ width: 90 }}
+            onChange={(e) => { const n = parseInt(e.target.value, 10); if (n !== copperLayers.length) onSetLayerCount(n) }}
+          >
+            {[2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32].map((n) => (
+              <option key={n} value={n}>{n} 层</option>
             ))}
-          </div>
+          </select>
         </div>
       </div>
       <div className="panel-title" style={{ borderTop: '1px solid var(--border)' }}>栅格</div>

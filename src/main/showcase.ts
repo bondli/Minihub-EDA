@@ -37,6 +37,76 @@ async function showApi(method: string, path: string, body?: unknown): Promise<un
   }
 }
 
+interface ZipFile {
+  name: string
+  data: Buffer
+}
+
+function crc32(buf: Buffer): number {
+  let c = 0xffffffff
+  for (let i = 0; i < buf.length; i++) {
+    c ^= buf[i]
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1))
+  }
+  return (c ^ 0xffffffff) >>> 0
+}
+
+// 纯 Node 实现的最小 ZIP（store 不压缩 + UTF-8 文件名），不依赖第三方库
+function makeZip(files: ZipFile[]): Buffer {
+  const parts: Buffer[] = []
+  const central: Buffer[] = []
+  let offset = 0
+  for (const f of files) {
+    const nameBuf = Buffer.from(f.name, 'utf8')
+    const crc = crc32(f.data)
+    const size = f.data.length
+    const local = Buffer.alloc(30)
+    local.writeUInt32LE(0x04034b50, 0)
+    local.writeUInt16LE(20, 4)
+    local.writeUInt16LE(0x0800, 6)
+    local.writeUInt16LE(0, 8)
+    local.writeUInt16LE(0, 10)
+    local.writeUInt16LE(0x21, 12)
+    local.writeUInt32LE(crc, 14)
+    local.writeUInt32LE(size, 18)
+    local.writeUInt32LE(size, 22)
+    local.writeUInt16LE(nameBuf.length, 26)
+    local.writeUInt16LE(0, 28)
+    parts.push(local, nameBuf, f.data)
+    const cd = Buffer.alloc(46)
+    cd.writeUInt32LE(0x02014b50, 0)
+    cd.writeUInt16LE(20, 4)
+    cd.writeUInt16LE(20, 6)
+    cd.writeUInt16LE(0x0800, 8)
+    cd.writeUInt16LE(0, 10)
+    cd.writeUInt16LE(0, 12)
+    cd.writeUInt16LE(0x21, 14)
+    cd.writeUInt32LE(crc, 16)
+    cd.writeUInt32LE(size, 20)
+    cd.writeUInt32LE(size, 24)
+    cd.writeUInt16LE(nameBuf.length, 28)
+    cd.writeUInt16LE(0, 30)
+    cd.writeUInt16LE(0, 32)
+    cd.writeUInt16LE(0, 34)
+    cd.writeUInt16LE(0, 36)
+    cd.writeUInt32LE(0, 38)
+    cd.writeUInt32LE(offset, 42)
+    central.push(cd, nameBuf)
+    offset += 30 + nameBuf.length + size
+  }
+  const centralBuf = Buffer.concat(central)
+  const eocd = Buffer.alloc(22)
+  eocd.writeUInt32LE(0x06054b50, 0)
+  eocd.writeUInt16LE(0, 4)
+  eocd.writeUInt16LE(0, 6)
+  eocd.writeUInt16LE(files.length, 8)
+  eocd.writeUInt16LE(files.length, 10)
+  eocd.writeUInt32LE(centralBuf.length, 12)
+  eocd.writeUInt32LE(offset, 16)
+  eocd.writeUInt16LE(0, 20)
+  return Buffer.concat([...parts, centralBuf, eocd])
+}
+
 export function registerShowcaseIpc(): void {
   ipcMain.handle('showcase:list', async (_e, q: string): Promise<unknown> => {
     return await showApi('GET', '/v1/showcase' + (q && q.trim() ? '?q=' + encodeURIComponent(q.trim()) : ''))
@@ -74,41 +144,33 @@ export function registerShowcaseIpc(): void {
       }
     }
   })
-  ipcMain.handle('showcase:downloadAll', async (_e, id: number): Promise<{ saved: boolean; count?: number; dir?: string; error?: string }> => {
-    const d = (await showApi('GET', '/v1/showcase/' + encodeURIComponent(String(id)))) as { gerbers?: { id: number }[] }
+  ipcMain.handle('showcase:downloadAll', async (_e, id: number): Promise<{ saved: boolean; count?: number; path?: string; error?: string }> => {
+    const d = (await showApi('GET', '/v1/showcase/' + encodeURIComponent(String(id)))) as { name?: string; gerbers?: { id: number; name?: string }[] }
     const gs = d.gerbers ?? []
     if (gs.length === 0) return { saved: false, count: 0 }
-    const res = await dialog.showOpenDialog({ title: '选择保存 Gerber 的文件夹', properties: ['openDirectory', 'createDirectory'] })
-    if (res.canceled || !res.filePaths[0]) return { saved: false }
-    const dir = res.filePaths[0]
-    let n = 0
-    let firstErr = ''
+    const files: ZipFile[] = []
     for (const g of gs) {
-      try {
-        const data = (await showApi('GET', '/v1/showcase/' + encodeURIComponent(String(id)) + '/gerbers/' + encodeURIComponent(String(g.id)))) as { name?: string; content?: string }
-        const name = String(data.name || ('gerber-' + g.id + '.txt')).replace(/[\\/:*?"<>|]/g, '_')
-        await fs.writeFile(join(dir, name), String(data.content ?? ''), 'utf8')
-        n++
-      } catch (e) {
-        if (!firstErr) firstErr = e instanceof Error ? e.message : String(e)
-      }
+      const data = (await showApi('GET', '/v1/showcase/' + encodeURIComponent(String(id)) + '/gerbers/' + encodeURIComponent(String(g.id)))) as { name?: string; content?: string }
+      const name = String(data.name || g.name || ('gerber-' + g.id + '.txt')).replace(/[\\/:*?"<>|]/g, '_')
+      files.push({ name, data: Buffer.from(String(data.content ?? ''), 'utf8') })
     }
-    if (n === 0 && firstErr) {
-      // 目标文件夹不可写：改存到应用数据目录 gerber-download/<项目id>
-      const fbDir = join(dataDir(), 'gerber-download', String(id))
+    const zip = makeZip(files)
+    const base = String(d.name || 'gerber').replace(/[\\/:*?"<>|]/g, '_').trim().slice(0, 60) || 'gerber'
+    const res = await dialog.showSaveDialog({ title: '保存 Gerber 压缩包', defaultPath: base + '.zip', filters: [{ name: 'ZIP 压缩包', extensions: ['zip'] }] })
+    if (res.canceled || !res.filePath) return { saved: false }
+    try {
+      await fs.writeFile(res.filePath, zip)
+      return { saved: true, count: files.length, path: res.filePath }
+    } catch (e) {
       try {
+        const fbDir = join(dataDir(), 'gerber-download')
         await fs.mkdir(fbDir, { recursive: true })
-        for (const g of gs) {
-          const data = (await showApi('GET', '/v1/showcase/' + encodeURIComponent(String(id)) + '/gerbers/' + encodeURIComponent(String(g.id)))) as { name?: string; content?: string }
-          const name = String(data.name || ('gerber-' + g.id + '.txt')).replace(/[\\/:*?"<>|]/g, '_')
-          await fs.writeFile(join(fbDir, name), String(data.content ?? ''), 'utf8')
-          n++
-        }
-        if (n > 0) return { saved: true, count: n, dir: fbDir, error: '所选文件夹不可写，已改存到应用数据目录' }
+        const fbPath = join(fbDir, base + '.zip')
+        await fs.writeFile(fbPath, zip)
+        return { saved: true, count: files.length, path: fbPath, error: '所选文件夹不可写，已改存到应用数据目录' }
       } catch {
-        /* 忽略，按原样返回错误 */
+        throw new Error('写入失败：' + (e instanceof Error ? e.message : String(e)) + '（' + res.filePath + '）')
       }
     }
-    return { saved: true, count: n, dir, ...(firstErr ? { error: firstErr } : {}) }
   })
 }

@@ -330,7 +330,7 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
     try {
       const r = await window.minihub.showcase.downloadAll(id)
       if (r.saved) {
-        setNote('已保存 ' + (r.count ?? 0) + ' 个文件到 ' + (r.dir ?? '') + (r.error ? '（' + r.error + '）' : ''))
+        setNote('已保存 ZIP（' + (r.count ?? 0) + ' 个 Gerber）到 ' + (r.path ?? '') + (r.error ? '（' + r.error + '）' : ''))
         if (r.error && !(r.count && r.count > 0)) setErr('保存失败：' + r.error + '。请换一个可写的文件夹再试')
       }
     } catch (e) {
@@ -427,7 +427,7 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
             <div className='text-[13px] font-medium text-muted-foreground'>Gerber 文件（{d.gerbers.length}）</div>
             <div className='flex-1' />
             {d.gerbers.length > 0 && (d.allowDownload || d.mine) && (
-              <Button size='sm' variant='outline' className='h-7 px-2.5 text-xs' onClick={() => void downloadAll()}><Upload className='h-3.5 w-3.5' />下载全部</Button>
+              <Button size='sm' variant='outline' className='h-7 px-2.5 text-xs' onClick={() => void downloadAll()}><Upload className='h-3.5 w-3.5' />下载 ZIP</Button>
             )}
           </div>
           {note && <div className='mb-2 text-[12px] text-primary'>{note}</div>}

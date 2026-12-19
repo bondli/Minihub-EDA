@@ -87,3 +87,5 @@ Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器�
 - Gerber 导出：按层栈输出 GTL / G<N>（内层）/ GBL + GTO/GKO/TXT；DRC 同层间距比较对任意层成立（按 layer 相等）。
 - 广场观看大图：换层按钮=全部+各铜层；显示图层=板框/走线/焊盘/过孔/丝印/位号。
 - 项目只存云端：`src/main/projects.ts` 已删除本机迁移逻辑与本地目录读写（README 已更新）。
+- 多层板：层数选择扩大到 2~32 层（偶数，LayersPanel 里下拉选）；铜层列表固定最大高度 230px 可滚动（滑条），不随层数把面板撑长；stackOf 上限 32。
+- 项目广场「下载 ZIP」：主进程 `makeZip()` 纯 Node 实现的最小 ZIP（store 不压缩、UTF-8 文件名、crc32）把全部 Gerber 打成一个 <项目名>.zip；SaveDialog 保存，写失败（EPERM）退回 data/gerber-download/<项目名>.zip。单文件下载仍为单独文件 + 兜底目录。
