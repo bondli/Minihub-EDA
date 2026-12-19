@@ -74,6 +74,7 @@ export interface ShowcaseItem {
   tags: string[]
   preview: ShowcasePreview | null
   gerberCount: number
+  allowDownload: boolean
   createdAt: number
   updatedAt: number
   mine: boolean
@@ -92,6 +93,7 @@ export interface ShowcaseDetail {
   preview: ShowcasePreview | null
   doc: Record<string, unknown> | null
   gerbers: { id: number; name: string; size: number }[]
+  allowDownload: boolean
   createdAt: number
   updatedAt: number
   mine: boolean
@@ -104,4 +106,5 @@ export interface ShowcasePublishPayload {
   doc: unknown
   preview: ShowcasePreview | null
   gerbers: { name: string; content: string }[]
+  allowDownload: boolean
 }

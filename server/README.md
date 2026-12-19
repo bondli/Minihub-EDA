@@ -86,9 +86,9 @@ sudo systemctl status minihub-agent --no-pager
 | 接口 | 说明 |
 | --- | --- |
 | `GET /v1/showcase?q=` | 公开项目列表（按更新时间倒序，最多 100 条）：id/author/name/description/tags/preview/gerberCount/createdAt/updatedAt/mine |
-| `POST /v1/showcase` | 发布：`{name, description, tags, doc, preview, gerbers:[{name,content}]}`；doc 是项目 JSON 快照（≤1MB），Gerber 每个 ≤4MB、合计 ≤8MB、最多 40 个 |
+| `POST /v1/showcase` | 发布：`{name, description, tags, doc, preview, gerbers:[{name,content}], allowDownload}`；doc 是项目 JSON 快照（≤1MB），Gerber 每个 ≤4MB、合计 ≤8MB、最多 40 个；`allowDownload:false` 时只有作者能读 Gerber（其他人 403） |
 | `GET /v1/showcase/{id}` | 详情：含 doc、preview、gerbers 列表（不含文件内容） |
-| `GET /v1/showcase/{id}/gerbers/{gid}` | 读取某个 Gerber 文件内容 |
+| `GET /v1/showcase/{id}/gerbers/{gid}` | 读取某个 Gerber 文件内容；项目 `allow_download=0` 且非作者 → 403 |
 | `DELETE /v1/showcase/{id}` | 仅发布者本人可删（级联删掉其 Gerber） |
 
 表：`mh_pub_projects`（author、name、description、tags、doc、preview…）+ `mh_pub_gerbers`（project_id、name、size、content）；用户删除账号时级联删除。

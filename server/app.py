@@ -333,7 +333,7 @@ async def showcase_list(request: Request, q: str = ''):
     conn = _db()
     try:
         with conn.cursor() as cur:
-            cur.execute('SELECT p.id, p.user_id, p.author, p.name, p.description, p.tags, p.preview, p.created_at, p.updated_at, (SELECT COUNT(*) FROM mh_pub_gerbers g WHERE g.project_id=p.id) AS gerber_count FROM mh_pub_projects p ORDER BY p.updated_at DESC LIMIT 100')
+            cur.execute('SELECT p.id, p.user_id, p.author, p.name, p.description, p.tags, p.preview, p.allow_download, p.created_at, p.updated_at, (SELECT COUNT(*) FROM mh_pub_gerbers g WHERE g.project_id=p.id) AS gerber_count FROM mh_pub_projects p ORDER BY p.updated_at DESC LIMIT 100')
             rows = cur.fetchall()
     finally:
         conn.close()
@@ -349,7 +349,7 @@ async def showcase_list(request: Request, q: str = ''):
                 pv = json.loads(r['preview'])
             except Exception:
                 pv = None
-        out.append({'id': r['id'], 'author': r['author'], 'name': r['name'], 'description': r['description'], 'tags': [x.strip() for x in (r['tags'] or '').split(',') if x.strip()], 'preview': pv, 'gerberCount': int(r['gerber_count'] or 0), 'createdAt': _ms(r['created_at']), 'updatedAt': _ms(r['updated_at']), 'mine': r['user_id'] == uid})
+        out.append({'id': r['id'], 'author': r['author'], 'name': r['name'], 'description': r['description'], 'tags': [x.strip() for x in (r['tags'] or '').split(',') if x.strip()], 'preview': pv, 'gerberCount': int(r['gerber_count'] or 0), 'allowDownload': bool(r.get('allow_download', 1)), 'createdAt': _ms(r['created_at']), 'updatedAt': _ms(r['updated_at']), 'mine': r['user_id'] == uid})
     return {'projects': out}
 
 
@@ -376,6 +376,7 @@ async def showcase_publish(request: Request):
         raise HTTPException(status_code=413, detail='项目数据超过 1MB')
     preview = body.get('preview')
     pv = json.dumps(preview, ensure_ascii=False) if isinstance(preview, dict) else None
+    allow_download = 1 if body.get('allowDownload', True) else 0
     gerbers = body.get('gerbers') or []
     if not isinstance(gerbers, list):
         raise HTTPException(status_code=400, detail='gerbers 必须是数组')
@@ -399,8 +400,8 @@ async def showcase_publish(request: Request):
             cur.execute('SELECT username FROM mh_users WHERE id=%s', (uid,))
             r = cur.fetchone()
             author = r['username'] if r else 'unknown'
-            cur.execute('INSERT INTO mh_pub_projects (user_id, author, name, description, tags, doc, preview, created_at, updated_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)',
-                        (uid, author, name, desc, tags, dtxt, pv, now, now))
+            cur.execute('INSERT INTO mh_pub_projects (user_id, author, name, description, tags, doc, preview, allow_download, created_at, updated_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)',
+                        (uid, author, name, desc, tags, dtxt, pv, allow_download, now, now))
             pid = cur.lastrowid
             for gn, gc in clean:
                 cur.execute('INSERT INTO mh_pub_gerbers (project_id, name, size, content) VALUES (%s,%s,%s,%s)', (pid, gn, len(gc.encode('utf-8')), gc))
@@ -434,22 +435,24 @@ async def showcase_get(item_id: int, request: Request):
             pv = json.loads(r['preview'])
         except Exception:
             pv = None
-    return {'id': r['id'], 'author': r['author'], 'name': r['name'], 'description': r['description'], 'tags': [x.strip() for x in (r['tags'] or '').split(',') if x.strip()], 'preview': pv, 'doc': doc, 'gerbers': [{'id': g['id'], 'name': g['name'], 'size': int(g['size'] or 0)} for g in gs], 'createdAt': _ms(r['created_at']), 'updatedAt': _ms(r['updated_at']), 'mine': r['user_id'] == uid}
+    return {'id': r['id'], 'author': r['author'], 'name': r['name'], 'description': r['description'], 'tags': [x.strip() for x in (r['tags'] or '').split(',') if x.strip()], 'preview': pv, 'doc': doc, 'gerbers': [{'id': g['id'], 'name': g['name'], 'size': int(g['size'] or 0)} for g in gs], 'allowDownload': bool(r.get('allow_download', 1)), 'createdAt': _ms(r['created_at']), 'updatedAt': _ms(r['updated_at']), 'mine': r['user_id'] == uid}
 
 
 @app.get('/v1/showcase/{item_id}/gerbers/{gid}')
 async def showcase_gerber(item_id: int, gid: int, request: Request):
     _check_auth(request)
-    _user_id_from_request(request)
+    uid = _user_id_from_request(request)
     conn = _db()
     try:
         with conn.cursor() as cur:
-            cur.execute('SELECT id, name, size, content FROM mh_pub_gerbers WHERE id=%s AND project_id=%s', (gid, item_id))
+            cur.execute('SELECT g.id, g.name, g.size, g.content, p.allow_download, p.user_id FROM mh_pub_gerbers g JOIN mh_pub_projects p ON p.id = g.project_id WHERE g.id=%s AND g.project_id=%s', (gid, item_id))
             g = cur.fetchone()
     finally:
         conn.close()
     if not g:
         raise HTTPException(status_code=404, detail='Gerber 文件不存在')
+    if not int(g.get('allow_download', 1) or 0) and g['user_id'] != uid:
+        raise HTTPException(status_code=403, detail='作者未允许下载该项目的 Gerber')
     return {'id': g['id'], 'name': g['name'], 'size': g['size'], 'content': g['content']}
 
 

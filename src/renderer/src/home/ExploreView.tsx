@@ -10,7 +10,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Compass, Plus, Search, ArrowLeft, Upload, FileText, Trash2, X, Eye, CircleUser } from 'lucide-react'
+import { Compass, Plus, Search, ArrowLeft, Upload, FileText, Trash2, X, Eye, CircleUser, Lock } from 'lucide-react'
 
 function fmtDate(ts: number): string {
   if (!ts) return '—'
@@ -63,8 +63,22 @@ function PadSvg({ pad, fx, fy }: { pad: Pad; fx: number; fy: number }): JSX.Elem
 }
 
 // 整板 PCB 渲染（SVG）：板框、走线、焊盘、过孔、丝印、位号。用于详情页的「项目框」和大图查看。
-function BoardSvg({ doc, className }: { doc: PcbDocument; className?: string }): JSX.Element {
+interface BoardViewOptions {
+  layer: 'all' | 'top' | 'bottom'
+  outline: boolean
+  top: boolean
+  bottom: boolean
+  pads: boolean
+  vias: boolean
+  silk: boolean
+  labels: boolean
+}
+
+const DEFAULT_VIEW: BoardViewOptions = { layer: 'all', outline: true, top: true, bottom: true, pads: true, vias: true, silk: true, labels: true }
+
+function BoardSvg({ doc, className, view }: { doc: PcbDocument; className?: string; view?: BoardViewOptions }): JSX.Element {
   const uid = useId().replace(/:/g, '')
+  const vw = view ?? DEFAULT_VIEW
   const b = boundsOf(doc)
   if (!b) return <div className='flex h-full w-full items-center justify-center text-xs text-muted-foreground'>空板（没有图形）</div>
   const bw = Math.max(b.maxX - b.minX, 1)
@@ -87,24 +101,24 @@ function BoardSvg({ doc, className }: { doc: PcbDocument; className?: string }):
         </linearGradient>
       </defs>
       <rect x={b.minX - pad} y={b.minY - pad} width={bw + pad * 2} height={bh + pad * 2} fill={'url(#sbg-' + uid + ')'} />
-      {first && <polygon points={first.map((p) => p.x + ',' + p.y).join(' ')} fill={'url(#sbd-' + uid + ')'} stroke='#9db2d0' strokeOpacity={0.6} strokeWidth={1.2} vectorEffect='non-scaling-stroke' />}
-      {(doc.outline ?? []).slice(1).map((poly, i) => <polygon key={'o' + i} points={poly.map((p) => p.x + ',' + p.y).join(' ')} fill='none' stroke='#9db2d0' strokeOpacity={0.5} strokeWidth={1.2} vectorEffect='non-scaling-stroke' />)}
-      {(doc.traces ?? []).map((tr, i) => (
+      {vw.outline && first && <polygon points={first.map((p) => p.x + ',' + p.y).join(' ')} fill={'url(#sbd-' + uid + ')'} stroke='#9db2d0' strokeOpacity={0.6} strokeWidth={1.2} vectorEffect='non-scaling-stroke' />}
+      {vw.outline && (doc.outline ?? []).slice(1).map((poly, i) => <polygon key={'o' + i} points={poly.map((p) => p.x + ',' + p.y).join(' ')} fill='none' stroke='#9db2d0' strokeOpacity={0.5} strokeWidth={1.2} vectorEffect='non-scaling-stroke' />)}
+      {(doc.traces ?? []).filter((tr) => (tr.layer === 'bottom' ? vw.bottom && vw.layer !== 'top' : vw.top && vw.layer !== 'bottom')).map((tr, i) => (
         <polyline key={'t' + i} points={tr.points.map((p) => p.x + ',' + p.y).join(' ')} fill='none' stroke={tr.layer === 'bottom' ? '#7aa2ff' : '#f0a070'} strokeOpacity={0.92} strokeWidth={Math.max(tr.width, maxDim * 0.007)} strokeLinecap='round' strokeLinejoin='round' />
       ))}
       {(doc.footprints ?? []).map((fp) => (
         <g key={fp.id} transform={'rotate(' + (fp.rotation || 0) + ' ' + fp.x + ' ' + fp.y + ')'}>
-          {(fp.silkscreen ?? []).map((s, si) => <polyline key={si} points={(s.points ?? []).map((p) => (fp.x + p.x) + ',' + (fp.y + p.y)).join(' ')} fill='none' stroke='#c9d6e5' strokeOpacity={0.45} strokeWidth={1} vectorEffect='non-scaling-stroke' />)}
-          {(fp.pads ?? []).map((pd) => <PadSvg key={pd.id} pad={pd} fx={fp.x} fy={fp.y} />)}
+          {(vw.silk ? fp.silkscreen ?? [] : []).map((s, si) => <polyline key={si} points={(s.points ?? []).map((p) => (fp.x + p.x) + ',' + (fp.y + p.y)).join(' ')} fill='none' stroke='#c9d6e5' strokeOpacity={0.45} strokeWidth={1} vectorEffect='non-scaling-stroke' />)}
+          {(vw.pads ? fp.pads ?? [] : []).map((pd) => <PadSvg key={pd.id} pad={pd} fx={fp.x} fy={fp.y} />)}
         </g>
       ))}
-      {(doc.vias ?? []).map((v) => (
+      {vw.vias && (doc.vias ?? []).map((v) => (
         <g key={v.id}>
           <circle cx={v.x} cy={v.y} r={Math.max(v.diameter, 0.3) / 2} fill='#d8b26a' />
           <circle cx={v.x} cy={v.y} r={Math.max(v.drill, 0.1) / 2} fill='#0b1622' />
         </g>
       ))}
-      {(doc.footprints ?? []).map((fp) => (
+      {vw.labels && (doc.footprints ?? []).map((fp) => (
         <text key={'lbl' + fp.id} x={fp.x} y={fp.y} fontSize={maxDim * 0.036} textAnchor='middle' dominantBaseline='middle' fill='#e6eefa' style={{ pointerEvents: 'none' }}>{fp.ref}</text>
       ))}
     </svg>
@@ -157,6 +171,7 @@ function PublishDialog({ onClose, onPublished }: { onClose: () => void; onPublis
   const [desc, setDesc] = useState('')
   const [tags, setTags] = useState('')
   const [gerbers, setGerbers] = useState<{ name: string; content: string }[]>([])
+  const [allowDownload, setAllowDownload] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -216,7 +231,7 @@ function PublishDialog({ onClose, onPublished }: { onClose: () => void; onPublis
         outline: (doc.outline ?? []).map((poly) => poly.map((p) => [round(p.x), round(p.y)])),
         parts: (doc.footprints ?? []).map((f) => [round(f.x), round(f.y)])
       }
-      const r = await window.minihub.showcase.publish({ name: n, description: desc.trim(), tags: tags.trim(), doc, preview, gerbers })
+      const r = await window.minihub.showcase.publish({ name: n, description: desc.trim(), tags: tags.trim(), doc, preview, gerbers, allowDownload })
       onPublished(r.id)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -227,12 +242,12 @@ function PublishDialog({ onClose, onPublished }: { onClose: () => void; onPublis
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent className='sm:max-w-lg'>
+      <DialogContent className='max-h-[92vh] overflow-y-auto sm:max-w-lg'>
         <DialogHeader>
           <DialogTitle>发布项目到推荐</DialogTitle>
         </DialogHeader>
-        <div className='grid gap-3'>
-          <div className='grid gap-2'>
+        <div className='grid gap-4'>
+          <div className='grid gap-1.5'>
             <Label>选择我的项目</Label>
             {projects.length === 0 ? (
               <div className='text-xs text-muted-foreground'>还没有本机项目，先在首页创建或导入一个。</div>
@@ -246,19 +261,23 @@ function PublishDialog({ onClose, onPublished }: { onClose: () => void; onPublis
             )}
             <p className='text-[11.5px] text-muted-foreground'>会发布该项目当前的板子数据（只读快照），别人可以查看和下载 Gerber。</p>
           </div>
-          <div className='grid gap-2'>
+          <div className='grid gap-1.5'>
             <Label htmlFor='pub-name'>项目名称</Label>
             <Input id='pub-name' value={name} placeholder='例如：风扇无级调速板' onChange={(e) => setName(e.target.value)} />
           </div>
-          <div className='grid gap-2'>
+          <div className='grid gap-1.5'>
             <Label htmlFor='pub-desc'>说明</Label>
-            <Textarea id='pub-desc' rows={4} value={desc} placeholder='功能、原理、元件、使用方式…' onChange={(e) => setDesc(e.target.value)} />
+            <Textarea id='pub-desc' rows={3} className='min-h-[76px]' value={desc} placeholder='功能、原理、元件、使用方式…' onChange={(e) => setDesc(e.target.value)} />
           </div>
-          <div className='grid gap-2'>
+          <div className='grid gap-1.5'>
             <Label htmlFor='pub-tags'>标签（逗号分隔，可选）</Label>
             <Input id='pub-tags' value={tags} placeholder='电源, 电机驱动, 新手友好' onChange={(e) => setTags(e.target.value)} />
           </div>
-          <div className='grid gap-2'>
+          <label className='flex cursor-pointer select-none items-center gap-2 text-[13px]'>
+            <input type='checkbox' className='h-4 w-4 accent-[var(--accent)]' checked={allowDownload} onChange={(e) => setAllowDownload(e.target.checked)} />
+            允许他人下载 Gerber 文件
+          </label>
+          <div className='grid gap-1.5'>
             <Label>Gerber 文件（可选）</Label>
             <div className='flex flex-wrap items-center gap-1.5'>
               <Button variant='outline' size='sm' onClick={() => void pickGerbers()}><Upload />选择 Gerber 文件…</Button>
@@ -289,6 +308,8 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
   const [viewer, setViewer] = useState(false)
   const [gerber, setGerber] = useState<{ name: string; content: string } | null>(null)
   const [busyGerber, setBusyGerber] = useState<number | null>(null)
+  const [viewOpt, setViewOpt] = useState<BoardViewOptions>(DEFAULT_VIEW)
+  const toggleLayerOpt = (k: 'outline' | 'top' | 'bottom' | 'pads' | 'vias' | 'silk' | 'labels'): void => setViewOpt((v) => ({ ...v, [k]: !v[k] }))
 
   useEffect(() => {
     let cancelled = false
@@ -303,6 +324,10 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
   }, [id])
 
   const openGerber = async (gid: number): Promise<void> => {
+    if (d && !d.allowDownload && !d.mine) {
+      setErr('作者未允许下载该项目的 Gerber')
+      return
+    }
     setBusyGerber(gid)
     try {
       const g = await window.minihub.showcase.gerber(id, gid)
@@ -353,6 +378,7 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
                   <span>发布于 {fmtDate(d.createdAt)}</span>
                   <span>更新于 {fmtDate(d.updatedAt)}</span>
                   <span>{d.gerbers.length} 个 Gerber</span>
+                  <span>{d.allowDownload ? '允许下载 Gerber' : '仅作者可下载 Gerber'}</span>
                 </div>
               </div>
               {d.mine && <Button variant='outline' size='sm' className='text-destructive' onClick={() => void remove()}><Trash2 />删除</Button>}
@@ -381,6 +407,7 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
                 <button key={g.id} className='flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-[13px] transition-colors hover:bg-[color:var(--chip-bg)]' onClick={() => void openGerber(g.id)}>
                   <FileText className='h-4 w-4 shrink-0 text-primary' />
                   <span className='flex-1 truncate'>{g.name}</span>
+                  {!d.allowDownload && !d.mine && <Lock className='h-3.5 w-3.5 shrink-0 text-muted-foreground' />}
                   <span className='shrink-0 text-[11.5px] text-muted-foreground'>{busyGerber === g.id ? '读取中…' : (g.size / 1024).toFixed(1) + ' KB'}</span>
                 </button>
               ))
@@ -390,10 +417,26 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
           {viewer && (
             <Dialog open onOpenChange={(o) => { if (!o) setViewer(false) }}>
               <DialogContent className='max-w-[92vw] sm:max-w-[1040px]'>
-                <DialogHeader><DialogTitle className='truncate'>{d.name}</DialogTitle></DialogHeader>
-                <div className='h-[68vh] w-full overflow-hidden rounded-lg border border-border bg-[#0a1420]'>
-                  {doc ? <BoardSvg doc={doc} /> : null}
+                <DialogHeader><DialogTitle className='flex items-center gap-2 truncate'>{d.name}<span className='text-[11px] font-normal text-muted-foreground'>· 观看模式</span></DialogTitle></DialogHeader>
+                <div className='flex flex-wrap items-center gap-1.5'>
+                  <span className='mr-1 text-[11.5px] text-muted-foreground'>换层</span>
+                  {(['all', 'top', 'bottom'] as const).map((l) => (
+                    <Button key={l} size='sm' variant={viewOpt.layer === l ? 'default' : 'outline'} className='h-7 px-2.5 text-xs' onClick={() => setViewOpt({ ...viewOpt, layer: l })}>
+                      {l === 'all' ? '全部' : l === 'top' ? '顶层' : '底层'}
+                    </Button>
+                  ))}
+                  <span className='mx-1 h-4 w-px bg-border' />
+                  <span className='mr-1 text-[11.5px] text-muted-foreground'>显示图层</span>
+                  {([['outline', '板框'], ['top', '顶层走线'], ['bottom', '底层走线'], ['pads', '焊盘'], ['vias', '过孔'], ['silk', '丝印'], ['labels', '位号']] as const).map(([k, label]) => (
+                    <button key={k} className={'h-7 rounded-md border px-2 text-[11.5px] transition-colors ' + (viewOpt[k] ? 'border-primary/60 bg-[color:var(--accent-soft)] text-primary' : 'border-border text-muted-foreground hover:bg-[color:var(--chip-bg)]')} onClick={() => toggleLayerOpt(k)}>
+                      {label}
+                    </button>
+                  ))}
                 </div>
+                <div className='h-[62vh] w-full overflow-hidden rounded-lg border border-border bg-[#0a1420]'>
+                  {doc ? <BoardSvg doc={doc} view={viewOpt} /> : null}
+                </div>
+                <div className='text-[11.5px] text-muted-foreground'>换层：全部 / 顶层 / 底层（底层走线蓝色，顶层走线橙色）；显示图层可单独开关。</div>
               </DialogContent>
             </Dialog>
           )}
@@ -465,14 +508,7 @@ export default function ExploreView(): JSX.Element {
 
       {loading ? (
         <div className='py-10 text-center text-xs text-muted-foreground'>加载中…</div>
-      ) : filtered.length === 0 ? (
-        <Card className='flex flex-col items-center gap-2 border-dashed border-border bg-transparent px-6 py-14 text-center'>
-          <div className='grid h-12 w-12 place-items-center rounded-xl bg-[color:var(--accent-soft)] text-primary'><Compass className='h-6 w-6' /></div>
-          <p className='text-sm font-medium'>{items.length === 0 ? '还没有人发布项目' : '没有匹配的项目'}</p>
-          <p className='max-w-md text-xs leading-relaxed text-muted-foreground'>{items.length === 0 ? '点击「发布项目」，从你的本机项目里选一个发上来，可以附上 Gerber 文件。' : '换个关键词试试。'}</p>
-          {items.length === 0 && <Button size='sm' className='mt-2' onClick={() => setPublishOpen(true)}><Plus />发布项目</Button>}
-        </Card>
-      ) : (
+      ) : filtered.length === 0 ? null : (
         <div className='grid gap-3'>
           {filtered.map((p) => (
             <Card key={p.id} className='group cursor-pointer p-0 transition-all duration-200 hover:border-primary hover:shadow-lg' onClick={() => setDetailId(p.id)}>
