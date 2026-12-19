@@ -472,6 +472,175 @@ async def showcase_delete(item_id: int, request: Request):
     return {'ok': True, 'deleted': int(n)}
 
 
+# ---------------- 云端项目（板子/原理图数据）：每个用户的每个项目一行 ----------------
+def _default_pcb(name):
+    return {'format': 'minihub-pcb', 'version': 1, 'name': name, 'updatedAt': int(time.time() * 1000), 'outline': [], 'copper': {'top': [], 'bottom': []}, 'footprints': [], 'traces': [], 'vias': [], 'drills': [], 'rules': {'defaultTraceWidth': 0.3, 'defaultClearance': 0.2, 'defaultViaDrill': 0.4, 'defaultViaDiameter': 0.8}}
+
+
+def _default_sch(name):
+    return {'format': 'minihub-sch', 'version': 1, 'name': name, 'updatedAt': int(time.time() * 1000), 'components': [], 'wires': [], 'labels': []}
+
+
+def _pj_out(r):
+    st = json.loads(r['stats']) if r.get('stats') else None
+    pv = json.loads(r['preview']) if r.get('preview') else None
+    return {'id': r['pid'], 'name': r['name'], 'updatedAt': _ms(r['updated_at']), 'stats': st or {'footprints': 0, 'traces': 0, 'vias': 0, 'copper': 0, 'outline': 0}, 'preview': pv or {'outline': [], 'parts': []}}
+
+
+@app.get('/v1/projects')
+async def projects_list(request: Request):
+    _check_auth(request)
+    uid = _user_id_from_request(request)
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('SELECT pid, name, stats, preview, updated_at FROM mh_projects WHERE user_id=%s ORDER BY updated_at DESC LIMIT 500', (uid,))
+            rows = cur.fetchall()
+    finally:
+        conn.close()
+    return {'projects': [_pj_out(r) for r in rows]}
+
+
+@app.post('/v1/projects')
+async def projects_create(request: Request):
+    _check_auth(request)
+    uid = _user_id_from_request(request)
+    _rate_limit(request)
+    body = await _json_body(request)
+    name = (str(body.get('name') or '未命名项目').strip() or '未命名项目')[:120]
+    pid = 'p-' + secrets.token_hex(6)
+    now = datetime.utcnow()
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('INSERT INTO mh_projects (user_id, pid, name, board, sch, stats, preview, created_at, updated_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)',
+                        (uid, pid, name, json.dumps(_default_pcb(name), ensure_ascii=False), json.dumps(_default_sch(name), ensure_ascii=False), None, None, now, now))
+    finally:
+        conn.close()
+    return {'id': pid}
+
+
+def _get_project(cur, uid, pid):
+    cur.execute('SELECT * FROM mh_projects WHERE user_id=%s AND pid=%s', (uid, pid))
+    return cur.fetchone()
+
+
+@app.get('/v1/projects/{pid}/board')
+async def project_get_board(pid: str, request: Request):
+    _check_auth(request)
+    uid = _user_id_from_request(request)
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            r = _get_project(cur, uid, pid)
+    finally:
+        conn.close()
+    if not r:
+        raise HTTPException(status_code=404, detail='项目不存在')
+    return {'doc': json.loads(r['board'])}
+
+
+@app.get('/v1/projects/{pid}/sch')
+async def project_get_sch(pid: str, request: Request):
+    _check_auth(request)
+    uid = _user_id_from_request(request)
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            r = _get_project(cur, uid, pid)
+    finally:
+        conn.close()
+    if not r:
+        raise HTTPException(status_code=404, detail='项目不存在')
+    return {'doc': json.loads(r['sch'])}
+
+
+@app.put('/v1/projects/{pid}/board')
+async def project_save_board(pid: str, request: Request):
+    _check_auth(request)
+    uid = _user_id_from_request(request)
+    body = await _json_body(request)
+    doc = body.get('doc')
+    if not isinstance(doc, dict):
+        raise HTTPException(status_code=400, detail='doc 必须是项目数据对象')
+    txt = json.dumps(doc, ensure_ascii=False)
+    if len(txt) > 4 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail='项目数据超过 4MB')
+    now = datetime.utcnow()
+    name = (str(doc.get('name') or '未命名项目') or '未命名项目')[:120]
+    stats = json.dumps(body['stats'], ensure_ascii=False) if isinstance(body.get('stats'), dict) else None
+    preview = json.dumps(body['preview'], ensure_ascii=False) if isinstance(body.get('preview'), dict) else None
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            r = _get_project(cur, uid, pid)
+            if not r:
+                raise HTTPException(status_code=404, detail='项目不存在')
+            cur.execute('UPDATE mh_projects SET board=%s, name=%s, stats=COALESCE(%s, stats), preview=COALESCE(%s, preview), updated_at=%s WHERE user_id=%s AND pid=%s', (txt, name, stats, preview, now, uid, pid))
+    finally:
+        conn.close()
+    return {'ok': True, 'updatedAt': _ms(now)}
+
+
+@app.put('/v1/projects/{pid}/sch')
+async def project_save_sch(pid: str, request: Request):
+    _check_auth(request)
+    uid = _user_id_from_request(request)
+    body = await _json_body(request)
+    doc = body.get('doc')
+    if not isinstance(doc, dict):
+        raise HTTPException(status_code=400, detail='doc 必须是原理图数据对象')
+    txt = json.dumps(doc, ensure_ascii=False)
+    if len(txt) > 4 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail='原理图数据超过 4MB')
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('UPDATE mh_projects SET sch=%s, updated_at=%s WHERE user_id=%s AND pid=%s', (txt, datetime.utcnow(), uid, pid))
+            n = cur.rowcount
+    finally:
+        conn.close()
+    if not n:
+        raise HTTPException(status_code=404, detail='项目不存在')
+    return {'ok': True}
+
+
+@app.post('/v1/projects/{pid}/rename')
+async def project_rename(pid: str, request: Request):
+    _check_auth(request)
+    uid = _user_id_from_request(request)
+    body = await _json_body(request)
+    name = (str(body.get('name') or '').strip() or '未命名项目')[:120]
+    now = datetime.utcnow()
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            r = _get_project(cur, uid, pid)
+            if not r:
+                raise HTTPException(status_code=404, detail='项目不存在')
+            doc = json.loads(r['board'])
+            doc['name'] = name
+            doc['updatedAt'] = int(time.time() * 1000)
+            cur.execute('UPDATE mh_projects SET name=%s, board=%s, updated_at=%s WHERE user_id=%s AND pid=%s', (name, json.dumps(doc, ensure_ascii=False), now, uid, pid))
+    finally:
+        conn.close()
+    return {'ok': True}
+
+
+@app.delete('/v1/projects/{pid}')
+async def project_delete(pid: str, request: Request):
+    _check_auth(request)
+    uid = _user_id_from_request(request)
+    conn = _db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('DELETE FROM mh_projects WHERE user_id=%s AND pid=%s', (uid, pid))
+            n = cur.rowcount
+    finally:
+        conn.close()
+    return {'ok': True, 'deleted': int(n or 0)}
+
+
 # ---------------- 基础信息 ----------------
 @app.get('/')
 async def root():

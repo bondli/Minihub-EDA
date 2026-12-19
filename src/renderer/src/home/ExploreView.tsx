@@ -10,7 +10,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Compass, Plus, Search, ArrowLeft, Upload, FileText, Trash2, X, Eye, CircleUser, Lock } from 'lucide-react'
+import { Compass, Plus, Search, ArrowLeft, Upload, FileText, Trash2, X, Eye, CircleUser, Lock, Download } from 'lucide-react'
 
 function fmtDate(ts: number): string {
   if (!ts) return '—'
@@ -306,7 +306,8 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState('')
   const [viewer, setViewer] = useState(false)
-  const [gerber, setGerber] = useState<{ name: string; content: string } | null>(null)
+  const [gerber, setGerber] = useState<{ id: number; name: string; content: string } | null>(null)
+  const [note, setNote] = useState('')
   const [busyGerber, setBusyGerber] = useState<number | null>(null)
   const [viewOpt, setViewOpt] = useState<BoardViewOptions>(DEFAULT_VIEW)
   const toggleLayerOpt = (k: 'outline' | 'top' | 'bottom' | 'pads' | 'vias' | 'silk' | 'labels'): void => setViewOpt((v) => ({ ...v, [k]: !v[k] }))
@@ -323,6 +324,26 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
     return () => { cancelled = true }
   }, [id])
 
+  const downloadAll = async (): Promise<void> => {
+    setNote('')
+    try {
+      const r = await window.minihub.showcase.downloadAll(id)
+      if (r.saved) setNote('已保存 ' + (r.count ?? 0) + ' 个文件到 ' + (r.dir ?? ''))
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  const downloadGerber = async (gid: number): Promise<void> => {
+    setNote('')
+    try {
+      const r = await window.minihub.showcase.download(id, gid)
+      if (r.saved) setNote('已保存到 ' + (r.path ?? ''))
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    }
+  }
+
   const openGerber = async (gid: number): Promise<void> => {
     if (d && !d.allowDownload && !d.mine) {
       setErr('作者未允许下载该项目的 Gerber')
@@ -331,7 +352,7 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
     setBusyGerber(gid)
     try {
       const g = await window.minihub.showcase.gerber(id, gid)
-      setGerber({ name: g.name, content: g.content })
+      setGerber({ id: gid, name: g.name, content: g.content })
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
     } finally {
@@ -398,18 +419,30 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
             {d.description ? <div className='whitespace-pre-wrap break-words'>{d.description}</div> : <span className='text-muted-foreground'>作者没有填写说明。</span>}
           </Card>
 
-          <div className='mb-2 mt-5 text-[13px] font-medium text-muted-foreground'>Gerber 文件（{d.gerbers.length}）</div>
+          <div className='mb-2 mt-5 flex items-center gap-2'>
+            <div className='text-[13px] font-medium text-muted-foreground'>Gerber 文件（{d.gerbers.length}）</div>
+            <div className='flex-1' />
+            {d.gerbers.length > 0 && (d.allowDownload || d.mine) && (
+              <Button size='sm' variant='outline' className='h-7 px-2.5 text-xs' onClick={() => void downloadAll()}><Upload className='h-3.5 w-3.5' />下载全部</Button>
+            )}
+          </div>
+          {note && <div className='mb-2 text-[12px] text-primary'>{note}</div>}
           <Card className='p-2'>
             {d.gerbers.length === 0 ? (
               <div className='px-2 py-3 text-xs text-muted-foreground'>作者没有上传 Gerber 文件。</div>
             ) : (
               d.gerbers.map((g) => (
-                <button key={g.id} className='flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-[13px] transition-colors hover:bg-[color:var(--chip-bg)]' onClick={() => void openGerber(g.id)}>
-                  <FileText className='h-4 w-4 shrink-0 text-primary' />
-                  <span className='flex-1 truncate'>{g.name}</span>
+                <div key={g.id} className='flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-[13px] transition-colors hover:bg-[color:var(--chip-bg)]'>
+                  <button className='flex min-w-0 flex-1 items-center gap-2 text-left' onClick={() => void openGerber(g.id)} title='查看内容'>
+                    <FileText className='h-4 w-4 shrink-0 text-primary' />
+                    <span className='flex-1 truncate'>{g.name}</span>
+                  </button>
                   {!d.allowDownload && !d.mine && <Lock className='h-3.5 w-3.5 shrink-0 text-muted-foreground' />}
                   <span className='shrink-0 text-[11.5px] text-muted-foreground'>{busyGerber === g.id ? '读取中…' : (g.size / 1024).toFixed(1) + ' KB'}</span>
-                </button>
+                  {(d.allowDownload || d.mine) && (
+                    <Button size='sm' variant='ghost' className='h-7 shrink-0 px-2 text-xs text-muted-foreground' title='下载到本地' onClick={() => void downloadGerber(g.id)}><Download className='h-3.5 w-3.5' />下载</Button>
+                  )}
+                </div>
               ))
             )}
           </Card>
@@ -445,6 +478,10 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
               <DialogContent className='sm:max-w-3xl'>
                 <DialogHeader><DialogTitle className='flex items-center gap-2 truncate'><FileText className='h-4 w-4' />{gerber.name}</DialogTitle></DialogHeader>
                 <pre className='max-h-[62vh] overflow-auto rounded-md border border-border bg-[var(--bg-panel)] p-3 text-[11.5px] leading-relaxed'>{gerber.content.slice(0, 300000)}</pre>
+                <DialogFooter>
+                  <Button variant='outline' onClick={() => setGerber(null)}>关闭</Button>
+                  <Button onClick={() => void downloadGerber(gerber.id)}><Download />下载到本地…</Button>
+                </DialogFooter>
               </DialogContent>
             </Dialog>
           )}

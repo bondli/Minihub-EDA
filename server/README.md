@@ -94,6 +94,21 @@ sudo systemctl status minihub-agent --no-pager
 表：`mh_pub_projects`（author、name、description、tags、doc、preview…）+ `mh_pub_gerbers`（project_id、name、size、content）；用户删除账号时级联删除。
 客户端主进程 `src/main/showcase.ts` 暴露 `window.minihub.showcase.list/get/publish/remove/gerber`；首页左侧栏「推荐」→ `home/ExploreView.tsx`。
 
+## 云端项目（板子/原理图数据）接口（需用户登录 token）
+
+| 接口 | 说明 |
+| --- | --- |
+| `GET /v1/projects` | 当前用户的项目列表：id/name/updatedAt/stats/preview |
+| `POST /v1/projects` | 新建 `{name}` → `{id}`（服务端生成默认板子/原理图文档） |
+| `GET /v1/projects/{pid}/board` / `.../sch` | 读板子 / 原理图文档 |
+| `PUT /v1/projects/{pid}/board` | 保存板子 `{doc, stats?, preview?}`（≤4MB） |
+| `PUT /v1/projects/{pid}/sch` | 保存原理图 `{doc}`（≤4MB） |
+| `POST /v1/projects/{pid}/rename` | 重命名 `{name}`（同时更新 board 里 name/updatedAt） |
+| `DELETE /v1/projects/{pid}` | 删除项目 |
+
+表 `mh_projects(user_id, pid, name, board, sch, stats, preview, created_at, updated_at)`，主键 `(user_id, pid)`——每个账号的项目互相隔离。
+客户端主进程 `src/main/projects.ts` 已改为全部走这套接口；首次启动会把旧的本机 `data/projects` 一次性迁移上传（写 `.cloud-migrated` 标记）。
+
 ## 客户端设置（Minihub EDA）
 
 编辑器右上角 ✦ 打开 Agent → ⚙：

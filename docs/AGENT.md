@@ -77,3 +77,5 @@ Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器�
 - 发布时可勾选「允许他人下载 Gerber 文件」（allowDownload，默认允许）；关闭后服务端对非作者读取 Gerber 返回 403，详情页显示锁标记。
 - 观看大图（DetailView 里的 Dialog）带工具栏：换层（全部/顶层/底层）+ 显示图层开关（板框、顶层走线、底层走线、焊盘、过孔、丝印、位号）；`BoardSvg` 接受 `view: BoardViewOptions`。
 - 推荐列表为空时不再渲染空状态卡片。
+- 项目数据已改存云端：`src/main/projects.ts` 调 `/v1/projects*`（MySQL 表 `mh_projects`，主键 user_id+pid）；首次 `projects:list` 会把本机旧 `data/projects` 一次性迁移上传（`data/.cloud-migrated` 标记）。IPC 接口不变（projects:list/create/load/save/load-sch/save-sch/rename/remove），渲染层无改动。
+- 项目广场 Gerber 真正下载：`src/main/showcase.ts` 新增 `showcase:download`（保存单个文件，SaveDialog）与 `showcase:downloadAll`（选目录批量保存）；`ExploreView` 详情页的 Gerber 行有「下载」按钮，列表上方有「下载全部」，内容查看弹窗底部也有「下载到本地…」。

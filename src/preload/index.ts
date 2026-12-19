@@ -42,7 +42,9 @@ const api: MinihubAPI = {
     get: (id) => ipcRenderer.invoke('showcase:get', id),
     publish: (payload) => ipcRenderer.invoke('showcase:publish', payload),
     remove: (id) => ipcRenderer.invoke('showcase:remove', id),
-    gerber: (id, gid) => ipcRenderer.invoke('showcase:gerber', id, gid)
+    gerber: (id, gid) => ipcRenderer.invoke('showcase:gerber', id, gid),
+    download: (id, gid) => ipcRenderer.invoke('showcase:download', id, gid),
+    downloadAll: (id) => ipcRenderer.invoke('showcase:downloadAll', id)
   }
 }
 
