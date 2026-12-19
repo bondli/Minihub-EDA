@@ -1,6 +1,6 @@
 // 用途：项目存储 IPC（云端，仅云端）：列表(含统计/预览)/新建/加载/保存/重命名/删除；项目数据存服务器 MySQL（每账号每项目一行），不读写本机项目目录。
 import { ipcMain } from 'electron'
-import { AUTH_BASE, MINIHUB_CLIENT_TOKEN, currentToken } from './auth'
+import { AUTH_BASE, currentToken } from './auth'
 
 export interface ProjectSummary {
   id: string
@@ -19,7 +19,7 @@ async function api(method: string, path: string, body?: unknown): Promise<unknow
   try {
     res = await fetch(AUTH_BASE + path, {
       method,
-      headers: { 'Content-Type': 'application/json', 'X-Minihub-Client': MINIHUB_CLIENT_TOKEN, Authorization: 'Bearer ' + token },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(30000)
     })

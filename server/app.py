@@ -57,15 +57,8 @@ def _model_for(name):
 
 
 def _check_auth(request: Request) -> None:
-    """校验顺序：Bearer SERVER_API_KEY（管理员/手动） 或 X-Minihub-Client CLIENT_TOKEN（App 自动带）"""
-    if not SERVER_API_KEY and not CLIENT_TOKEN:
-        return
-    auth = request.headers.get('authorization', '')
-    if SERVER_API_KEY and auth == 'Bearer ' + SERVER_API_KEY:
-        return
-    if CLIENT_TOKEN and request.headers.get('x-minihub-client', '') == CLIENT_TOKEN:
-        return
-    raise HTTPException(status_code=401, detail='unauthorized: 缺少或错误的访问凭据')
+    """已废弃：不再校验内置客户端口令（X-Minihub-Client）。所有数据接口都要求用户登录 token（Authorization: Bearer）——由各接口的 _user_id_from_request 校验。"""
+    return
 
 
 def _rate_limit(request: Request) -> None:

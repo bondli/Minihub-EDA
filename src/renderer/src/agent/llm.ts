@@ -3,9 +3,6 @@ import type { AgentChatMessage, AgentConfig, AgentToolEvent, IAgentHost, AgentTu
 import { AGENT_TOOLS, executeTool } from './tools'
 
 const CONFIG_KEY = 'minihub.agent.config'
-// 客户端内置访问口令：请求模型服务器时自动带上 X-Minihub-Client 头（用户无需知道/填写）
-export const MINIHUB_CLIENT_TOKEN = 'mh-x7ddWIa4jm1r9cchZ0tcDRlA'
-
 export function loadAgentConfig(): AgentConfig {
   try {
     const raw = localStorage.getItem(CONFIG_KEY)
@@ -45,10 +42,12 @@ export const AGENT_SYSTEM_PROMPT = [
 
 export async function callModel(cfg: AgentConfig, messages: AgentChatMessage[], signal?: AbortSignal): Promise<AgentChatMessage> {
   const url = cfg.baseUrl.trim().replace(/\/+$/, '') + '/chat/completions'
-  // 服务器要求：客户端口令（X-Minihub-Client）+ 用户登录 token（Authorization: Bearer）
+  // 鉴权：⚙ 里填了自己的 API Key 就用它（可以直连任何 OpenAI 兼容服务）；没填则用本账号的登录 token 调本服务器
+  const apiKey = cfg.apiKey.trim()
   const userToken = await window.minihub.auth.token()
-  if (!userToken) throw new Error('请先登录后再使用 Agent')
-  const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-Minihub-Client': MINIHUB_CLIENT_TOKEN, Authorization: 'Bearer ' + userToken }
+  const token = apiKey || userToken
+  if (!token) throw new Error('请先登录，或在 Agent 设置里填你自己的 API Key')
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }
   let res: Response
   try {
     res = await fetch(url, {

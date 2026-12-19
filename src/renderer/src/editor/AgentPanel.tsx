@@ -179,11 +179,13 @@ export default function AgentPanel({ host, projectId, onClose }: AgentPanelProps
           <input type='text' placeholder='http://服务器地址/v1' value={draft.baseUrl} onChange={(e) => setDraft({ ...draft, baseUrl: e.target.value })} />
           <label>模型名</label>
           <input type='text' list='agent-model-options' placeholder='例如 deepseek-flash' value={draft.model} onChange={(e) => setDraft({ ...draft, model: e.target.value })} />
+          <label>API Key / 访问口令（你自己的）</label>
+          <input type='password' placeholder='留空 = 用你登录账号的 token 调本服务器' value={draft.apiKey} onChange={(e) => setDraft({ ...draft, apiKey: e.target.value })} />
           <datalist id='agent-model-options'>
             <option value='deepseek-flash' />
             <option value='deepseek-v4-pro' />
           </datalist>
-          <div className='agent-settings-note'>请求发往 <code>地址 + /chat/completions</code>，带 tools（函数调用）；登录后自动带用户 token，无需填 API Key。地址留空则用内置指令模式：测试 / 放元件 / 移动 / 删除 / 连线 等。</div>
+          <div className='agent-settings-note'>请求发往 <code>地址 + /chat/completions</code>，带 tools（函数调用）。API Key 填你自己的（可直连 DeepSeek 等）；留空则用你登录账号的 token 调本服务器。地址留空则用内置指令模式。</div>
           <div className='row' style={{ justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
             <button className='btn' onClick={() => setSettingsOpen(false)}>取消</button>
             <button className='btn primary' onClick={saveCfg}>保存</button>

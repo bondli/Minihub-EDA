@@ -1,6 +1,6 @@
 // 用途：云端元件库：用户自定义元件存服务器（/v1/library，每账号一份）；本机 localStorage 只作缓存兜底。
 import { ipcMain } from 'electron'
-import { AUTH_BASE, MINIHUB_CLIENT_TOKEN, currentToken } from './auth'
+import { AUTH_BASE, currentToken } from './auth'
 
 async function libApi(method: string, path: string, body?: unknown): Promise<unknown> {
   const token = await currentToken()
@@ -9,7 +9,7 @@ async function libApi(method: string, path: string, body?: unknown): Promise<unk
   try {
     res = await fetch(AUTH_BASE + path, {
       method,
-      headers: { 'Content-Type': 'application/json', 'X-Minihub-Client': MINIHUB_CLIENT_TOKEN, Authorization: 'Bearer ' + token },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(30000)
     })

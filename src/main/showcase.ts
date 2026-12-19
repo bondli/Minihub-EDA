@@ -2,7 +2,7 @@
 import { dialog, ipcMain } from 'electron'
 import { promises as fs } from 'fs'
 import { join } from 'path'
-import { AUTH_BASE, MINIHUB_CLIENT_TOKEN, currentToken } from './auth'
+import { AUTH_BASE, currentToken } from './auth'
 import { dataDir } from './dataDir'
 
 async function showApi(method: string, path: string, body?: unknown): Promise<unknown> {
@@ -12,7 +12,7 @@ async function showApi(method: string, path: string, body?: unknown): Promise<un
   try {
     res = await fetch(AUTH_BASE + path, {
       method,
-      headers: { 'Content-Type': 'application/json', 'X-Minihub-Client': MINIHUB_CLIENT_TOKEN, Authorization: 'Bearer ' + token },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(60000)
     })

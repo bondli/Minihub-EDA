@@ -116,7 +116,7 @@ export default function SettingsView({ onClose, theme, onToggleTheme, bgStyle, o
               <Select value={bgStyle} onValueChange={(v) => onBgStyle(v as 'black' | 'soft' | 'glass')}>
                 <SelectTrigger className='h-8 w-[160px] text-xs'><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value='black'>背景 · 原版黑</SelectItem>
+                  <SelectItem value='black'>背景 · 纯色</SelectItem>
                   <SelectItem value='soft'>背景 · 半透明</SelectItem>
                   <SelectItem value='glass'>背景 · 玻璃</SelectItem>
                 </SelectContent>
@@ -130,7 +130,9 @@ export default function SettingsView({ onClose, theme, onToggleTheme, bgStyle, o
             <Input id='set-baseurl' placeholder='https://davebella.top/minihub-agent/v1' value={draft.baseUrl} onChange={(e) => setDraft({ ...draft, baseUrl: e.target.value })} />
             <Label htmlFor='set-model'>模型名</Label>
             <Input id='set-model' placeholder='minihub-agent' value={draft.model} onChange={(e) => setDraft({ ...draft, model: e.target.value })} />
-            <p className='text-[11.5px] leading-relaxed text-muted-foreground'>登录后自动带上你的账号 token，无需填 API Key；留空则用编辑器里的内置指令模式。</p>
+            <Label htmlFor='set-apikey'>API Key / 访问口令（你自己的）</Label>
+            <Input id='set-apikey' type='password' placeholder='留空 = 用你登录账号的 token 调本服务器；填了就用你这个 Key' value={draft.apiKey} onChange={(e) => setDraft({ ...draft, apiKey: e.target.value })} />
+            <p className='text-[11.5px] leading-relaxed text-muted-foreground'>不再内置任何公共令牌：填你自己的 API Key（可直连 DeepSeek 等 OpenAI 兼容服务），或留空用本账号登录 token 调 Minihub 服务器。地址留空则用编辑器内置指令模式。</p>
             <div className='flex justify-end gap-2'>
               <Button variant='outline' size='sm' onClick={() => setDraft(loadAgentConfig())}>还原</Button>
               <Button size='sm' onClick={() => { saveAgentConfig({ baseUrl: draft.baseUrl.trim(), apiKey: draft.apiKey, model: draft.model.trim() }); onClose() }}>保存模型设置</Button>

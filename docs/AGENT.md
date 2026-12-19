@@ -103,3 +103,9 @@ Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器�
 - `/v1/auth/change-name`、`/v1/auth/change-password`（校验原密码、scrypt 重哈希、注销该用户其它会话保留当前）；主进程 auth.ts 增加 auth:change-name / auth:change-password，preload 暴露 changeName/changePassword；改名后 App 的 user 状态即时更新。
 - 编辑器返回按钮（←）现在弹确认框：取消 / 不保存退出 / 保存并退出（保存调 saveNow → PUT /v1/projects/{id}/board）。
 - 首页 hero 徽章文案「板级 EDA · 轻量 · 本地」→「板级 EDA · 轻量 · 云端同步」。
+## 取消内置公共令牌 / 默认浅色 / 背景命名
+
+- 删掉前后端所有内置的 `MINIHUB_CLIENT_TOKEN`（mh-…）与 `X-Minihub-Client` 头；服务端 `_check_auth` 改成 no-op，数据接口全部靠用户登录 token（Authorization: Bearer）校验（`_user_id_from_request`）。
+- Agent 的 API Key：设置页与编辑器 ⚙ 都恢复「API Key / 访问口令（你自己的）」输入框；`llm.ts` 的 Authorization = cfg.apiKey（填了用自己的 Key，可直连任何 OpenAI 兼容服务）否则用登录 token（调本服务器）。
+- 默认主题改浅色：App.tsx `useState<'dark'|'light'>('light')`。
+- 背景选项文案「背景 · 原版黑」→「背景 · 纯色」（Home/Settings/Account 三处）。

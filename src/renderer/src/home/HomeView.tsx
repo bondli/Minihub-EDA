@@ -303,7 +303,7 @@ export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onO
         <Select value={bgStyle} onValueChange={(v) => onBgStyle(v as 'black' | 'soft' | 'glass')}>
           <SelectTrigger className='h-8 w-[142px] text-xs' title='窗口背景样式'><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value='black'>背景 · 原版黑</SelectItem>
+            <SelectItem value='black'>背景 · 纯色</SelectItem>
             <SelectItem value='soft'>背景 · 半透明</SelectItem>
             <SelectItem value='glass'>背景 · 玻璃</SelectItem>
           </SelectContent>

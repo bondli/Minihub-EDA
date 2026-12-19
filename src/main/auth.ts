@@ -12,9 +12,6 @@ export interface PublicUser {
 }
 
 export const AUTH_BASE = (process.env.MINIHUB_AUTH_BASE || 'https://davebella.top/minihub-agent').replace(/\/+$/, '')
-// 与渲染层 src/renderer/src/agent/llm.ts 的 MINIHUB_CLIENT_TOKEN 保持一致（轮换口令时两处一起改）
-export const MINIHUB_CLIENT_TOKEN = 'mh-x7ddWIa4jm1r9cchZ0tcDRlA'
-
 interface StoredSession {
   token: string
   user: PublicUser
@@ -65,7 +62,6 @@ async function callApi(method: string, path: string, body?: unknown, token?: str
       method,
       headers: {
         'Content-Type': 'application/json',
-        'X-Minihub-Client': MINIHUB_CLIENT_TOKEN,
         ...(token ? { Authorization: 'Bearer ' + token } : {})
       },
       body: body === undefined ? undefined : JSON.stringify(body),

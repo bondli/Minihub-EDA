@@ -1,6 +1,6 @@
 // 用途：云端聊天记录：按项目 id 独立保存/读取/清空（服务器 /v1/chats/{projectId}，带用户登录 token）。
 import { ipcMain } from 'electron'
-import { AUTH_BASE, MINIHUB_CLIENT_TOKEN, currentToken } from './auth'
+import { AUTH_BASE, currentToken } from './auth'
 
 async function chatApi(method: string, path: string, body?: unknown): Promise<unknown> {
   const token = await currentToken()
@@ -9,7 +9,7 @@ async function chatApi(method: string, path: string, body?: unknown): Promise<un
   try {
     res = await fetch(AUTH_BASE + path, {
       method,
-      headers: { 'Content-Type': 'application/json', 'X-Minihub-Client': MINIHUB_CLIENT_TOKEN, Authorization: 'Bearer ' + token },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(20000)
     })
