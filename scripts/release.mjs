@@ -76,8 +76,7 @@ if (!existsSync(setupPath)) { console.error('找不到安装包：' + setupPath)
 console.log('\n[4/6] 压缩便携版')
 const zipName = 'Minihub-EDA-' + ver + '-win-x64-portable.zip'
 const zipFull = path.join(root, 'dist', zipName)
-const psZip = "Compress-Archive -Path '" + path.join(root, 'dist', 'win-unpacked', '*') + "' -DestinationPath '" + zipFull + "' -CompressionLevel Optimal -Force"
-run('powershell', ['-NoProfile', '-Command', psZip], { shell: false })
+run('tar.exe', ['-a', '-c', '-f', zipFull, '-C', path.join(root, 'dist', 'win-unpacked'), '.'], { shell: false })
 if (!existsSync(zipFull)) { console.error('便携 zip 生成失败：' + zipFull); process.exit(1) }
 
 // 5) 上传到更新源
