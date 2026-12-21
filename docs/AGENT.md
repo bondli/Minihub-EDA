@@ -128,3 +128,15 @@ Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器�
 - 客户端发布（ExploreView PublishDialog）调 `window.minihub.projects.loadSch(pid)` 取原理图，有内容时随 payload 的 `sch` 一起发布。
 - 详情页新增「原理图」区块：`SchSvg` 只读 SVG 渲染（元件框体+引脚+位号/型号、导线、标签；viewBox 自动取景），点击弹「原理图」大图 Dialog（h-70vh）。
 - 之前已发布的旧项目 `sch` 为 NULL，不显示该区块；重新发布后可看。
+## Agent v2（重做：控制力 + 识别力）
+
+- `agent/llm.ts`：
+  - 每轮自动注入【当前 PCB 快照】（板名/板框包围盒/层与当前工作层/网格/数量/规则/元件速览/网络/选中）→ 模型不用先摸索就能理解板子；细节仍用工具查。
+  - 流式 OpenAI 兼容 `/chat/completions`（`stream:true`，SSE 解析 `delta.content` 与 `delta.tool_calls` 增量；上游非流式时自动回落 JSON）。
+  - tool-calling 循环上限 8 → 24 步；AbortSignal 随时中止；坏 JSON 参数/未知工具/只读模式下的写工具都以 `{ok:false,error}` 回给模型自纠；工具输出 >14000 字符截断。
+  - `readOnly` 计划模式：只允许 READ_ONLY_TOOLS，写工具被拒绝。
+  - `host.checkpoint()` 每轮开始记录快照。
+- `agent/tools.ts`：重构为注册表（只读/修改标记），统一 `{ok:true,...}` / `{ok:false,error}`；新增 `get_component`、`select_objects`、`set_active_layer`；`list_components` 支持 `query`、`list_traces` 支持 `net/layer` 过滤；校验加强（数值坐标、走线≥2点、libraryId 存在）。
+- `agent/host.ts`：新增 `checkpoint/rollback`（深拷贝文档回滚整轮修改）、`getUiState`、`selectIds`、`setActiveLayer`；EditorView 提供 restoreDoc/selectIds/setActiveLayer/getUiState。
+- `AgentPanel.tsx`：流式气泡 + 光标；工具卡片状态（运行中/完成/失败，失败高亮）；**停止**按钮（abort）；📋 计划模式切换；↩ 撤销本轮修改；⚙ 设置不变。
+- 服务端 `server/app.py` `/v1/chat/completions`：支持 `stream:true` 透传 SSE（`StreamingResponse` + `X-Accel-Buffering: no`，上游非 200 时以 SSE error 事件返回）。已部署。

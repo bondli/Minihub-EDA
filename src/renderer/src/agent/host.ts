@@ -1,7 +1,7 @@
 // 用途：IAgentHost 实现：读取当前 PCB、applyActions（放/移/转元件、走线、过孔、删除、设网络、改折线）、runTests、zoomTo、listLibrary。
 import type { PcbDocument, Point, Via } from '@/types/pcb'
 import type { LibraryComponent } from '@/types/library'
-import type { IAgentHost, AgentContext, AgentAction, AgentTestReport, AgentActionResult } from './types'
+import type { IAgentHost, AgentContext, AgentAction, AgentTestReport, AgentActionResult, AgentUiState } from './types'
 import { uid, pointInPolygon, dist } from '@/lib/geo'
 import { instantiateFootprint, type PcbAction } from '@/store/pcbStore'
 import { findComponent, LIBRARY } from '@/library/catalog'
@@ -12,6 +12,11 @@ export interface AgentHostOptions {
   getSelection?: () => string[]
   zoomTo?: (points: Point[]) => void
   requestRef?: (prefix: string) => string
+  /** 编辑器恢复整个文档（撤销整轮 Agent 修改用） */
+  restoreDoc?: (doc: PcbDocument) => void
+  getUiState?: () => AgentUiState
+  selectIds?: (ids: string[]) => void
+  setActiveLayer?: (layer: string) => void
 }
 
 export function createAgentHost(
@@ -20,6 +25,7 @@ export function createAgentHost(
   opts: AgentHostOptions = {}
 ): IAgentHost {
   const listeners = new Set<(doc: PcbDocument) => void>()
+  let checkpointDoc: PcbDocument | null = null
 
   const emit = (): void => {
     const d = getDoc()
@@ -153,6 +159,36 @@ export function createAgentHost(
 
     listLibrary(): LibraryComponent[] {
       return LIBRARY
+    },
+
+    checkpoint(): void {
+      // 深拷贝一份当前文档作为整轮改动的回滚点
+      try {
+        checkpointDoc = JSON.parse(JSON.stringify(getDoc())) as PcbDocument
+      } catch {
+        checkpointDoc = getDoc()
+      }
+    },
+
+    rollback(): void {
+      if (!checkpointDoc) return
+      const snap = checkpointDoc
+      checkpointDoc = null
+      if (opts.restoreDoc) opts.restoreDoc(snap)
+      else dispatch({ type: 'load', doc: snap })
+      emit()
+    },
+
+    getUiState(): AgentUiState {
+      return opts.getUiState ? opts.getUiState() : { activeLayer: 'top', grid: 0.5, mode: 'pcb' }
+    },
+
+    selectIds(ids: string[]): void {
+      if (opts.selectIds) opts.selectIds(ids)
+    },
+
+    setActiveLayer(layer: string): void {
+      if (opts.setActiveLayer) opts.setActiveLayer(layer)
     }
   }
 }

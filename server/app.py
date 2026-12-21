@@ -25,7 +25,7 @@ import httpx
 import pymysql
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 UPSTREAM_BASE = (os.environ.get('UPSTREAM_BASE_URL') or 'https://api.deepseek.com/v1').rstrip('/')
 UPSTREAM_KEY = os.environ.get('UPSTREAM_API_KEY') or os.environ.get('DEEPSEEK_API_KEY') or ''
@@ -829,9 +829,28 @@ async def chat_completions(request: Request):
         raise HTTPException(status_code=503, detail='server 未配置 UPSTREAM_API_KEY 环境变量')
     body = await _json_body(request)
     body['model'] = _model_for(body.get('model'))
-    body['stream'] = False
+    want_stream = bool(body.get('stream'))
+    body['stream'] = want_stream
     body.setdefault('temperature', 0.2)
     headers = {'Authorization': 'Bearer ' + UPSTREAM_KEY, 'Content-Type': 'application/json'}
+    if want_stream:
+        async def _sse():
+            async with httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=15.0)) as client:
+                async with client.stream('POST', UPSTREAM_BASE + '/chat/completions', json=body, headers=headers) as r:
+                    if r.status_code != 200:
+                        raw = await r.aread()
+                        txt = raw.decode('utf-8', 'replace')
+                        try:
+                            payload = json.loads(txt)
+                        except Exception:
+                            payload = {'error': {'message': txt[:300], 'type': 'upstream_error'}}
+                        yield ('data: ' + json.dumps(payload, ensure_ascii=False) + '\n\n').encode('utf-8')
+                        yield b'data: [DONE]\n\n'
+                        return
+                    async for chunk in r.aiter_bytes():
+                        if chunk:
+                            yield chunk
+        return StreamingResponse(_sse(), media_type='text/event-stream', headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0)) as client:
             r = await client.post(UPSTREAM_BASE + '/chat/completions', json=body, headers=headers)
@@ -844,7 +863,6 @@ async def chat_completions(request: Request):
             payload = {'error': {'message': r.text[:300], 'type': 'upstream_error'}}
         return JSONResponse(payload, status_code=r.status_code)
     return JSONResponse(r.json())
-
 
 if __name__ == '__main__':
     import uvicorn

@@ -1,9 +1,8 @@
-// 用途：Agent 公共类型：IAgentHost、AgentAction、上下文/测试报告/结果、对话消息、AgentConfig、工具事件。
+// 用途：Agent 公共类型：IAgentHost、AgentAction、上下文/测试报告、对话消息、AgentConfig、流式事件。
 import type { PcbDocument, Point, CopperLayer } from '@/types/pcb'
 import type { LibraryComponent } from '@/types/library'
 
-// 内置 agent 的公开接口：agent 通过 IAgentHost 读取/修改当前 PCB，
-// 不需要接触编辑器内部实现。
+// 内置 agent 的公开接口：agent 通过 IAgentHost 读取/修改当前 PCB，不需要接触编辑器内部实现。
 export type AgentAction =
   | { type: 'place-footprint'; libraryId: string; x: number; y: number; rotation?: number; ref?: string }
   | { type: 'move-footprint'; id: string; x: number; y: number }
@@ -18,6 +17,12 @@ export type AgentAction =
 export interface AgentViewport {
   center: Point
   scale: number
+}
+
+export interface AgentUiState {
+  activeLayer: string
+  grid: number
+  mode: 'pcb' | 'sch'
 }
 
 export interface AgentContext {
@@ -50,9 +55,15 @@ export interface IAgentHost {
   subscribe(listener: (doc: PcbDocument) => void): () => void
   zoomTo(points: Point[]): void
   listLibrary(): LibraryComponent[]
+  // 以下为可选能力：编辑器侧提供时，Agent 能做「撤销整轮修改 / 读当前工作层与栅格 / 选中对象 / 切换工作层」
+  checkpoint?(): void
+  rollback?(): void
+  getUiState?(): AgentUiState
+  selectIds?(ids: string[]): void
+  setActiveLayer?(layer: string): void
 }
 
-// 对话消息（OpenAI Chat Completions 兼容，后续接服务器模型直接复用）
+// 对话消息（OpenAI Chat Completions 兼容）
 export interface AgentToolCall {
   id: string
   type: 'function'
@@ -73,11 +84,20 @@ export interface AgentConfig {
 }
 
 export interface AgentToolEvent {
+  id?: string
   name: string
   args: string
   result: string
   data?: unknown
+  ok?: boolean
 }
+
+// 流式事件：面板据此实时显示文字与工具卡片状态
+export type AgentStreamEvent =
+  | { type: 'assistant-start' }
+  | { type: 'delta'; text: string }
+  | { type: 'tool-start'; id: string; name: string; args: string }
+  | { type: 'tool-end'; id: string; name: string; args: string; ok: boolean; result: string; data?: unknown }
 
 export interface AgentTurnResult {
   text: string

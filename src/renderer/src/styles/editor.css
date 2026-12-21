@@ -361,3 +361,12 @@
 .agent-input-row textarea { flex: 1; resize: none; min-height: 52px; max-height: 120px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg); color: var(--text); font: inherit; font-size: 12.5px; line-height: 1.5; }
 .agent-input-row textarea:focus { outline: none; border-color: var(--accent); }
 .agent-input-row .btn { height: 34px; flex: 0 0 auto; }
+/* Agent 面板 v2：流式光标、工具卡片状态、计划模式/撤销按钮 */
+.agent-cursor { display: inline-block; margin-left: 2px; color: var(--accent); animation: agentBlink 1s steps(2, start) infinite; }
+@keyframes agentBlink { to { visibility: hidden; } }
+.agent-tool.tool-error { border-style: solid; border-color: var(--danger); }
+.agent-tool.tool-running { border-style: solid; border-color: var(--accent); }
+.agent-tool-state { margin-left: 6px; font-size: 11px; color: var(--text-faint); }
+.agent-chip.active { color: var(--accent); border-color: var(--accent); background: rgba(108, 140, 255, 0.12); }
+.agent-chip.rollback { color: var(--danger); border-color: var(--danger); }
+.agent-input-row .btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }

@@ -1,8 +1,11 @@
-// 用途：Agent 的 18 个工具定义（OpenAI function schema）+ executeTool 执行器（摘要/元件/走线/网络/库搜索/放置/移动/删除/定位等）。
+// 用途：Agent 工具注册表（OpenAI function schema + 只读/修改标记）+ executeTool 执行器。
+// 约定：每个工具返回 { text: JSON, data?, ok? }；失败返回 { ok:false, error } 而不是抛异常。
 import type { PcbDocument, Point } from '@/types/pcb'
-import type { IAgentHost, AgentAction, AgentTestReport } from './types'
+import type { IAgentHost, AgentAction, AgentTestReport, AgentActionResult } from './types'
 import { padWorldPosition } from '@/editor/tools'
 import { pointToSegDist } from '@/lib/geo'
+import { layersOf } from '@/types/layers'
+import { runDrc } from './drc'
 
 export interface AgentToolDef {
   type: 'function'
@@ -16,16 +19,20 @@ export interface AgentToolDef {
 export interface AgentToolResult {
   text: string
   data?: unknown
+  ok?: boolean
 }
 
 const num = (v: number): number => Math.round(v * 1000) / 1000
+const pt = { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] }
+const ptArr = { type: 'array', items: pt }
+const strArr = { type: 'array', items: { type: 'string' } }
 
 export const AGENT_TOOLS: AgentToolDef[] = [
   {
     type: 'function',
     function: {
       name: 'get_board_summary',
-      description: '读取当前 PCB 的概况：板名、元件/走线/过孔数量、板框尺寸、网络列表、规则、当前选中对象。',
+      description: '读取当前 PCB 概况：板名、板框包围盒与尺寸、铜层层数与当前工作层/网格、元件/走线/过孔/铜区/钻孔数量、网络名、设计规则、当前选中对象 id。',
       parameters: { type: 'object', properties: {} }
     }
   },
@@ -33,16 +40,24 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     type: 'function',
     function: {
       name: 'list_components',
-      description: '列出当前 PCB 上所有元件：位号 ref、值 value、库 id、坐标、旋转角度、每个焊盘的 id、编号、网络、世界坐标 world(x,y)、尺寸、孔径。',
-      parameters: { type: 'object', properties: {} }
+      description: '列出当前 PCB 上的元件：位号 ref、值 value、库 id、坐标、旋转角度、每个焊盘的 id、编号、网络、世界坐标 world(x,y)、尺寸、孔径。可用 query 过滤（匹配位号/值/库 id）。',
+      parameters: { type: 'object', properties: { query: { type: 'string' } } }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_component',
+      description: '读取单个元件的完整信息（位号或 id 均可）：坐标、旋转、库 id、所有焊盘的世界坐标/网络/尺寸/孔径。',
+      parameters: { type: 'object', properties: { ref: { type: 'string' } }, required: ['ref'] }
     }
   },
   {
     type: 'function',
     function: {
       name: 'list_traces',
-      description: '列出所有走线：id、net、layer、width、完整折线坐标 points（mm）。查看/修改/删除走线前先用它拿 id 与坐标。',
-      parameters: { type: 'object', properties: {} }
+      description: '列出走线：id、net、layer、width、完整折线坐标 points（mm）。可用 net / layer 过滤。修改或删除走线前先用它拿 id 与坐标。',
+      parameters: { type: 'object', properties: { net: { type: 'string' }, layer: { type: 'string' } } }
     }
   },
   {
@@ -57,27 +72,63 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     type: 'function',
     function: {
       name: 'list_nets',
-      description: '按网络汇总连接：每个 net 下的焊盘（位号.引脚）、走线 id、过孔 id，以及没标网络的焊盘/走线数量。',
+      description: '按网络汇总连接：每个 net 下的焊盘（位号.引脚）、走线 id、过孔 id，以及没标网络的焊盘/走线/过孔数量。',
       parameters: { type: 'object', properties: {} }
     }
   },
   {
     type: 'function',
     function: {
+      name: 'run_design_tests',
+      description: '对当前 PCB 做设计检查（DRC）：板框缺失、元件/走线出板框、线宽、悬空走线端点、同层走线间距、走线与焊盘间距、有网络未布线的焊盘。返回 ok 与 findings（severity: info/warn/error, message, ids）。',
+      parameters: { type: 'object', properties: {} }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'search_library',
+      description: '按名字/类别/关键字搜索元件库，返回可用的 libraryId（放置元件时用）。空字符串返回前 10 个。',
+      parameters: { type: 'object', properties: { query: { type: 'string', description: '关键字，如 电阻 / LED / SOIC / 排针' } }, required: ['query'] }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'zoom_to',
+      description: '把编辑器视图定位到指定对象上：refs 列表（位号/走线 id/网络名）或 all=true 或 points 坐标。只影响视图，不改数据。',
+      parameters: { type: 'object', properties: { refs: strArr, all: { type: 'boolean' }, points: ptArr } }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'select_objects',
+      description: '在编辑器里选中对象：targets 可写位号（R1）、走线 id、过孔 id、或 "net:<网络名>"（选中该网络的所有走线）。用于让用户看到 Agent 关注的对象。',
+      parameters: { type: 'object', properties: { targets: strArr }, required: ['targets'] }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'set_active_layer',
+      description: '切换编辑器当前工作铜层（top / bottom / inner1 / inner2 …，必须是板子已有的层）。',
+      parameters: { type: 'object', properties: { layer: { type: 'string' } }, required: ['layer'] }
+    }
+  },
+  {
+    type: 'function',
+    function: {
       name: 'set_net_targets',
-      description: '给一批对象设置网络 net。targets 可写："R1.2"（位号.引脚）、"via:<id>"、"trace:<id>"、对象 id、或 "net:旧网络名"（把该网络下所有焊盘/走线/过孔改名）。',
-      parameters: {
-        type: 'object',
-        properties: { targets: { type: 'array', items: { type: 'string' } }, net: { type: 'string' } },
-        required: ['targets', 'net']
-      }
+      description: '给一批对象设置网络 net。targets 可写："R1.2"（位号.引脚）、"via:<id>"、"trace:<id>"、对象 id、或 "net:<旧网络名>"（把该网络下所有焊盘/走线/过孔改名）。',
+      parameters: { type: 'object', properties: { targets: strArr, net: { type: 'string' } }, required: ['targets', 'net'] }
     }
   },
   {
     type: 'function',
     function: {
       name: 'auto_assign_nets',
-      description: '自动补全网络：走线端点落在焊盘上时把走线的 net 写到焊盘；焊盘有 net 而走线没 net 且只接触一个 net 时写给走线；过孔落在走线上则跟随走线 net。修复“焊盘没有网络”的 DRC 误报/断连判断。',
+      description: '自动补全网络：走线端点落在焊盘上时把走线的 net 写到焊盘；焊盘有 net 而走线没 net 且只接触一个 net 时写给走线；过孔落在走线上则跟随走线 net。',
       parameters: { type: 'object', properties: {} }
     }
   },
@@ -86,11 +137,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     function: {
       name: 'move_trace',
       description: '整体平移一条走线：traceId + dx,dy（mm）。',
-      parameters: {
-        type: 'object',
-        properties: { traceId: { type: 'string' }, dx: { type: 'number' }, dy: { type: 'number' } },
-        required: ['traceId', 'dx', 'dy']
-      }
+      parameters: { type: 'object', properties: { traceId: { type: 'string' }, dx: { type: 'number' }, dy: { type: 'number' } }, required: ['traceId', 'dx', 'dy'] }
     }
   },
   {
@@ -98,41 +145,22 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     function: {
       name: 'set_trace_points',
       description: '整条改写一条走线的折线坐标（points 至少 2 个点，mm），用来改道/拉直/重新布线。',
-      parameters: {
-        type: 'object',
-        properties: {
-          traceId: { type: 'string' },
-          points: { type: 'array', items: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] } }
-        },
-        required: ['traceId', 'points']
-      }
+      parameters: { type: 'object', properties: { traceId: { type: 'string' }, points: ptArr }, required: ['traceId', 'points'] }
     }
   },
   {
     type: 'function',
     function: {
-      name: 'run_design_tests',
-      description: '对当前 PCB 做设计检查（DRC 类测试）：板框缺失、元件/走线出板框、线宽、悬空走线端点、同层走线间距、走线与焊盘间距、有网络未布线的焊盘。返回 ok 与 findings（severity: info/warn/error, message, ids）。',
-      parameters: { type: 'object', properties: {} }
-    }
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'search_library',
-      description: '按名字/类别/关键字搜索元件库，返回可用的 libraryId（放置元件时用）。',
-      parameters: {
-        type: 'object',
-        properties: { query: { type: 'string', description: '关键字，如 电阻 / LED / SOIC / 排针' } },
-        required: ['query']
-      }
+      name: 'set_trace_point',
+      description: '把某条走线的第 index 个节点移动到 (x, y) mm（index 从 0 开始；0 是锁定起点，不能改）。先用 list_traces 看 points 数组。',
+      parameters: { type: 'object', properties: { traceId: { type: 'string' }, index: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' } }, required: ['traceId', 'index', 'x', 'y'] }
     }
   },
   {
     type: 'function',
     function: {
       name: 'place_component',
-      description: '在 PCB 上放置一个元件（封装）。坐标单位 mm，原点在板框左上、Y 轴向下。',
+      description: '在 PCB 上放置一个元件（封装）。坐标单位 mm，原点在板框左上、Y 轴向下。先用 search_library 查 libraryId。',
       parameters: {
         type: 'object',
         properties: {
@@ -151,41 +179,25 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     function: {
       name: 'move_component',
       description: '把指定元件（按位号 ref 或 id）移动到新坐标 (x, y) mm。',
-      parameters: {
-        type: 'object',
-        properties: { ref: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } },
-        required: ['ref', 'x', 'y']
-      }
+      parameters: { type: 'object', properties: { ref: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } }, required: ['ref', 'x', 'y'] }
     }
   },
   {
     type: 'function',
     function: {
       name: 'rotate_component',
-      description: '把指定元件（位号 ref）旋转 delta 度。',
-      parameters: {
-        type: 'object',
-        properties: { ref: { type: 'string' }, delta: { type: 'number', description: '默认 90' } },
-        required: ['ref']
-      }
+      description: '把指定元件（位号 ref）旋转 delta 度（默认 90）。',
+      parameters: { type: 'object', properties: { ref: { type: 'string' }, delta: { type: 'number' } }, required: ['ref'] }
     }
   },
   {
     type: 'function',
     function: {
       name: 'add_trace',
-      description: '添加一条走线（折线）。points 为坐标数组 mm（至少 2 个点），可带 net、layer(top/bottom)、width(mm)。',
+      description: '添加一条走线（折线）。points 为坐标数组 mm（至少 2 个点），可带 net、layer(top/bottom/inner1…)、width(mm)。',
       parameters: {
         type: 'object',
-        properties: {
-          net: { type: 'string' },
-          layer: { type: 'string', description: '铜层：top / bottom / inner1 / inner2 ...（见 layersOf）' },
-          width: { type: 'number' },
-          points: {
-            type: 'array',
-            items: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] }
-          }
-        },
+        properties: { net: { type: 'string' }, layer: { type: 'string', description: '铜层：top / bottom / inner1 / inner2 …' }, width: { type: 'number' }, points: ptArr },
         required: ['points']
       }
     }
@@ -194,12 +206,8 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     type: 'function',
     function: {
       name: 'add_via',
-      description: '在 (x, y) mm 处放过孔，可指定 net。',
-      parameters: {
-        type: 'object',
-        properties: { x: { type: 'number' }, y: { type: 'number' }, net: { type: 'string' } },
-        required: ['x', 'y']
-      }
+      description: '在 (x, y) mm 处放过孔，可指定 net（以及可选的 drill / diameter，mm，默认取规则值）。',
+      parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, net: { type: 'string' }, drill: { type: 'number' }, diameter: { type: 'number' } }, required: ['x', 'y'] }
     }
   },
   {
@@ -207,41 +215,27 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     function: {
       name: 'delete_objects',
       description: '删除对象。targets 可写元件位号（如 R1）、走线 id、过孔 id、网络名、selected（当前选中）或 dangling-traces（所有悬空走线）。',
-      parameters: {
-        type: 'object',
-        properties: { targets: { type: 'array', items: { type: 'string' } } },
-        required: ['targets']
-      }
-    }
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'zoom_to',
-      description: '把编辑器视图定位到指定对象上：refs 列表（位号/走线 id）或 all=true 或 points 坐标。',
-      parameters: {
-        type: 'object',
-        properties: {
-          refs: { type: 'array', items: { type: 'string' } },
-          all: { type: 'boolean' },
-          points: { type: 'array', items: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } } } }
-        }
-      }
-    }
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'set_trace_point',
-      description: '把某条走线的第 index 个节点移动到 (x, y) mm（index 从 0 开始，0 是锁定的起点；先用 list_traces 看 points 数组）。',
-      parameters: {
-        type: 'object',
-        properties: { traceId: { type: 'string' }, index: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' } },
-        required: ['traceId', 'index', 'x', 'y']
-      }
+      parameters: { type: 'object', properties: { targets: strArr }, required: ['targets'] }
     }
   }
 ]
+
+// 只读工具：只查询/定位，不改动 PCB 数据（计划模式下也允许调用）
+const READ_ONLY_TOOLS = new Set(['get_board_summary', 'list_components', 'get_component', 'list_traces', 'list_vias', 'list_nets', 'run_design_tests', 'search_library', 'zoom_to'])
+export function isReadOnlyTool(name: string): boolean {
+  return READ_ONLY_TOOLS.has(name)
+}
+export function toolNames(): string[] {
+  return AGENT_TOOLS.map((t) => t.function.name)
+}
+
+function ok(data: Record<string, unknown>): AgentToolResult {
+  return { text: JSON.stringify({ ok: true, ...data }), data: { ok: true, ...data }, ok: true }
+}
+function fail(error: string, extra?: Record<string, unknown> | AgentActionResult): AgentToolResult {
+  const data = { ok: false, error, ...(extra || {}) }
+  return { text: JSON.stringify(data), data, ok: false }
+}
 
 function boardBBox(doc: PcbDocument): { minX: number; minY: number; maxX: number; maxY: number } | null {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
@@ -258,18 +252,23 @@ export function buildSummary(host: IAgentHost): Record<string, unknown> {
   const ctx = host.getContext()
   const doc = ctx.doc
   const bbox = boardBBox(doc)
+  const ui = host.getUiState ? host.getUiState() : { activeLayer: 'top', grid: 0.5, mode: 'pcb' as const }
   const nets = new Set<string>()
   for (const t of doc.traces) if (t.net) nets.add(t.net)
   for (const f of doc.footprints) for (const p of f.pads) if (p.net) nets.add(p.net)
   for (const v of doc.vias) if (v.net) nets.add(v.net)
   return {
     name: doc.name,
+    layers: layersOf(doc),
+    activeLayer: ui.activeLayer,
+    grid: ui.grid,
     counts: {
       footprints: doc.footprints.length,
       traces: doc.traces.length,
       vias: doc.vias.length,
       copperRegions: Object.values(doc.copper).reduce((s, arr) => s + (Array.isArray(arr) ? arr.length : 0), 0),
-      outlinePolygons: doc.outline.length
+      outlinePolygons: doc.outline.length,
+      drills: (doc.drills ?? []).length
     },
     board: bbox ? { width: num(bbox.maxX - bbox.minX), height: num(bbox.maxY - bbox.minY), x: num(bbox.minX), y: num(bbox.minY) } : null,
     nets: [...nets],
@@ -318,39 +317,58 @@ export function searchLibrary(host: IAgentHost, query: string): Record<string, u
   }))
 }
 
+function componentOut(doc: PcbDocument, f: PcbDocument['footprints'][number]): Record<string, unknown> {
+  return {
+    id: f.id, ref: f.ref, value: f.value, libraryId: f.libraryId ?? null,
+    x: num(f.x), y: num(f.y), rotation: f.rotation,
+    pads: f.pads.map((p) => {
+      const w = padWorldPosition(f, p)
+      return { id: p.id, pin: p.pin ?? '', net: p.net ?? null, world: { x: num(w.x), y: num(w.y) }, w: p.w, h: p.h, drill: p.drill ?? null }
+    })
+  }
+}
+
+function awaitTests(host: IAgentHost): AgentTestReport {
+  return runDrc(host.getContext().doc)
+}
+
 export function executeTool(host: IAgentHost, name: string, rawArgs: unknown): AgentToolResult {
+  try {
+    return runTool(host, name, rawArgs)
+  } catch (e) {
+    return fail('工具 ' + name + ' 执行异常：' + (e instanceof Error ? e.message : String(e)))
+  }
+}
+
+function runTool(host: IAgentHost, name: string, rawArgs: unknown): AgentToolResult {
   const args = (rawArgs && typeof rawArgs === 'object' ? rawArgs : {}) as Record<string, unknown>
   const doc = host.getContext().doc
   switch (name) {
-    case 'get_board_summary': {
-      const s = buildSummary(host)
-      return { text: JSON.stringify(s), data: s }
-    }
+    case 'get_board_summary':
+      return ok(buildSummary(host))
     case 'list_components': {
-      const list = doc.footprints.map((f) => ({
-        id: f.id, ref: f.ref, value: f.value, libraryId: f.libraryId ?? null,
-        x: f.x, y: f.y, rotation: f.rotation,
-        pads: f.pads.map((p) => {
-          const w = padWorldPosition(f, p)
-          return { id: p.id, pin: p.pin ?? '', net: p.net ?? null, world: { x: num(w.x), y: num(w.y) }, w: p.w, h: p.h, drill: p.drill ?? null }
-        })
-      }))
-      const out = { components: list }
-      return { text: JSON.stringify(out), data: out }
+      const q = String(args.query ?? '').trim().toLowerCase()
+      const list = doc.footprints
+        .filter((f) => !q || f.ref.toLowerCase().includes(q) || (f.value ?? '').toLowerCase().includes(q) || (f.libraryId ?? '').toLowerCase().includes(q))
+        .map((f) => componentOut(doc, f))
+      return ok({ components: list })
+    }
+    case 'get_component': {
+      const key = String(args.ref ?? '').trim()
+      const f = doc.footprints.find((x) => x.ref.toLowerCase() === key.toLowerCase() || x.id === key)
+      if (!f) return fail('找不到元件 ' + key + '（可用 list_components 查看所有位号）')
+      return ok({ component: componentOut(doc, f) })
     }
     case 'list_traces': {
-      const list = doc.traces.map((t) => ({
-        id: t.id, net: t.net, layer: t.layer, width: t.width,
-        points: t.points.map((p) => ({ x: num(p.x), y: num(p.y) }))
-      }))
-      const out = { traces: list }
-      return { text: JSON.stringify(out), data: out }
+      const fnet = typeof args.net === 'string' && args.net.trim() ? args.net.trim() : ''
+      const flayer = typeof args.layer === 'string' && args.layer.trim() ? args.layer.trim() : ''
+      const list = doc.traces
+        .filter((t) => (!fnet || t.net === fnet) && (!flayer || t.layer === flayer))
+        .map((t) => ({ id: t.id, net: t.net, layer: t.layer, width: t.width, points: t.points.map((p) => ({ x: num(p.x), y: num(p.y) })) }))
+      return ok({ traces: list })
     }
-    case 'list_vias': {
-      const list = doc.vias.map((v) => ({ id: v.id, net: v.net, x: num(v.x), y: num(v.y), drill: v.drill, diameter: v.diameter }))
-      const out = { vias: list }
-      return { text: JSON.stringify(out), data: out }
-    }
+    case 'list_vias':
+      return ok({ vias: doc.vias.map((v) => ({ id: v.id, net: v.net, x: num(v.x), y: num(v.y), drill: v.drill, diameter: v.diameter })) })
     case 'list_nets': {
       const map = new Map<string, { net: string; pads: string[]; traces: string[]; vias: string[] }>()
       const get = (n: string): { net: string; pads: string[]; traces: string[]; vias: string[] } => {
@@ -366,10 +384,76 @@ export function executeTool(host: IAgentHost, name: string, rawArgs: unknown): A
           else padsNoNet++
         })
       }
-      for (const t of doc.traces) { if (t.net) get(t.net).traces.push(t.id) }
-      for (const v of doc.vias) { if (v.net) get(v.net).vias.push(v.id) }
-      const out = { nets: [...map.values()], padsWithoutNet: padsNoNet, tracesWithoutNet: doc.traces.filter((t) => !t.net).length, viasWithoutNet: doc.vias.filter((v) => !v.net).length }
-      return { text: JSON.stringify(out), data: out }
+      for (const t of doc.traces) if (t.net) get(t.net).traces.push(t.id)
+      for (const v of doc.vias) if (v.net) get(v.net).vias.push(v.id)
+      return ok({ nets: [...map.values()], padsWithoutNet: padsNoNet, tracesWithoutNet: doc.traces.filter((t) => !t.net).length, viasWithoutNet: doc.vias.filter((v) => !v.net).length })
+    }
+    case 'run_design_tests': {
+      const report = awaitTests(host)
+      return { text: JSON.stringify(report), data: report, ok: report.ok }
+    }
+    case 'search_library': {
+      const res = searchLibrary(host, String(args.query ?? ''))
+      return { text: JSON.stringify({ results: res }), data: res, ok: true }
+    }
+    case 'zoom_to': {
+      const pts: Point[] = []
+      const refs = Array.isArray(args.refs) ? (args.refs as string[]) : []
+      for (const r of refs) {
+        const fp = findFootprintByRef(host, r)
+        if (fp) {
+          const f = doc.footprints.find((x) => x.id === fp.id)
+          if (f) {
+            pts.push({ x: f.x, y: f.y })
+            for (const p of f.pads) pts.push({ x: f.x + p.x, y: f.y + p.y })
+          }
+          continue
+        }
+        const tr = doc.traces.find((t) => t.id === r || t.net === r)
+        if (tr) pts.push(...tr.points)
+        const via = doc.vias.find((v) => v.id === r)
+        if (via) pts.push({ x: via.x, y: via.y })
+      }
+      if (args.all) {
+        for (const f of doc.footprints) pts.push({ x: f.x, y: f.y })
+        for (const t of doc.traces) pts.push(...t.points)
+        for (const v of doc.vias) pts.push({ x: v.x, y: v.y })
+      }
+      if (Array.isArray(args.points)) for (const p of args.points as Point[]) pts.push(p)
+      if (pts.length === 0) return fail('没有可定位的点：请给 refs / all=true / points')
+      host.zoomTo(pts)
+      return ok({ zoomedPoints: pts.length })
+    }
+    case 'select_objects': {
+      if (!host.selectIds) return fail('当前编辑器不支持选中对象')
+      const targets = Array.isArray(args.targets) ? (args.targets as string[]) : []
+      const ids: string[] = []
+      const notes: string[] = []
+      for (const raw of targets) {
+        const t = String(raw).trim()
+        if (!t) continue
+        if (t === 'selected') continue
+        const fp = findFootprintByRef(host, t)
+        if (fp) { ids.push(fp.id); continue }
+        if (doc.traces.some((tr) => tr.id === t)) { ids.push(t); continue }
+        if (doc.vias.some((v) => v.id === t)) { ids.push(t); continue }
+        if (t.startsWith('net:')) {
+          const n = t.slice(4)
+          const tr = doc.traces.filter((x) => x.net === n).map((x) => x.id)
+          if (tr.length) { ids.push(...tr); continue }
+        }
+        notes.push('找不到对象 ' + t)
+      }
+      host.selectIds(ids)
+      return ok({ selected: ids, notes, count: ids.length })
+    }
+    case 'set_active_layer': {
+      if (!host.setActiveLayer) return fail('当前编辑器不支持切换工作层')
+      const layer = String(args.layer ?? '').trim()
+      const stack = layersOf(doc)
+      if (!stack.includes(layer)) return fail('没有铜层 ' + layer + '，可用层：' + stack.join(' / '))
+      host.setActiveLayer(layer)
+      return ok({ activeLayer: layer })
     }
     case 'set_net_targets': {
       const targets = Array.isArray(args.targets) ? (args.targets as string[]) : []
@@ -406,10 +490,10 @@ export function executeTool(host: IAgentHost, name: string, rawArgs: unknown): A
         if (Object.values(doc.copper).some((arr) => arr.some((r) => r.id === t))) { add('copper', t); continue }
         notes.push('找不到 ' + t)
       }
-      if (actions.length === 0) return { text: JSON.stringify({ ok: false, applied: [], notes }), data: { ok: false, applied: [], notes } }
+      if (actions.length === 0) return fail('没有任何对象被设置网络（' + notes.join('；') + '）', { applied: [], notes })
       const r = host.applyActions(actions)
-      const out = { ok: r.errors.length === 0, applied: r.applied, errors: r.errors, notes, net, count: actions.length }
-      return { text: JSON.stringify(out), data: out }
+      if (r.errors.length) return fail(r.errors.join('；'), { applied: r.applied, errors: r.errors, notes, count: actions.length })
+      return ok({ applied: r.applied, notes, net, count: actions.length })
     }
     case 'auto_assign_nets': {
       const actions: AgentAction[] = []
@@ -431,26 +515,22 @@ export function executeTool(host: IAgentHost, name: string, rawArgs: unknown): A
         }
         if (tr.net) {
           for (const pi of touch) {
-            if (!pi.pad.net) {
-              if (!padHasAction.has(pi.pad.id)) {
-                padHasAction.add(pi.pad.id)
-                actions.push({ type: 'set-net', target: 'pad', id: pi.pad.id, net: tr.net })
-              }
-            } else if (pi.pad.net !== tr.net) {
+            if (!pi.pad.net && !padHasAction.has(pi.pad.id)) {
+              padHasAction.add(pi.pad.id)
+              actions.push({ type: 'set-net', target: 'pad', id: pi.pad.id, net: tr.net })
+            } else if (pi.pad.net && pi.pad.net !== tr.net) {
               conflicts.push(tr.id + ' (' + tr.net + ') 端点落在 ' + pi.label + '（net ' + pi.pad.net + '）上，未改动')
             }
           }
         } else {
-          const nets = [...new Set(touch.filter((pi) => pi.pad.net && !padHasAction.has(pi.pad.id) || (pi.pad.net && padHasAction.has(pi.pad.id))).map((pi) => pi.pad.net as string))]
-          const assigned = touch.map((pi) => padHasAction.has(pi.pad.id) ? (actions.find((a) => a.type === 'set-net' && a.id === pi.pad.id) as { net?: string } | undefined)?.net ?? pi.pad.net : pi.pad.net).filter(Boolean) as string[]
-          const uniq = [...new Set(assigned.length ? assigned : nets)]
+          const assigned = touch.map((pi) => pi.pad.net).filter(Boolean) as string[]
+          const uniq = [...new Set(assigned)]
           if (uniq.length === 1) {
             actions.push({ type: 'set-net', target: 'trace', id: tr.id, net: uniq[0] })
             traceNetOverride.set(tr.id, uniq[0])
           }
         }
       }
-      // vias follow trace net when sitting on a trace
       for (const v of doc.vias) {
         if (v.net) continue
         let found: string | null = null
@@ -465,76 +545,78 @@ export function executeTool(host: IAgentHost, name: string, rawArgs: unknown): A
         }
         if (found) actions.push({ type: 'set-net', target: 'via', id: v.id, net: found })
       }
-      if (actions.length === 0) {
-        const out = { ok: true, applied: [], conflicts, note: '没有需要补全的网络' }
-        return { text: JSON.stringify(out), data: out }
-      }
+      if (actions.length === 0) return ok({ applied: [], conflicts, note: '没有需要补全的网络' })
       const r = host.applyActions(actions)
-      const out = { ok: r.errors.length === 0, applied: r.applied, errors: r.errors, conflicts, count: actions.length }
-      return { text: JSON.stringify(out), data: out }
+      if (r.errors.length) return fail(r.errors.join('；'), { applied: r.applied, conflicts, count: actions.length })
+      return ok({ applied: r.applied, conflicts, count: actions.length })
     }
     case 'move_trace': {
       const tr = doc.traces.find((t) => t.id === String(args.traceId ?? ''))
-      if (!tr) return { text: '找不到走线 ' + String(args.traceId ?? '') }
+      if (!tr) return fail('找不到走线 ' + String(args.traceId ?? '') + '（先用 list_traces 查看 id）')
       const dx = Number(args.dx) || 0, dy = Number(args.dy) || 0
       const pts = tr.points.map((p) => ({ x: num(p.x + dx), y: num(p.y + dy) }))
       const r = host.applyActions([{ type: 'set-trace-points', id: tr.id, points: pts }])
-      return { text: JSON.stringify({ ok: r.errors.length === 0, applied: r.applied, errors: r.errors }), data: r }
+      return r.errors.length ? fail(r.errors.join('；'), r) : ok({ applied: r.applied, traceId: tr.id })
     }
     case 'set_trace_points': {
       const points = Array.isArray(args.points) ? (args.points as Point[]) : []
       const r = host.applyActions([{ type: 'set-trace-points', id: String(args.traceId ?? ''), points }])
-      return { text: JSON.stringify({ ok: r.errors.length === 0, applied: r.applied, errors: r.errors }), data: r }
+      return r.errors.length ? fail(r.errors.join('；'), r) : ok({ applied: r.applied })
     }
-    case 'run_design_tests': {
-      const report = awaitTests(host)
-      return { text: JSON.stringify(report), data: report }
-    }
-    case 'search_library': {
-      const res = searchLibrary(host, String(args.query ?? ''))
-      return { text: JSON.stringify({ results: res }), data: res }
+    case 'set_trace_point': {
+      const r = host.applyActions([{ type: 'set-trace-point', id: String(args.traceId ?? ''), index: Number(args.index) || 0, point: { x: Number(args.x) || 0, y: Number(args.y) || 0 } }])
+      return r.errors.length ? fail(r.errors.join('；'), r) : ok({ applied: r.applied })
     }
     case 'place_component': {
       const lib = host.listLibrary().find((c) => c.id === String(args.libraryId ?? ''))
-      if (!lib) return { text: '放置失败：元件库没有 ' + String(args.libraryId ?? '') + '，请先用 search_library 查 libraryId' }
+      if (!lib) return fail('元件库没有 ' + String(args.libraryId ?? '') + '，请先用 search_library 查 libraryId')
       const ref = args.ref && String(args.ref).trim() ? String(args.ref).trim() : nextRef(host, lib.refPrefix)
-      const act: AgentAction = {
-        type: 'place-footprint', libraryId: lib.id,
-        x: Number(args.x) || 0, y: Number(args.y) || 0,
-        rotation: typeof args.rotation === 'number' ? args.rotation : 0,
-        ref
-      }
+      const x = Number(args.x), y = Number(args.y)
+      if (!isFinite(x) || !isFinite(y)) return fail('place_component 需要数值坐标 x, y（mm）')
+      const act: AgentAction = { type: 'place-footprint', libraryId: lib.id, x, y, rotation: typeof args.rotation === 'number' ? args.rotation : 0, ref }
       const r = host.applyActions([act])
-      const out = { ok: r.errors.length === 0, ref, libraryId: lib.id, applied: r.applied, errors: r.errors }
-      return { text: JSON.stringify(out), data: out }
+      if (r.errors.length) return fail(r.errors.join('；'), { ref, errors: r.errors })
+      return ok({ ref, libraryId: lib.id, applied: r.applied })
     }
     case 'move_component': {
       const fp = findFootprintByRef(host, String(args.ref ?? ''))
-      if (!fp) return { text: '移动失败：找不到元件 ' + String(args.ref ?? '') }
-      const r = host.applyActions([{ type: 'move-footprint', id: fp.id, x: Number(args.x) || 0, y: Number(args.y) || 0 }])
-      return { text: JSON.stringify({ ok: r.errors.length === 0, applied: r.applied, errors: r.errors }), data: r }
+      if (!fp) return fail('找不到元件 ' + String(args.ref ?? '') + '（位号如 R1）')
+      const x = Number(args.x), y = Number(args.y)
+      if (!isFinite(x) || !isFinite(y)) return fail('move_component 需要数值坐标 x, y（mm）')
+      const r = host.applyActions([{ type: 'move-footprint', id: fp.id, x, y }])
+      return r.errors.length ? fail(r.errors.join('；'), r) : ok({ applied: r.applied, ref: fp.ref, x, y })
     }
     case 'rotate_component': {
       const fp = findFootprintByRef(host, String(args.ref ?? ''))
-      if (!fp) return { text: '旋转失败：找不到元件 ' + String(args.ref ?? '') }
+      if (!fp) return fail('找不到元件 ' + String(args.ref ?? '') + '（位号如 R1）')
       const delta = typeof args.delta === 'number' ? args.delta : 90
       const r = host.applyActions([{ type: 'rotate-footprint', id: fp.id, delta }])
-      return { text: JSON.stringify({ ok: r.errors.length === 0, applied: r.applied, errors: r.errors }), data: r }
+      return r.errors.length ? fail(r.errors.join('；'), r) : ok({ applied: r.applied, ref: fp.ref, delta })
     }
     case 'add_trace': {
       const points = Array.isArray(args.points) ? (args.points as Point[]) : []
+      if (points.length < 2) return fail('add_trace 需要至少 2 个点的 points 数组')
+      const bad = points.some((p) => !p || typeof p.x !== 'number' || typeof p.y !== 'number' || !isFinite(p.x) || !isFinite(p.y))
+      if (bad) return fail('points 里的每个点都要有数值 x、y')
       const r = host.applyActions([{
         type: 'add-trace',
-        net: typeof args.net === 'string' ? args.net : undefined,
+        net: typeof args.net === 'string' && args.net.trim() ? args.net.trim() : undefined,
         layer: typeof args.layer === 'string' && args.layer.trim() ? args.layer.trim() : 'top',
-        width: typeof args.width === 'number' ? args.width : undefined,
+        width: typeof args.width === 'number' && args.width > 0 ? args.width : undefined,
         points
       }])
-      return { text: JSON.stringify({ ok: r.errors.length === 0, applied: r.applied, errors: r.errors }), data: r }
+      return r.errors.length ? fail(r.errors.join('；'), r) : ok({ applied: r.applied })
     }
     case 'add_via': {
-      const r = host.applyActions([{ type: 'add-via', x: Number(args.x) || 0, y: Number(args.y) || 0, net: typeof args.net === 'string' ? args.net : undefined }])
-      return { text: JSON.stringify({ ok: r.errors.length === 0, applied: r.applied, errors: r.errors }), data: r }
+      const r = host.applyActions([{
+        type: 'add-via',
+        x: Number(args.x) || 0,
+        y: Number(args.y) || 0,
+        net: typeof args.net === 'string' && args.net.trim() ? args.net.trim() : undefined,
+        drill: typeof args.drill === 'number' && args.drill > 0 ? args.drill : undefined,
+        diameter: typeof args.diameter === 'number' && args.diameter > 0 ? args.diameter : undefined
+      }])
+      return r.errors.length ? fail(r.errors.join('；'), r) : ok({ applied: r.applied })
     }
     case 'delete_objects': {
       const targets = Array.isArray(args.targets) ? (args.targets as string[]) : []
@@ -544,16 +626,11 @@ export function executeTool(host: IAgentHost, name: string, rawArgs: unknown): A
       for (const tRaw of targets) {
         const t = String(tRaw).trim()
         if (!t) continue
-        if (t === 'selected') {
-          for (const id of ctx.selection) ids.add(id)
-          continue
-        }
+        if (t === 'selected') { for (const id of ctx.selection) ids.add(id); continue }
         if (t === 'dangling-traces') {
           const rep = awaitTests(host)
           for (const f of rep.findings) {
-            if (f.message.includes('悬空')) {
-              for (const id of f.ids) if (doc.traces.some((tr) => tr.id === id)) ids.add(id)
-            }
+            if (f.message.includes('悬空')) for (const id of f.ids) if (doc.traces.some((tr) => tr.id === id)) ids.add(id)
           }
           continue
         }
@@ -565,54 +642,12 @@ export function executeTool(host: IAgentHost, name: string, rawArgs: unknown): A
         if (byNet.length > 0) { for (const id of byNet) ids.add(id); continue }
         notes.push('找不到对象 ' + t)
       }
-      if (ids.size === 0) return { text: JSON.stringify({ ok: false, deleted: 0, notes }) }
+      if (ids.size === 0) return fail('没有可删除的对象（' + notes.join('；') + '）', { deleted: 0, notes })
       const r = host.applyActions([{ type: 'delete', ids: [...ids] }])
-      const out = { ok: r.errors.length === 0, deleted: ids.size, applied: r.applied, errors: r.errors, notes }
-      return { text: JSON.stringify(out), data: out }
-    }
-    case 'zoom_to': {
-      const pts: Point[] = []
-      const refs = Array.isArray(args.refs) ? (args.refs as string[]) : []
-      for (const r of refs) {
-        const fp = findFootprintByRef(host, r)
-        if (fp) {
-          const f = doc.footprints.find((x) => x.id === fp.id)
-          if (f) {
-            pts.push({ x: f.x, y: f.y })
-            for (const p of f.pads) pts.push({ x: f.x + p.x, y: f.y + p.y })
-          }
-          continue
-        }
-        const tr = doc.traces.find((t) => t.id === r || t.net === r)
-        if (tr) pts.push(...tr.points)
-        const via = doc.vias.find((v) => v.id === r)
-        if (via) pts.push({ x: via.x, y: via.y })
-      }
-      if (args.all) {
-        for (const f of doc.footprints) pts.push({ x: f.x, y: f.y })
-        for (const t of doc.traces) pts.push(...t.points)
-        for (const v of doc.vias) pts.push({ x: v.x, y: v.y })
-      }
-      if (Array.isArray(args.points)) for (const p of args.points as Point[]) pts.push(p)
-      if (pts.length === 0) return { text: '没有可定位的点' }
-      host.zoomTo(pts)
-      return { text: '已把视图定位到 ' + pts.length + ' 个点' }
-    }
-    case 'set_trace_point': {
-      const r = host.applyActions([{
-        type: 'set-trace-point', id: String(args.traceId ?? ''), index: Number(args.index) || 0,
-        point: { x: Number(args.x) || 0, y: Number(args.y) || 0 }
-      }])
-      return { text: JSON.stringify({ ok: r.errors.length === 0, applied: r.applied, errors: r.errors }), data: r }
+      if (r.errors.length) return fail(r.errors.join('；'), { applied: r.applied, notes })
+      return ok({ deleted: ids.size, applied: r.applied, notes })
     }
     default:
-      return { text: '未知工具 ' + name }
+      return fail('未知工具 ' + name + '。可用工具：' + toolNames().join(', '))
   }
-}
-
-// 同步获取测试报告（run_design_tests / delete dangling-traces 共用）：
-// host.runTests 是 async，但 DRC 本身是同步纯函数，这里直接用 doc 计算。
-import { runDrc } from './drc'
-function awaitTests(host: IAgentHost): AgentTestReport {
-  return runDrc(host.getContext().doc)
 }

@@ -137,15 +137,27 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
 
   const selectionRef = useRef(selection)
   selectionRef.current = selection
+  const uiStateRef = useRef<{ activeLayer: string; grid: number; mode: 'pcb' | 'sch' }>({ activeLayer: routeLayer, grid, mode })
+  uiStateRef.current = { activeLayer: routeLayer, grid, mode }
   const [zoomRequest, setZoomRequest] = useState<{ points: Point[]; key: number } | null>(null)
+  const restoreDoc = useCallback((d: PcbDocument): void => {
+    historyRef.current.push(docRef.current)
+    if (historyRef.current.length > 100) historyRef.current.shift()
+    redoRef.current = []
+    rawDispatch({ type: 'load', doc: d })
+  }, [])
   const host = useMemo(
     () =>
       createAgentHost(() => docRef.current, applyDispatch, {
         getSelection: () => [...selectionRef.current],
         requestRef,
-        zoomTo: (pts) => setZoomRequest({ points: pts, key: Date.now() })
+        zoomTo: (pts) => setZoomRequest({ points: pts, key: Date.now() }),
+        restoreDoc,
+        getUiState: () => uiStateRef.current,
+        selectIds: (ids) => setSelection(new Set(ids)),
+        setActiveLayer: (layer) => setRouteLayer(layer)
       }),
-    [applyDispatch, requestRef]
+    [applyDispatch, requestRef, restoreDoc]
   )
 
   useEffect(() => {

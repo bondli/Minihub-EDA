@@ -1,6 +1,15 @@
-// 用途：Agent 的 LLM 接入：配置存取、系统提示、OpenAI 兼容 /chat/completions 调用、tool-calling 循环（最多 8 步）、未配置时本地指令模式。
-import type { AgentChatMessage, AgentConfig, AgentToolEvent, IAgentHost, AgentTurnResult } from './types'
-import { AGENT_TOOLS, executeTool } from './tools'
+// 用途：Agent 模型引擎：配置存取、系统提示、每轮自动注入的 PCB 快照、流式 OpenAI 兼容 tool-calling（可中止 / 只读计划模式 / 步数上限）、未配置模型时的本地指令模式。
+import type {
+  AgentChatMessage,
+  AgentConfig,
+  AgentToolCall,
+  AgentToolEvent,
+  AgentStreamEvent,
+  IAgentHost,
+  AgentTurnResult
+} from './types'
+import { AGENT_TOOLS, executeTool, isReadOnlyTool } from './tools'
+import { layersOf } from '@/types/layers'
 
 const CONFIG_KEY = 'minihub.agent.config'
 export function loadAgentConfig(): AgentConfig {
@@ -25,38 +34,134 @@ export function isAgentConfigured(c: AgentConfig): boolean {
 }
 
 export const AGENT_SYSTEM_PROMPT = [
-  '你是 Minihub EDA（板级 EDA 桌面应用）内置的 PCB 助手，直接操作当前打开的 PCB 编辑器。',
-  '你可以调用工具读取当前板子、运行设计检查、放置/移动/旋转元件、添加走线/过孔、删除对象、定位视图。',
-  '坐标单位是毫米（mm），原点在左上，X 向右、Y 向下；板框由 outline 定义。',
-  '读数据：get_board_summary / list_components（含每个焊盘世界坐标 world）/ list_traces（完整走线折线坐标）/ list_vias / list_nets / run_design_tests。',
-  '修改：place_component / move_component / rotate_component / add_trace / add_via / delete_objects / set_trace_point / set_trace_points（整条改写折线）/ move_trace（整体平移）/ zoom_to。',
-  '网络：焊盘或走线没有 net 时 DRC 会跳过间距检查并给出 info 提示。用 auto_assign_nets 自动补全，或用 set_net_targets 指定（targets 支持 "R1.2"、trace:<id>、via:<id>、net:旧名）。',
-  '工作方式：先调用只读工具了解现状（get_board_summary / list_components / list_traces / list_nets / run_design_tests），再提出并执行修改；',
-  '不要臆测坐标或“没有工具能列出坐标”——list_traces / list_components 会给出完整坐标，先查再改。',
-  '修改会自动进入编辑器的撤销历史，用户可以 Ctrl+Z 撤销。',
-  '用户要求放元件时先用 search_library 找到 libraryId，再 place_component；',
-  '布线时用 add_trace，points 至少两个点；坐标尽量落在网格上（0.5mm）并在板框内。',
-  '回答用简体中文，简洁说明你做了什么、结果如何；改动后用 run_design_tests 复核，并列出剩余问题。',
-  '不要编造没有调用工具就“已完成”的操作。'
+  '你是 Minihub EDA（板级 EDA 桌面应用）内置的 PCB 设计助手，直接操作当前打开的 PCB 编辑器。',
+  '',
+  '【坐标与约定】',
+  '- 单位 mm；原点在左上，X 向右、Y 向下；板框是 outline 多边形数组。',
+  '- 元件用位号 ref 指代（如 R1、C2），走线/过孔用 id；焊盘世界坐标已由工具给出（world）。',
+  '- 铜层名称：top / bottom / inner1 / inner2 …（当前板子的层堆叠见每轮附带的【当前 PCB 快照】）。',
+  '',
+  '【工作方式：先看清 → 再动手 → 改完复核】',
+  '1. 先看：每次用户消息末尾都会附带【当前 PCB 快照】（板框、层、数量、规则、选中、元件速览）。需要细节时调用只读工具：list_components / get_component / list_traces / list_vias / list_nets / run_design_tests / search_library。不要凭空猜坐标、id、位号或数量。',
+  '2. 动手：place_component / move_component / rotate_component / add_trace / add_via / delete_objects / move_trace / set_trace_points / set_trace_point / set_net_targets / auto_assign_nets / select_objects / set_active_layer。修改立即生效并进入撤销历史。',
+  '3. 复核：改动后用 run_design_tests 再检查一次并汇报剩余问题。不要声称没调用工具就完成的修改。',
+  '4. 可以一次并行发起多个互不依赖的只读工具调用；修改类调用请按依赖顺序逐个来。',
+  '',
+  '【约束】',
+  '- 工具返回 JSON：{"ok":true,...} 或 {"ok":false,"error":"..."}。失败时先读 error、修正参数再试；同一个失败不要超过 2 次，改不通就向用户说明原因。',
+  '- 放元件：先 search_library 拿 libraryId（如 r-0603、c-0603、ic-soic8）再 place_component；用户没给坐标时自己选板框内的空位：避开已有元件与走线，尽量落在 0.5mm 网格上并留在板框内。',
+  '- 走线：points 至少 2 点，尽量用 45° 折线；默认线宽取规则 defaultTraceWidth，过孔取规则默认值；连接焊盘/走线尽量标同一 net。',
+  '- 不要拆掉已有的正确布线，不要删除用户没让删的东西；大改动前先简述计划。',
+  '- 如果用户消息带【只读/计划模式】：只能调用只读工具（修改工具会被拒绝）；请给出可执行的步骤计划（用哪些元件/坐标/层）。',
+  '- 用户看不到你的内部思考，只看到最终文字与工具卡片。最终答复用简体中文，简明列出改了什么（位号、坐标、id）、检查结果、剩余风险。',
+  '- 用户要求「帮我设计/画一个 XX 电路」时：先问清或按常见方案确定元件清单 → 放元件 → 标网络 → 布线 → DRC → 汇报；不要只给文字方案而不动手。',
 ].join('\n')
 
-export async function callModel(cfg: AgentConfig, messages: AgentChatMessage[], signal?: AbortSignal): Promise<AgentChatMessage> {
+function buildBoardSnapshot(host: IAgentHost): string {
+  const ctx = host.getContext()
+  const doc = ctx.doc
+  const ui = host.getUiState ? host.getUiState() : { activeLayer: 'top', grid: 0.5, mode: 'pcb' as const }
+  const layers = layersOf(doc)
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+  for (const poly of doc.outline) for (const p of poly) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y) }
+  const bb = isFinite(minX) ? '(x=' + minX + ', y=' + minY + ') 宽 ' + Math.round((maxX - minX) * 100) / 100 + ' × 高 ' + Math.round((maxY - minY) * 100) / 100 + ' mm' : '（无板框）'
+  const lines: string[] = []
+  lines.push('【当前 PCB 快照（自动生成，本轮最新）】')
+  lines.push('板名: ' + doc.name + ' | 板框: ' + bb + ' | 板框多边形: ' + doc.outline.length)
+  lines.push('铜层(' + layers.length + '): ' + layers.join(' / ') + ' | 当前工作层: ' + ui.activeLayer + ' | 网格: ' + ui.grid + 'mm')
+  lines.push('元件 ' + doc.footprints.length + ' · 走线 ' + doc.traces.length + ' · 过孔 ' + doc.vias.length + ' · 铜区 ' + Object.values(doc.copper).reduce((s, arr) => s + (Array.isArray(arr) ? arr.length : 0), 0) + ' · 钻孔 ' + (doc.drills ?? []).length)
+  lines.push('规则: 默认间距 ' + doc.rules.defaultClearance + 'mm, 默认线宽 ' + doc.rules.defaultTraceWidth + 'mm, 默认过孔 ' + doc.rules.defaultViaDiameter + '/' + doc.rules.defaultViaDrill + 'mm')
+  if (doc.footprints.length > 0) {
+    const brief = doc.footprints.slice(0, 48).map((f) => f.ref + '(' + (f.value || f.libraryId || '?') + ')@(' + f.x + ',' + f.y + ')' + (f.rotation ? 'r' + f.rotation : '')).join(' ')
+    lines.push('元件速览: ' + brief + (doc.footprints.length > 48 ? ' …（其余 ' + (doc.footprints.length - 48) + ' 个用 list_components 查看）' : ''))
+  }
+  const nets = new Set<string>()
+  for (const t of doc.traces) if (t.net) nets.add(t.net)
+  for (const f of doc.footprints) for (const p of f.pads) if (p.net) nets.add(p.net)
+  if (nets.size > 0) lines.push('网络(' + nets.size + '): ' + [...nets].slice(0, 40).join(', ') + (nets.size > 40 ? ' …' : ''))
+  lines.push('当前选中(' + ctx.selection.length + '): ' + (ctx.selection.slice(0, 20).join(', ') || '无'))
+  lines.push('提示: 详细坐标/id 用 list_components / get_component / list_traces / list_vias / list_nets / run_design_tests 读取；改完用 run_design_tests 复核。')
+  return lines.join('\n')
+}
+
+interface ModelReply {
+  content: string
+  tool_calls?: AgentToolCall[]
+}
+
+function readEventStream(res: Response, onDelta?: (d: string) => void): Promise<ModelReply> {
+  const reader = res.body ? res.body.getReader() : null
+  if (!reader) return Promise.reject(new Error('模型响应没有可读流（body 为空）'))
+  return new Promise<ModelReply>((resolve, reject) => {
+    const dec = new TextDecoder()
+    let buf = ''
+    let content = ''
+    const calls: Record<number, { id: string; name: string; arguments: string }> = {}
+    let settled = false
+    const finish = (): void => {
+      if (settled) return
+      settled = true
+      const tool_calls: AgentToolCall[] = Object.keys(calls)
+        .map(Number)
+        .sort((a, b) => a - b)
+        .filter((i) => calls[i].name)
+        .map((i) => ({ id: calls[i].id || 'call_' + i, type: 'function' as const, function: { name: calls[i].name, arguments: calls[i].arguments || '{}' } }))
+      resolve({ content, ...(tool_calls.length ? { tool_calls } : {}) })
+    }
+    const handleLine = (line: string): void => {
+      const t = line.trim()
+      if (!t.startsWith('data:')) return
+      const payload = t.slice(5).trim()
+      if (!payload) return
+      if (payload === '[DONE]') { finish(); return }
+      let j: { error?: { message?: string } | string; choices?: { delta?: { content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] } }[] }
+      try { j = JSON.parse(payload) } catch { return }
+      if (j.error) { reject(new Error('模型流返回错误：' + (typeof j.error === 'string' ? j.error : j.error.message || '未知'))); return }
+      const ch = j.choices?.[0]
+      const d = ch?.delta
+      if (!d) return
+      if (typeof d.content === 'string' && d.content) { content += d.content; if (onDelta) onDelta(d.content) }
+      if (Array.isArray(d.tool_calls)) {
+        for (const tc of d.tool_calls) {
+          const i = typeof tc.index === 'number' ? tc.index : 0
+          const e = calls[i] || (calls[i] = { id: '', name: '', arguments: '' })
+          if (tc.id) e.id = tc.id
+          if (tc.function?.name) e.name += tc.function.name
+          if (typeof tc.function?.arguments === 'string') e.arguments += tc.function.arguments
+        }
+      }
+    }
+    const pump = (): void => {
+      reader.read().then(({ done, value }) => {
+        if (settled) return
+        if (done) { if (buf.trim()) handleLine(buf); finish(); return }
+        buf += dec.decode(value, { stream: true })
+        let nl = buf.indexOf('\n')
+        while (nl >= 0) { const line = buf.slice(0, nl); buf = buf.slice(nl + 1); handleLine(line); if (settled) return; nl = buf.indexOf('\n') }
+        pump()
+      }).catch((e: unknown) => { if (!settled) { settled = true; reject(e instanceof Error ? e : new Error(String(e))) } })
+    }
+    pump()
+  })
+}
+
+export async function callModel(cfg: AgentConfig, messages: AgentChatMessage[], opts: { signal?: AbortSignal; onDelta?: (d: string) => void } = {}): Promise<ModelReply> {
   const url = cfg.baseUrl.trim().replace(/\/+$/, '') + '/chat/completions'
-  // 鉴权：⚙ 里填了自己的 API Key 就用它（可以直连任何 OpenAI 兼容服务）；没填则用本账号的登录 token 调本服务器
   const apiKey = cfg.apiKey.trim()
   const userToken = await window.minihub.auth.token()
   const token = apiKey || userToken
   if (!token) throw new Error('请先登录，或在 Agent 设置里填你自己的 API Key')
-  const headers: Record<string, string> = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, Accept: 'text/event-stream, application/json' }
   let res: Response
   try {
     res = await fetch(url, {
       method: 'POST',
       headers,
-      signal,
-      body: JSON.stringify({ model: cfg.model.trim(), messages, tools: AGENT_TOOLS, tool_choice: 'auto', temperature: 0.2 })
+      signal: opts.signal,
+      body: JSON.stringify({ model: cfg.model.trim(), messages, tools: AGENT_TOOLS, tool_choice: 'auto', temperature: 0.2, stream: true })
     })
   } catch (e) {
+    if (e instanceof DOMException && e.name === 'AbortError') throw e
     throw new Error('连接模型服务失败（' + url + '）：' + (e instanceof Error ? e.message : String(e)))
   }
   if (!res.ok) {
@@ -69,21 +174,86 @@ export async function callModel(cfg: AgentConfig, messages: AgentChatMessage[], 
       } catch {
         detail = body.slice(0, 300)
       }
-    } catch {
-      /* ignore */
-    }
+    } catch { /* ignore */ }
     let hint = ''
     const m = /supported API model names are ([\s\S]*?),?\s*but you passed/i.exec(detail)
     if (m) hint = '（该服务可用的模型名：' + m[1].replace(/\.$/, '').trim() + '）'
     throw new Error('模型服务返回 HTTP ' + res.status + (detail ? '：' + detail : '') + hint)
   }
-  const json = (await res.json()) as { choices?: { message?: AgentChatMessage }[] }
+  const ct = (res.headers.get('content-type') || '').toLowerCase()
+  if (ct.includes('text/event-stream')) return await readEventStream(res, opts.onDelta)
+  // 有些兼容服务忽略 stream 直接返回 JSON
+  const json = (await res.json()) as { choices?: { message?: { content?: string | null; tool_calls?: AgentToolCall[] } }[] }
   const msg = json.choices && json.choices[0] && json.choices[0].message
   if (!msg) throw new Error('模型服务返回格式不对（没有 choices[0].message）')
-  return { role: 'assistant', content: msg.content ?? null, ...(msg.tool_calls ? { tool_calls: msg.tool_calls } : {}) }
+  if (msg.content && opts.onDelta) opts.onDelta(msg.content)
+  return { content: msg.content ?? '', ...(msg.tool_calls && msg.tool_calls.length ? { tool_calls: msg.tool_calls } : {}) }
 }
 
-// 未配置服务器模型时的内置指令模式：把常见中文指令映射到同一套工具。
+export interface RemoteTurnOptions {
+  signal?: AbortSignal
+  /** 只读/计划模式：拒绝执行修改类工具，只允许只读工具 */
+  readOnly?: boolean
+  maxSteps?: number
+  onEvent?: (ev: AgentStreamEvent) => void
+}
+
+// 远程模型回合：流式 tool-calling 循环。可中止；坏参数/未知工具/被拒绝的工具都会作为错误结果回给模型让它纠正。
+export async function runRemoteTurn(
+  cfg: AgentConfig,
+  host: IAgentHost,
+  apiMessages: AgentChatMessage[],
+  userText: string,
+  opts: RemoteTurnOptions = {}
+): Promise<string> {
+  const { signal, onEvent, readOnly = false, maxSteps = 24 } = opts
+  if (host.checkpoint) host.checkpoint()
+  const snapshot = buildBoardSnapshot(host)
+  apiMessages.push({ role: 'user', content: userText + '\n\n' + snapshot + (readOnly ? '\n\n【只读/计划模式】本轮禁止修改：只允许只读工具；请分析并给出步骤计划。' : '') })
+  let finalText = ''
+  let steps = 0
+  for (; steps < maxSteps; steps++) {
+    if (signal?.aborted) throw new DOMException('已停止', 'AbortError')
+    if (onEvent) onEvent({ type: 'assistant-start' })
+    const reply = await callModel(cfg, apiMessages, { signal, onDelta: (d) => onEvent && onEvent({ type: 'delta', text: d }) })
+    if (reply.tool_calls && reply.tool_calls.length > 0) {
+      apiMessages.push({ role: 'assistant', content: reply.content || null, tool_calls: reply.tool_calls })
+      for (const tc of reply.tool_calls) {
+        const id = tc.id || ('call_' + Date.now())
+        const name = tc.function?.name || ''
+        const args = tc.function?.arguments || '{}'
+        if (onEvent) onEvent({ type: 'tool-start', id, name, args })
+        let res: { text: string; data?: unknown; ok?: boolean }
+        let parsedArgs: unknown = null
+        let argErr = ''
+        try {
+          parsedArgs = JSON.parse(args || '{}')
+          if (!parsedArgs || typeof parsedArgs !== 'object') argErr = '参数必须是 JSON 对象'
+        } catch (e) {
+          argErr = '参数不是合法 JSON：' + (e instanceof Error ? e.message : String(e))
+        }
+        if (argErr) res = { text: JSON.stringify({ ok: false, error: argErr }), ok: false }
+        else if (readOnly && !isReadOnlyTool(name)) res = { text: JSON.stringify({ ok: false, error: '当前是只读/计划模式，禁止调用修改工具 ' + name + '；只能用只读工具。' }), ok: false }
+        else res = executeTool(host, name, parsedArgs)
+        const text = res.text.length > 14000 ? res.text.slice(0, 14000) + '…（输出过长已截断，请缩小查询范围）' : res.text
+        apiMessages.push({ role: 'tool', tool_call_id: id, content: text })
+        if (onEvent) onEvent({ type: 'tool-end', id, name, args, ok: res.ok !== false, result: res.text, data: res.data })
+      }
+      continue
+    }
+    finalText = reply.content || ''
+    apiMessages.push({ role: 'assistant', content: finalText })
+    break
+  }
+  if (steps >= maxSteps) {
+    const note = finalText || '已达到本轮最大步数（' + maxSteps + ' 步），先停在这里。可以把剩下的任务再发一次让我继续。'
+    if (!finalText) apiMessages.push({ role: 'assistant', content: note })
+    return note
+  }
+  return finalText
+}
+
+// ---- 未配置模型时的内置指令模式 ----
 export async function runLocalTurn(host: IAgentHost, input: string): Promise<AgentTurnResult> {
   const text = input.trim()
   const toolEvents: AgentToolEvent[] = []
@@ -232,38 +402,4 @@ export async function runLocalTurn(host: IAgentHost, input: string): Promise<Age
     text: '（未配置服务器模型，当前为内置指令模式）我能直接执行：测试当前 PCB、板子概况、元件库、放一个电阻 / 放一个 LED 在 30,20、移动 R1 到 20,20、旋转 R1、删除 R1、删除悬空走线、连线 (12,20) (30,20)、过孔 25,20、定位 R1。\n在右上角 ⚙ 设置里填服务器模型地址（OpenAI 兼容 /chat/completions）后即可自由对话。',
     toolEvents
   }
-}
-
-// 远程模型回合：OpenAI 兼容 tool-calling 循环（最多 8 步工具调用）
-export async function runRemoteTurn(
-  cfg: AgentConfig,
-  host: IAgentHost,
-  apiMessages: AgentChatMessage[],
-  userText: string,
-  onTool?: (ev: AgentToolEvent) => void
-): Promise<string> {
-  apiMessages.push({ role: 'user', content: userText })
-  let finalText = ''
-  for (let step = 0; step < 8; step++) {
-    const msg = await callModel(cfg, apiMessages)
-    if (msg.tool_calls && msg.tool_calls.length > 0) {
-      apiMessages.push({ role: 'assistant', content: msg.content ?? null, tool_calls: msg.tool_calls })
-      for (const tc of msg.tool_calls) {
-        let args: unknown = {}
-        try {
-          args = JSON.parse(tc.function.arguments || '{}')
-        } catch {
-          args = {}
-        }
-        const r = executeTool(host, tc.function.name, args)
-        apiMessages.push({ role: 'tool', tool_call_id: tc.id, content: r.text })
-        if (onTool) onTool({ name: tc.function.name, args: tc.function.arguments || '{}', result: r.text, data: r.data })
-      }
-      continue
-    }
-    finalText = msg.content ?? ''
-    apiMessages.push({ role: 'assistant', content: finalText })
-    break
-  }
-  return finalText
 }
