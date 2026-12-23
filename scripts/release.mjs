@@ -1,5 +1,6 @@
-// 用途：一键发版脚本：改版本号 → tsc + electron-vite build → electron-builder 打包 → 压便携 zip → publish-update.mjs 上传到自己的更新源 → git 提交。
+// 用途：一键发版脚本：改版本号 → tsc + electron-vite build → electron-builder 打包 → 压便携 zip → publish-update.mjs 上传到自己的更新源 → git 提交并推送 → gh 发布 GitHub Release。
 // 用法：双击 发布更新.cmd，或命令行：node scripts/release.mjs --version 0.2.3 --notes "更新说明"
+// 前置条件：已安装 GitHub CLI（gh）并执行 gh auth login。
 import { readFileSync, writeFileSync, existsSync, rmSync } from 'fs'
 import { spawnSync } from 'child_process'
 import { createInterface } from 'readline'
@@ -37,8 +38,15 @@ if (!/^\d+\.\d+\.\d+$/.test(ver)) { console.error('版本号格式应为 x.y.z')
 if (!notes) notes = await ask('更新说明（一行，可留空）', '')
 notes = notes.replace(/\\n/g, '\n')
 
+// 前置检查：GitHub Release 通过 gh CLI 发布，提前确认命令存在，避免构建到一半才失败
+const ghCheck = spawnSync('gh', ['--version'], { cwd: root, stdio: 'ignore', shell: false })
+if (ghCheck.error || ghCheck.status !== 0) {
+  console.error('\n未找到 GitHub CLI（gh）。请先安装 gh 并执行 gh auth login，再重新运行发布脚本。')
+  process.exit(1)
+}
+
 // 1) 改版本号
-console.log('\n[1/6] 版本 ' + oldVer + ' -> ' + ver)
+console.log('\n[1/8] 版本 ' + oldVer + ' -> ' + ver)
 const pjPath = path.join(root, 'package.json')
 const pj = JSON.parse(readFileSync(pjPath, 'utf8')); pj.version = ver
 writeFileSync(pjPath, JSON.stringify(pj, null, 2) + '\n', 'utf8')
@@ -56,12 +64,12 @@ for (const rel of ['src/renderer/src/components/SettingsDialog.tsx', 'src/render
 }
 
 // 2) 构建
-console.log('\n[2/6] 类型检查 + 构建')
+console.log('\n[2/8] 类型检查 + 构建')
 run('node_modules\\.bin\\tsc.cmd', ['--noEmit'])
 run('node_modules\\.bin\\electron-vite.cmd', ['build'])
 
 // 3) 打包
-console.log('\n[3/6] electron-builder 打包（NSIS 安装包）')
+console.log('\n[3/8] electron-builder 打包（NSIS 安装包）')
 const unpackedDir = path.join(root, 'dist', 'win-unpacked')
 const unpackedData = path.join(unpackedDir, 'data')
 if (existsSync(unpackedData)) rmSync(unpackedData, { recursive: true, force: true })
@@ -76,7 +84,7 @@ run('node_modules\\.bin\\electron-builder.cmd', ['--win', '--publish', 'never'],
 const setupName = 'Minihub EDA Setup ' + ver + '.exe'
 const setupPath = path.join(root, 'dist', setupName)
 if (!existsSync(setupPath)) { console.error('找不到安装包：' + setupPath); process.exit(1) }
-console.log('\n[4/6] 压缩便携版')
+console.log('\n[4/8] 压缩便携版')
 if (existsSync(unpackedData)) rmSync(unpackedData, { recursive: true, force: true })
 const zipName = 'Minihub-EDA-' + ver + '-win-x64-portable.zip'
 const zipFull = path.join(root, 'dist', zipName)
@@ -85,19 +93,43 @@ run(existsSync(systemTar) ? systemTar : 'tar.exe', ['-a', '-c', '-f', zipFull, '
 if (!existsSync(zipFull)) { console.error('便携 zip 生成失败：' + zipFull); process.exit(1) }
 
 // 5) 上传到更新源
-console.log('\n[5/6] 上传到更新源（davebella.top）')
+console.log('\n[5/8] 上传到更新源（davebella.top）')
 const upArgs = [path.join(root, 'scripts', 'publish-update.mjs'), '--version', ver, '--file', path.join(root, 'dist', setupName), '--portable', path.join(root, 'dist', zipName), '--release', 'https://github.com/bondli/Minihub-EDA/releases/tag/' + ver]
 if (notes) upArgs.push('--notes', notes)
 run(process.execPath, upArgs, { shell: false })
 
 // 6) git 提交
-console.log('\n[6/6] git 提交')
+console.log('\n[6/8] git 提交')
 run('git', ['add', '-A'], { shell: false })
 const cm = spawnSync('git', ['commit', '-m', 'chore(release): 版本升级到 ' + ver], { cwd: root, stdio: 'inherit', shell: false })
 if (cm.status !== 0) console.log('（没有需要提交的改动，跳过）')
+
+// 7) git 推送
+console.log('\n[7/8] git 推送')
+run('git', ['push', 'origin', 'HEAD'], { shell: false })
+
+// 8) GitHub Release（tag 与 app-update.json 的 url 保持一致：不带 v）
+console.log('\n[8/8] 发布 GitHub Release')
+const ghRepo = 'bondli/Minihub-EDA'
+const releaseUrl = 'https://github.com/' + ghRepo + '/releases/tag/' + ver
+const releaseNotes = notes || ('Minihub EDA ' + ver)
+const releaseView = spawnSync('gh', ['release', 'view', ver, '--repo', ghRepo], { cwd: root, stdio: 'ignore', shell: false })
+if (releaseView.status === 0) {
+  console.log('  Release ' + ver + ' 已存在，更新说明并覆盖上传资产')
+  if (notes) run('gh', ['release', 'edit', ver, '--repo', ghRepo, '--notes', releaseNotes], { shell: false })
+  run('gh', ['release', 'upload', ver, setupPath, zipFull, '--repo', ghRepo, '--clobber'], { shell: false })
+} else {
+  run('gh', [
+    'release', 'create', ver, setupPath, zipFull,
+    '--repo', ghRepo,
+    '--title', 'Minihub EDA ' + ver,
+    '--notes', releaseNotes,
+    '--latest'
+  ], { shell: false })
+}
 
 console.log('\n✅ 完成：v' + ver)
 console.log('   安装包: dist\\' + setupName)
 console.log('   便携包: dist\\' + zipName)
 console.log('   更新源: https://davebella.top/minihub-agent/v1/app-update')
-console.log('   （GitHub Release 需要你到网页上手动发，可选）')
+console.log('   GitHub Release: ' + releaseUrl)

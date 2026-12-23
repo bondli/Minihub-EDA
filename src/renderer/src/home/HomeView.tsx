@@ -293,7 +293,7 @@ export default function HomeView({ theme, onThemeChange, bgStyle, onBgStyle, onO
         <div className='flex items-center gap-2'>
           <img className='brand-logo' src={logo} alt='Minihub EDA' />
           <span className='text-sm font-semibold tracking-wide'>Minihub EDA</span>
-          <Badge variant='secondary' className='ml-1 text-[10px]'>v0.3.0</Badge>
+          <Badge variant='secondary' className='ml-1 text-[10px]'>v0.3.1</Badge>
         </div>
         <div className='flex-1' />
         {updInfo && (

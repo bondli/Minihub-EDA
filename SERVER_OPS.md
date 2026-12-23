@@ -162,6 +162,12 @@ curl -s http://127.0.0.1:8888/health
 node scripts/release.mjs --version <版本号> --notes "更新说明"
 ```
 
+前置条件：
+
+- 安装 GitHub CLI：`gh`，并完成 `gh auth login`
+- 当前网络访问 GitHub 需要代理时，先配置代理环境变量或 `gh` 的代理设置
+- 更新说明同时作为 GitHub Release 的 Release Notes
+
 脚本流程：
 
 1. 修改 `package.json` / `package-lock.json` 和客户端版本字符串
@@ -170,6 +176,8 @@ node scripts/release.mjs --version <版本号> --notes "更新说明"
 4. 生成便携 ZIP
 5. 上传到服务器 `https://davebella.top/minihub-agent/v1/admin/upload`
 6. 自动执行 git add / commit
+7. 执行 `git push origin HEAD` 推送到 GitHub
+8. 调用 `gh release create <版本号>` 创建 GitHub Release（tag 不带 `v`，与 `app-update.json` 的 `url` 保持一致），并上传 Setup 安装包和便携 ZIP；如果同 tag Release 已存在，则更新说明并覆盖上传资产
 
 上传后服务器目录为：
 
@@ -195,6 +203,7 @@ curl -s https://davebella.top/minihub-agent/v1/app-update
 发布前确认：
 
 - 本地 `.update-token` 内容与服务器 `.env` 的 `UPLOAD_TOKEN` 一致
+- 已安装 `gh` 并完成 `gh auth login`，且当前分支可推送到 `origin`
 - nginx 已关闭请求缓冲并放行足够的上传体积
 - 不要将 `.env`、`.update-token` 提交到 Git
 
