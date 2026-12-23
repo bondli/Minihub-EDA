@@ -2,7 +2,7 @@
 // 用法：双击 发布更新.cmd，或命令行：node scripts/release.mjs --version 0.2.3 --notes "更新说明"
 // 前置条件：已安装 GitHub CLI（gh）并执行 gh auth login。
 import { readFileSync, writeFileSync, existsSync, rmSync } from 'fs'
-import { spawnSync } from 'child_process'
+import { spawnSync, execFileSync } from 'child_process'
 import { createInterface } from 'readline'
 import path from 'path'
 
@@ -20,6 +20,34 @@ function run(cmd, argv, opts = {}) {
 }
 
 function readVersion() { return JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version }
+
+// 读取可用代理：优先环境变量，其次 Windows 系统代理（给 git push / gh 使用，避免直连 GitHub 超时）
+function detectProxyUrl() {
+  for (const k of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy']) {
+    if (process.env[k]) return process.env[k]
+  }
+  if (process.platform !== 'win32') return ''
+  try {
+    const out = execFileSync('powershell.exe', [
+      '-NoProfile', '-Command',
+      "$s = Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'; if ($s.ProxyEnable -eq 1) { $s.ProxyServer }"
+    ], { encoding: 'utf8', timeout: 5000 }).trim()
+    if (!out) return ''
+    let addr = out
+    if (out.includes('=')) {
+      const map = {}
+      for (const part of out.split(';')) {
+        const i = part.indexOf('=')
+        if (i > 0) map[part.slice(0, i).trim().toLowerCase()] = part.slice(i + 1).trim()
+      }
+      addr = map.https || map.http || ''
+    }
+    if (!addr) return ''
+    return /^https?:\/\//i.test(addr) ? addr : 'http://' + addr
+  } catch {
+    return ''
+  }
+}
 
 async function ask(q, def) {
   const rl = createInterface({ input: process.stdin, output: process.stdout })
@@ -104,20 +132,28 @@ run('git', ['add', '-A'], { shell: false })
 const cm = spawnSync('git', ['commit', '-m', 'chore(release): 版本升级到 ' + ver], { cwd: root, stdio: 'inherit', shell: false })
 if (cm.status !== 0) console.log('（没有需要提交的改动，跳过）')
 
+// 网络命令（git push / gh）统一注入代理
+const proxyUrl = detectProxyUrl()
+const netEnv = proxyUrl
+  ? { HTTPS_PROXY: proxyUrl, HTTP_PROXY: proxyUrl, https_proxy: proxyUrl, http_proxy: proxyUrl }
+  : {}
+
 // 7) git 推送
 console.log('\n[7/8] git 推送')
-run('git', ['push', 'origin', 'HEAD'], { shell: false })
+if (proxyUrl) console.log('  使用代理: ' + proxyUrl)
+run('git', ['push', 'origin', 'HEAD'], { shell: false, env: netEnv })
 
 // 8) GitHub Release（tag 与 app-update.json 的 url 保持一致：不带 v）
 console.log('\n[8/8] 发布 GitHub Release')
 const ghRepo = 'bondli/Minihub-EDA'
 const releaseUrl = 'https://github.com/' + ghRepo + '/releases/tag/' + ver
 const releaseNotes = notes || ('Minihub EDA ' + ver)
-const releaseView = spawnSync('gh', ['release', 'view', ver, '--repo', ghRepo], { cwd: root, stdio: 'ignore', shell: false })
+const ghEnv = { ...process.env, ...netEnv }
+const releaseView = spawnSync('gh', ['release', 'view', ver, '--repo', ghRepo], { cwd: root, stdio: 'ignore', shell: false, env: ghEnv })
 if (releaseView.status === 0) {
   console.log('  Release ' + ver + ' 已存在，更新说明并覆盖上传资产')
-  if (notes) run('gh', ['release', 'edit', ver, '--repo', ghRepo, '--notes', releaseNotes], { shell: false })
-  run('gh', ['release', 'upload', ver, setupPath, zipFull, '--repo', ghRepo, '--clobber'], { shell: false })
+  if (notes) run('gh', ['release', 'edit', ver, '--repo', ghRepo, '--notes', releaseNotes], { shell: false, env: netEnv })
+  run('gh', ['release', 'upload', ver, setupPath, zipFull, '--repo', ghRepo, '--clobber'], { shell: false, env: netEnv })
 } else {
   run('gh', [
     'release', 'create', ver, setupPath, zipFull,
@@ -125,7 +161,7 @@ if (releaseView.status === 0) {
     '--title', 'Minihub EDA ' + ver,
     '--notes', releaseNotes,
     '--latest'
-  ], { shell: false })
+  ], { shell: false, env: netEnv })
 }
 
 console.log('\n✅ 完成：v' + ver)
