@@ -12,3 +12,7 @@ __pycache__/
 
 # 更新源上传口令（本地私有，不提交）
 .update-token
+
+# 本地环境变量（模型 Key 等私密配置不提交）
+.env
+!.env.example

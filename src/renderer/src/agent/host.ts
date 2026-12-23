@@ -179,6 +179,26 @@ export function createAgentHost(
       emit()
     },
 
+    captureSnapshot(): PcbDocument {
+      try {
+        return JSON.parse(JSON.stringify(getDoc())) as PcbDocument
+      } catch {
+        return getDoc()
+      }
+    },
+
+    restoreSnapshot(doc: PcbDocument): void {
+      let snap: PcbDocument
+      try {
+        snap = JSON.parse(JSON.stringify(doc)) as PcbDocument
+      } catch {
+        snap = doc
+      }
+      if (opts.restoreDoc) opts.restoreDoc(snap)
+      else dispatch({ type: 'load', doc: snap })
+      emit()
+    },
+
     getUiState(): AgentUiState {
       return opts.getUiState ? opts.getUiState() : { activeLayer: 'top', grid: 0.5, mode: 'pcb' }
     },

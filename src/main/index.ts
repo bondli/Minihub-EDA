@@ -1,11 +1,13 @@
 // 用途：Electron 主进程入口：创建窗口、设置 Win11 背景材质(亚克力/无)、跟随主题(nativeTheme)、注册项目/文件/认证/窗口 IPC。
 import { app, BrowserWindow, ipcMain, nativeTheme, shell } from 'electron'
 import { join } from 'path'
-import { existsSync } from 'fs'
+import { existsSync, readFileSync, writeFileSync } from 'fs'
+import { dataDir } from './dataDir'
 import { registerProjectIpc } from './projects'
 import { registerFileIpc } from './files'
 import { registerAuthIpc } from './auth'
 import { registerChatIpc } from './chat'
+import { registerPointsIpc } from './points'
 import { registerShowcaseIpc } from './showcase'
 import { registerLibraryIpc } from './library'
 import { initUpdater } from './updater'
@@ -14,9 +16,39 @@ import { initUpdater } from './updater'
 // Chromium 渲染进程代码完整性检查，导致启动即 STATUS_BREAKPOINT 崩溃。
 app.commandLine.appendSwitch('disable-features', 'RendererCodeIntegrity')
 
+type ThemePref = 'dark' | 'light' | 'system'
+
+function readUiPrefs(): { theme?: ThemePref } {
+  try {
+    const raw = JSON.parse(readFileSync(join(dataDir(), 'ui-prefs.json'), 'utf8'))
+    return raw && typeof raw === 'object' ? raw : {}
+  } catch {
+    return {}
+  }
+}
+
+function writeUiPrefs(patch: Record<string, unknown>): void {
+  try {
+    writeFileSync(join(dataDir(), 'ui-prefs.json'), JSON.stringify({ ...readUiPrefs(), ...patch }, null, 2), 'utf8')
+  } catch {
+    /* 写失败时只影响下次启动的默认背景 */
+  }
+}
+
+function resolveThemePref(value: unknown): ThemePref {
+  return value === 'dark' || value === 'light' || value === 'system' ? value : 'light'
+}
+
+function startupBackground(theme: ThemePref): string {
+  const dark = theme === 'dark' || (theme === 'system' && nativeTheme.shouldUseDarkColors)
+  return dark ? '#0f1115' : '#f5f6f8'
+}
+
 function createWindow(): void {
   const devIcon = join(__dirname, '../../build/icon.png')
   const iconPath = app.isPackaged ? join(process.resourcesPath, 'icon.png') : devIcon
+  const theme = resolveThemePref(readUiPrefs().theme)
+  nativeTheme.themeSource = theme
   const win = new BrowserWindow({
     width: 1400,
     height: 900,
@@ -24,8 +56,7 @@ function createWindow(): void {
     minHeight: 640,
     show: false,
     autoHideMenuBar: true,
-    backgroundColor: '#00000000',
-    backgroundMaterial: process.platform === 'win32' ? 'acrylic' : undefined,
+    backgroundColor: startupBackground(theme),
     title: 'Minihub EDA',
     icon: existsSync(iconPath) ? iconPath : undefined,
     webPreferences: {
@@ -49,10 +80,12 @@ function createWindow(): void {
       return false
     }
     const mat = process.env.MINIHUB_BG_MATERIAL
-    applyMaterial(mat === 'mica' || mat === 'none' ? mat : 'acrylic')
+    if (mat === 'mica' || mat === 'acrylic' || mat === 'none') applyMaterial(mat)
     ipcMain.handle('window:bg-material', (_e, m: string) => applyMaterial(String(m)))
     ipcMain.handle('window:theme', (_e, t: string) => {
-      nativeTheme.themeSource = t === 'light' ? 'light' : 'dark'
+      const theme = resolveThemePref(t)
+      nativeTheme.themeSource = theme
+      writeUiPrefs({ theme })
       return true
     })
   }
@@ -75,6 +108,7 @@ app.whenReady().then(() => {
   registerFileIpc()
   registerAuthIpc()
   registerChatIpc()
+  registerPointsIpc()
   registerShowcaseIpc()
   registerLibraryIpc()
   initUpdater()

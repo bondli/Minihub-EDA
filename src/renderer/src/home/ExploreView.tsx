@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import type { PcbDocument, Pad } from '@/types/pcb'
 import type { SchDocument } from '@/types/sch'
 import { findSymbol } from '@/sch/symbols'
-import type { ProjectSummary, ShowcaseDetail, ShowcaseItem, ShowcasePreview } from '@/types/ipc'
+import type { ProjectSummary, ShowcaseAuthor, ShowcaseDetail, ShowcaseItem, ShowcasePreview, ShowcaseUserProfile } from '@/types/ipc'
 import { layersOf, layerColor, layerLabel } from '@/types/layers'
 import { Button } from '@/components/ui/button'
 import { Card, CardTitle } from '@/components/ui/card'
@@ -12,8 +12,11 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Alert } from '@/components/ui/alert'
+import ConfirmDialog from '@/components/ui/confirm-dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Compass, Plus, Search, ArrowLeft, Upload, FileText, Trash2, X, Eye, CircleUser, Lock, Download } from 'lucide-react'
+import { Compass, Plus, Search, ArrowLeft, Upload, FileText, Trash2, X, Eye, CircleUser, Lock, Download, AlertTriangle, UserPlus, UserCheck, Users } from 'lucide-react'
+import { cn } from '@/lib/utils'
 
 function fmtDate(ts: number): string {
   if (!ts) return '—'
@@ -24,7 +27,7 @@ function fmtDate(ts: number): string {
 
 function Avatar({ name, size = 36 }: { name: string; size?: number }): JSX.Element {
   return (
-    <span className='flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[var(--accent)] to-[#9a6cff] font-bold text-white' style={{ width: size, height: size, fontSize: size * 0.42 }}>
+    <span className='flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[var(--accent)] to-[#14b8a6] font-bold text-white' style={{ width: size, height: size, fontSize: size * 0.42 }}>
       {name.slice(0, 1).toUpperCase()}
     </span>
   )
@@ -274,6 +277,86 @@ function ThumbSvg({ preview }: { preview: ShowcasePreview }): JSX.Element {
   )
 }
 
+type FollowChangeResult = { following: boolean; followers: number } | null
+
+function ShowcaseCard({
+  p,
+  onOpen,
+  onOpenUser,
+  onToggleFollow,
+  followBusy
+}: {
+  p: ShowcaseItem
+  onOpen: () => void
+  onOpenUser?: (userId: number) => void
+  onToggleFollow: (userId: number, currentlyFollowing: boolean) => Promise<FollowChangeResult>
+  followBusy: number | null
+}): JSX.Element {
+  return (
+    <Card className='group cursor-pointer p-0 transition-all duration-200 hover:border-primary hover:shadow-lg' onClick={onOpen}>
+      <div className='flex items-start gap-3 px-4 py-3.5'>
+        {onOpenUser ? (
+          <button
+            type='button'
+            title={p.mine ? '查看我发布的项目' : '查看 ' + p.author + ' 的全部项目'}
+            aria-label={'查看 ' + p.author + ' 的全部项目'}
+            className='shrink-0 cursor-pointer rounded-full border-0 bg-transparent p-0 transition hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+            onClick={(e) => {
+              e.stopPropagation()
+              onOpenUser(p.authorId)
+            }}
+          >
+            <Avatar name={p.author} size={36} />
+          </button>
+        ) : (
+          <Avatar name={p.author} size={36} />
+        )}
+        <div className='min-w-0 flex-1'>
+          <div className='flex flex-wrap items-center gap-2'>
+            <span className='truncate text-[15px] font-semibold leading-tight'>
+              <span className='font-normal text-muted-foreground'>{p.author} / </span>
+              <span className='text-primary group-hover:underline'>{p.name}</span>
+            </span>
+            {p.mine && <Badge variant='secondary' className='font-normal'>我的</Badge>}
+          </div>
+          {p.description && <p className='mt-1 line-clamp-2 whitespace-pre-wrap text-[13px] text-muted-foreground'>{p.description}</p>}
+          {p.tags.length > 0 && (
+            <div className='mt-2 flex flex-wrap gap-1.5'>
+              {p.tags.map((t) => <Badge key={t} variant='secondary' className='font-normal text-primary'>{t}</Badge>)}
+            </div>
+          )}
+          <div className='mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-muted-foreground'>
+            <span className='flex items-center gap-1'><CircleUser className='h-3.5 w-3.5' />{p.author}</span>
+            <span className='flex items-center gap-1'><FileText className='h-3.5 w-3.5' />{p.gerberCount} 个 Gerber</span>
+            <span>更新于 {fmtDate(p.updatedAt)}</span>
+          </div>
+        </div>
+        {(p.preview || !p.mine) && (
+          <div className='flex shrink-0 flex-col items-end gap-2'>
+            {p.preview && <ThumbSvg preview={p.preview} />}
+            {!p.mine && (
+              <Button
+                variant={p.following ? 'outline' : 'secondary'}
+                size='sm'
+                className={cn('h-7 px-2 text-xs', p.following && 'text-muted-foreground')}
+                disabled={followBusy === p.authorId}
+                title={p.following ? '取消关注 ' + p.author : '关注 ' + p.author}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  void onToggleFollow(p.authorId, p.following)
+                }}
+              >
+                {p.following ? <UserCheck className='h-3.5 w-3.5' /> : <UserPlus className='h-3.5 w-3.5' />}
+                {followBusy === p.authorId ? '…' : p.following ? '已关注' : '关注'}
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+    </Card>
+  )
+}
+
 function PublishDialog({ onClose, onPublished }: { onClose: () => void; onPublished: (id: number) => void }): JSX.Element {
   const [projects, setProjects] = useState<ProjectSummary[]>([])
   const [projectId, setProjectId] = useState('')
@@ -363,10 +446,10 @@ function PublishDialog({ onClose, onPublished }: { onClose: () => void; onPublis
           <div className='grid gap-1.5'>
             <Label>选择我的项目</Label>
             {projects.length === 0 ? (
-              <div className='text-xs text-muted-foreground'>还没有本机项目，先在首页创建或导入一个。</div>
+              <div className='text-xs text-muted-foreground'>还没有项目，先在首页创建或导入一个。</div>
             ) : (
               <Select value={projectId} onValueChange={chooseProject}>
-                <SelectTrigger className='h-9 text-[13px]'><SelectValue placeholder='选择要发布的项目…' /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder='选择要发布的项目…' /></SelectTrigger>
                 <SelectContent>
                   {projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
                 </SelectContent>
@@ -397,13 +480,13 @@ function PublishDialog({ onClose, onPublished }: { onClose: () => void; onPublis
               {gerbers.map((g) => (
                 <Badge key={g.name} variant='secondary' className='max-w-[220px] gap-1 truncate font-normal'>
                   <FileText className='h-3 w-3 shrink-0' />{g.name}
-                  <button className='ml-0.5 rounded hover:text-destructive' title='移除' onClick={() => setGerbers((prev) => prev.filter((x) => x.name !== g.name))}><X className='h-3 w-3' /></button>
+                  <Button variant='ghost' size='icon' className='ml-0.5 h-4 w-4 p-0 hover:text-destructive [&_svg]:h-3 [&_svg]:w-3' title='移除' onClick={() => setGerbers((prev) => prev.filter((x) => x.name !== g.name))}><X /></Button>
                 </Badge>
               ))}
             </div>
             <p className='text-[11.5px] text-muted-foreground'>支持 Gerber / 钻孔文件 / ZIP 压缩包（ZIP 会自动解包）；可不传。</p>
           </div>
-          {error && <div className='text-[12.5px] text-destructive'>{error}</div>}
+          {error && <Alert variant='destructive'><AlertTriangle /><span>{error}</span></Alert>}
         </div>
         <DialogFooter>
           <Button variant='outline' disabled={busy} onClick={onClose}>取消</Button>
@@ -414,7 +497,23 @@ function PublishDialog({ onClose, onPublished }: { onClose: () => void; onPublis
   )
 }
 
-function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void; onRemoved: () => void }): JSX.Element {
+function DetailView({
+  id,
+  onBack,
+  onRemoved,
+  onOpenUser,
+  onToggleFollow,
+  followBusy,
+  backLabel = '返回推荐列表'
+}: {
+  id: number
+  onBack: () => void
+  onRemoved: () => void
+  onOpenUser: (userId: number) => void
+  onToggleFollow: (userId: number, currentlyFollowing: boolean) => Promise<FollowChangeResult>
+  followBusy: number | null
+  backLabel?: string
+}): JSX.Element {
   const [d, setD] = useState<ShowcaseDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState('')
@@ -424,6 +523,7 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
   const [busyGerber, setBusyGerber] = useState<number | null>(null)
   const [viewOpt, setViewOpt] = useState<BoardViewOptions>(DEFAULT_VIEW)
   const [schViewer, setSchViewer] = useState(false)
+  const [removeOpen, setRemoveOpen] = useState(false)
   const toggleLayerOpt = (k: 'outline' | 'traces' | 'pads' | 'vias' | 'silk' | 'labels'): void => setViewOpt((v) => ({ ...v, [k]: !v[k] }))
   const docStack = layersOf(d && d.doc ? (d.doc as unknown as PcbDocument) : null)
 
@@ -479,7 +579,7 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
   }
 
   const remove = async (): Promise<void> => {
-    if (!window.confirm('从广场删除这个发布？')) return
+    setRemoveOpen(false)
     try {
       await window.minihub.showcase.remove(id)
       onRemoved()
@@ -489,20 +589,34 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
     }
   }
 
+  const toggleFollow = async (): Promise<void> => {
+    if (!d) return
+    const r = await onToggleFollow(d.authorId, d.following)
+    if (r) setD((prev) => (prev ? { ...prev, following: r.following } : prev))
+  }
+
   const doc = d && d.doc ? (d.doc as unknown as PcbDocument) : null
   const sch = d && d.sch ? (d.sch as unknown as SchDocument) : null
   const hasSch = !!sch && ((sch.components?.length ?? 0) + (sch.wires?.length ?? 0) + (sch.labels?.length ?? 0)) > 0
 
   return (
     <div>
-      <Button variant='ghost' size='sm' className='-ml-2 mb-3' onClick={onBack}><ArrowLeft />返回推荐列表</Button>
-      {err && <div className='mb-3 cursor-pointer rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive' onClick={() => setErr('')}>{err}</div>}
+      <Button variant='ghost' size='sm' className='-ml-2 mb-3' onClick={onBack}><ArrowLeft />{backLabel}</Button>
+      {err && <Alert variant='destructive' className='mb-3 cursor-pointer' onClick={() => setErr('')}><AlertTriangle /><span>{err}</span></Alert>}
       {loading && <div className='py-10 text-center text-xs text-muted-foreground'>加载中…</div>}
       {!loading && d && (
         <>
           <Card className='p-0'>
             <div className='flex items-start gap-3 px-5 pb-4 pt-4'>
-              <Avatar name={d.author} size={44} />
+              <button
+                type='button'
+                title={d.mine ? '查看我发布的项目' : '查看 ' + d.author + ' 的全部项目'}
+                aria-label={'查看 ' + d.author + ' 的全部项目'}
+                className='shrink-0 cursor-pointer rounded-full border-0 bg-transparent p-0 transition hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+                onClick={() => onOpenUser(d.authorId)}
+              >
+                <Avatar name={d.author} size={44} />
+              </button>
               <div className='min-w-0 flex-1'>
                 <div className='text-[18px] font-semibold leading-tight'>
                   <span className='font-normal text-muted-foreground'>{d.author} / </span>
@@ -522,7 +636,21 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
                   <span>{d.allowDownload ? '允许下载 Gerber' : '仅作者可下载 Gerber'}</span>
                 </div>
               </div>
-              {d.mine && <Button variant='outline' size='sm' className='text-destructive' onClick={() => void remove()}><Trash2 />删除</Button>}
+              <div className='flex shrink-0 items-center gap-2'>
+                {!d.mine && (
+                  <Button
+                    variant={d.following ? 'outline' : 'default'}
+                    size='sm'
+                    className={cn(d.following && 'text-muted-foreground')}
+                    disabled={followBusy === d.authorId}
+                    onClick={() => void toggleFollow()}
+                  >
+                    {d.following ? <UserCheck className='h-3.5 w-3.5' /> : <UserPlus className='h-3.5 w-3.5' />}
+                    {d.following ? '已关注' : '关注'}
+                  </Button>
+                )}
+                {d.mine && <Button variant='outline' size='sm' className='text-destructive' onClick={() => setRemoveOpen(true)}><Trash2 />删除</Button>}
+              </div>
             </div>
           </Card>
 
@@ -555,7 +683,7 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
             <div className='text-[13px] font-medium text-muted-foreground'>Gerber 文件（{d.gerbers.length}）</div>
             <div className='flex-1' />
             {d.gerbers.length > 0 && (d.allowDownload || d.mine) && (
-              <Button size='sm' variant='outline' className='h-7 px-2.5 text-xs' onClick={() => void downloadAll()}><Upload className='h-3.5 w-3.5' />下载 ZIP</Button>
+              <Button size='sm' variant='outline' className='h-7 px-2.5 text-xs' onClick={() => void downloadAll()}><Download className='h-3.5 w-3.5' />下载 ZIP</Button>
             )}
           </div>
           {note && <div className='mb-2 text-[12px] text-primary'>{note}</div>}
@@ -564,11 +692,11 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
               <div className='px-2 py-3 text-xs text-muted-foreground'>作者没有上传 Gerber 文件。</div>
             ) : (
               d.gerbers.map((g) => (
-                <div key={g.id} className='flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-[13px] transition-colors hover:bg-[color:var(--chip-bg)]'>
-                  <button className='flex min-w-0 flex-1 items-center gap-2 text-left' onClick={() => void openGerber(g.id)} title='查看内容'>
-                    <FileText className='h-4 w-4 shrink-0 text-primary' />
+                <div key={g.id} className='flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] transition-colors hover:bg-[color:var(--chip-bg)]'>
+                  <Button variant='ghost' size='sm' className='h-7 min-w-0 flex-1 justify-start px-1.5 text-[13px] font-normal' onClick={() => void openGerber(g.id)} title='查看内容'>
+                    <FileText className='text-primary' />
                     <span className='flex-1 truncate'>{g.name}</span>
-                  </button>
+                  </Button>
                   {!d.allowDownload && !d.mine && <Lock className='h-3.5 w-3.5 shrink-0 text-muted-foreground' />}
                   <span className='shrink-0 text-[11.5px] text-muted-foreground'>{busyGerber === g.id ? '读取中…' : (g.size / 1024).toFixed(1) + ' KB'}</span>
                   {(d.allowDownload || d.mine) && (
@@ -604,9 +732,9 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
                   <span className='mx-1 h-4 w-px bg-border' />
                   <span className='mr-1 text-[11.5px] text-muted-foreground'>显示图层</span>
                   {([['outline', '板框'], ['traces', '走线'], ['pads', '焊盘'], ['vias', '过孔'], ['silk', '丝印'], ['labels', '位号']] as const).map(([k, label]) => (
-                    <button key={k} className={'h-7 rounded-md border px-2 text-[11.5px] transition-colors ' + (viewOpt[k] ? 'border-primary/60 bg-[color:var(--accent-soft)] text-primary' : 'border-border text-muted-foreground hover:bg-[color:var(--chip-bg)]')} onClick={() => toggleLayerOpt(k)}>
+                    <Button key={k} size='sm' variant={viewOpt[k] ? 'default' : 'outline'} className='h-7 px-2 text-[11.5px]' onClick={() => toggleLayerOpt(k)}>
                       {label}
-                    </button>
+                    </Button>
                   ))}
                 </div>
                 <div className='h-[62vh] w-full overflow-hidden rounded-lg border border-border bg-[#0a1420]'>
@@ -630,24 +758,146 @@ function DetailView({ id, onBack, onRemoved }: { id: number; onBack: () => void;
           )}
         </>
       )}
+      <ConfirmDialog
+        open={removeOpen}
+        onOpenChange={setRemoveOpen}
+        title='删除发布'
+        description='从广场删除这个发布？此操作不可恢复。'
+        confirmText='删除'
+        destructive
+        onConfirm={() => void remove()}
+      />
     </div>
   )
 }
 
+function UserProfileView({
+  userId,
+  onBack,
+  backLabel = '返回',
+  onOpenProject,
+  onToggleFollow,
+  followBusy
+}: {
+  userId: number
+  onBack: () => void
+  backLabel?: string
+  onOpenProject: (id: number) => void
+  onToggleFollow: (userId: number, currentlyFollowing: boolean) => Promise<FollowChangeResult>
+  followBusy: number | null
+}): JSX.Element {
+  const [profile, setProfile] = useState<ShowcaseUserProfile | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [err, setErr] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    setErr('')
+    window.minihub.showcase
+      .userProfile(userId)
+      .then((r) => {
+        if (!cancelled) setProfile(r)
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setErr(e instanceof Error ? e.message : String(e))
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [userId])
+
+  const toggleFollow = async (): Promise<void> => {
+    if (!profile) return
+    const r = await onToggleFollow(profile.user.id, profile.user.following)
+    if (r) {
+      setProfile((prev) =>
+        prev ? { ...prev, user: { ...prev.user, following: r.following, followers: r.followers } } : prev
+      )
+    }
+  }
+
+  return (
+    <div>
+      <Button variant='ghost' size='sm' className='-ml-2 mb-3' onClick={onBack}><ArrowLeft />{backLabel}</Button>
+      {err && <Alert variant='destructive' className='mb-3 cursor-pointer' onClick={() => setErr('')}><AlertTriangle /><span>{err}</span></Alert>}
+      {loading && <div className='py-10 text-center text-xs text-muted-foreground'>加载中…</div>}
+      {!loading && profile && (
+        <>
+          <Card className='mb-4 p-0'>
+            <div className='flex items-center gap-3 px-5 py-4'>
+              <Avatar name={profile.user.name} size={56} />
+              <div className='min-w-0 flex-1'>
+                <div className='flex flex-wrap items-center gap-2 text-[18px] font-semibold leading-tight'>
+                  <span className='truncate'>{profile.user.name}</span>
+                  {profile.user.mine && <Badge variant='secondary' className='font-normal'>我</Badge>}
+                </div>
+                <div className='mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground'>
+                  <span>{profile.user.projectCount} 个公开项目</span>
+                  <span>{profile.user.followers} 位粉丝</span>
+                </div>
+              </div>
+              {!profile.user.mine && (
+                <Button
+                  variant={profile.user.following ? 'outline' : 'default'}
+                  size='sm'
+                  className={cn(profile.user.following && 'text-muted-foreground')}
+                  disabled={followBusy === profile.user.id}
+                  onClick={() => void toggleFollow()}
+                >
+                  {profile.user.following ? <UserCheck className='h-3.5 w-3.5' /> : <UserPlus className='h-3.5 w-3.5' />}
+                  {profile.user.following ? '已关注' : '关注'}
+                </Button>
+              )}
+            </div>
+          </Card>
+          <div className='mb-2 text-[13px] font-medium text-muted-foreground'>TA 发布的全部项目（{profile.projects.length}）</div>
+          {profile.projects.length === 0 ? (
+            <div className='flex h-[30vh] items-center justify-center text-[13px] text-muted-foreground'>TA 还没有发布公开项目</div>
+          ) : (
+            <div className='grid gap-3'>
+              {profile.projects.map((p) => (
+                <ShowcaseCard
+                  key={p.id}
+                  p={p}
+                  onOpen={() => onOpenProject(p.id)}
+                  onToggleFollow={onToggleFollow}
+                  followBusy={followBusy}
+                />
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+type ExploreNav = { kind: 'detail'; id: number } | { kind: 'user'; id: number }
+
 export default function ExploreView(): JSX.Element {
   const [items, setItems] = useState<ShowcaseItem[]>([])
+  const [followingUsers, setFollowingUsers] = useState<ShowcaseAuthor[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [q, setQ] = useState('')
-  const [detailId, setDetailId] = useState<number | null>(null)
+  const [stack, setStack] = useState<ExploreNav[]>([])
   const [publishOpen, setPublishOpen] = useState(false)
+  const [followBusy, setFollowBusy] = useState<number | null>(null)
 
   const refresh = useCallback(async (): Promise<void> => {
     setLoading(true)
     setError('')
     try {
-      const r = await window.minihub.showcase.list('')
+      const [r, f] = await Promise.all([
+        window.minihub.showcase.list(''),
+        window.minihub.showcase.followingList().catch(() => ({ users: [] as ShowcaseAuthor[] }))
+      ])
       setItems(r.projects ?? [])
+      setFollowingUsers(f.users ?? [])
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -659,14 +909,70 @@ export default function ExploreView(): JSX.Element {
     void refresh()
   }, [refresh])
 
+  const handleToggleFollow = useCallback(
+    async (userId: number, currentlyFollowing: boolean): Promise<FollowChangeResult> => {
+      setError('')
+      setFollowBusy(userId)
+      try {
+        const r = currentlyFollowing
+          ? await window.minihub.showcase.unfollow(userId)
+          : await window.minihub.showcase.follow(userId)
+        setItems((prev) => prev.map((it) => (it.authorId === userId ? { ...it, following: r.following } : it)))
+        try {
+          const f = await window.minihub.showcase.followingList()
+          setFollowingUsers(f.users ?? [])
+        } catch {
+          /* 头像条刷新失败不影响关注结果 */
+        }
+        return r
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e))
+        return null
+      } finally {
+        setFollowBusy(null)
+      }
+    },
+    []
+  )
+
+  const pushView = (v: ExploreNav): void => setStack((prev) => [...prev, v])
+  const goBack = (): void => {
+    const next = stack.slice(0, -1)
+    setStack(next)
+    if (next.length === 0) void refresh()
+  }
+
   const filtered = useMemo(() => {
     const kw = q.trim().toLowerCase()
     if (!kw) return items
     return items.filter((p) => (p.name + ' ' + p.description + ' ' + p.tags.join(' ') + ' ' + p.author).toLowerCase().includes(kw))
   }, [items, q])
 
-  if (detailId !== null) {
-    return <DetailView id={detailId} onBack={() => { setDetailId(null); void refresh() }} onRemoved={() => void refresh()} />
+  const current = stack[stack.length - 1] ?? null
+  if (current?.kind === 'detail') {
+    return (
+      <DetailView
+        id={current.id}
+        onBack={goBack}
+        backLabel={stack.length > 1 && stack[stack.length - 2].kind === 'user' ? '返回 TA 的主页' : '返回推荐列表'}
+        onRemoved={() => void refresh()}
+        onOpenUser={(uid) => pushView({ kind: 'user', id: uid })}
+        onToggleFollow={handleToggleFollow}
+        followBusy={followBusy}
+      />
+    )
+  }
+  if (current?.kind === 'user') {
+    return (
+      <UserProfileView
+        userId={current.id}
+        onBack={goBack}
+        backLabel={stack.length > 1 ? '返回' : '返回推荐列表'}
+        onOpenProject={(id) => pushView({ kind: 'detail', id })}
+        onToggleFollow={handleToggleFollow}
+        followBusy={followBusy}
+      />
+    )
   }
 
   return (
@@ -684,7 +990,25 @@ export default function ExploreView(): JSX.Element {
         <Button size='sm' onClick={() => setPublishOpen(true)}><Plus />发布项目</Button>
       </div>
 
-      {error && <div className='mb-3 cursor-pointer rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive' onClick={() => setError('')}>{error}</div>}
+      {error && <Alert variant='destructive' className='mb-3 cursor-pointer' onClick={() => setError('')}><AlertTriangle /><span>{error}</span></Alert>}
+
+      {followingUsers.length > 0 && (
+        <Card className='mb-4 flex flex-wrap items-center gap-2 px-4 py-2.5'>
+          <span className='flex items-center gap-1.5 text-[12px] text-muted-foreground'><Users className='h-3.5 w-3.5' />我关注的人</span>
+          {followingUsers.map((u) => (
+            <button
+              key={u.id}
+              type='button'
+              title={'查看 ' + u.name + ' 的全部项目（' + u.projectCount + '）'}
+              onClick={() => pushView({ kind: 'user', id: u.id })}
+              className='inline-flex cursor-pointer items-center gap-1.5 rounded-full border-0 bg-[color:var(--chip-bg)] py-1 pl-1 pr-2.5 text-xs text-foreground transition hover:bg-[color:var(--accent-soft)] hover:text-primary'
+            >
+              <Avatar name={u.name} size={22} />
+              <span className='max-w-[120px] truncate'>{u.name}</span>
+            </button>
+          ))}
+        </Card>
+      )}
 
       {loading ? (
         <div className='py-10 text-center text-xs text-muted-foreground'>加载中…</div>
@@ -693,32 +1017,14 @@ export default function ExploreView(): JSX.Element {
       ) : (
         <div className='grid gap-3'>
           {filtered.map((p) => (
-            <Card key={p.id} className='group cursor-pointer p-0 transition-all duration-200 hover:border-primary hover:shadow-lg' onClick={() => setDetailId(p.id)}>
-              <div className='flex items-start gap-3 px-4 py-3.5'>
-                <Avatar name={p.author} size={36} />
-                <div className='min-w-0 flex-1'>
-                  <div className='flex flex-wrap items-center gap-2'>
-                    <span className='truncate text-[15px] font-semibold leading-tight'>
-                      <span className='font-normal text-muted-foreground'>{p.author} / </span>
-                      <span className='text-primary group-hover:underline'>{p.name}</span>
-                    </span>
-                    {p.mine && <Badge variant='secondary' className='font-normal'>我的</Badge>}
-                  </div>
-                  {p.description && <p className='mt-1 line-clamp-2 whitespace-pre-wrap text-[13px] text-muted-foreground'>{p.description}</p>}
-                  {p.tags.length > 0 && (
-                    <div className='mt-2 flex flex-wrap gap-1.5'>
-                      {p.tags.map((t) => <Badge key={t} variant='secondary' className='font-normal text-primary'>{t}</Badge>)}
-                    </div>
-                  )}
-                  <div className='mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-muted-foreground'>
-                    <span className='flex items-center gap-1'><CircleUser className='h-3.5 w-3.5' />{p.author}</span>
-                    <span className='flex items-center gap-1'><FileText className='h-3.5 w-3.5' />{p.gerberCount} 个 Gerber</span>
-                    <span>更新于 {fmtDate(p.updatedAt)}</span>
-                  </div>
-                </div>
-                {p.preview && <ThumbSvg preview={p.preview} />}
-              </div>
-            </Card>
+            <ShowcaseCard
+              key={p.id}
+              p={p}
+              onOpen={() => pushView({ kind: 'detail', id: p.id })}
+              onOpenUser={(uid) => pushView({ kind: 'user', id: uid })}
+              onToggleFollow={handleToggleFollow}
+              followBusy={followBusy}
+            />
           ))}
         </div>
       )}
@@ -726,7 +1032,7 @@ export default function ExploreView(): JSX.Element {
       {publishOpen && (
         <PublishDialog
           onClose={() => setPublishOpen(false)}
-          onPublished={(id) => { setPublishOpen(false); void refresh(); setDetailId(id) }}
+          onPublished={(id) => { setPublishOpen(false); void refresh(); pushView({ kind: 'detail', id }) }}
         />
       )}
     </div>

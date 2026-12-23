@@ -17,12 +17,13 @@ export function loadAgentConfig(): AgentConfig {
     const raw = localStorage.getItem(CONFIG_KEY)
     if (raw) {
       const c = JSON.parse(raw) as Partial<AgentConfig>
-      return { baseUrl: c.baseUrl ?? '', apiKey: c.apiKey ?? '', model: c.model ?? '' }
+      const models = Array.isArray(c.models) ? c.models.filter((x): x is string => typeof x === 'string' && !!x.trim()) : []
+      return { enabled: c.enabled === true, baseUrl: c.baseUrl ?? '', apiKey: c.apiKey ?? '', model: c.model ?? '', models }
     }
   } catch {
     /* ignore */
   }
-  return { baseUrl: '', apiKey: '', model: '' }
+  return { enabled: false, baseUrl: '', apiKey: '', model: '', models: [] }
 }
 
 export function saveAgentConfig(c: AgentConfig): void {
@@ -30,7 +31,73 @@ export function saveAgentConfig(c: AgentConfig): void {
 }
 
 export function isAgentConfigured(c: AgentConfig): boolean {
-  return !!c.baseUrl.trim() && !!c.model.trim()
+  return c.enabled === true && !!c.baseUrl.trim() && !!c.model.trim()
+}
+
+/** 探测 OpenAI 兼容服务的可用模型列表：GET {baseUrl}/models，apiKey 为空时退回当前登录 token。 */
+export async function probeModels(baseUrl: string, apiKey: string): Promise<string[]> {
+  const base = baseUrl.trim().replace(/\/+$/, '')
+  if (!base) throw new Error('请先填写 Base URL')
+  let token = apiKey.trim()
+  if (!token) {
+    try {
+      token = await window.minihub.auth.token()
+    } catch {
+      token = ''
+    }
+  }
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  if (token) headers.Authorization = 'Bearer ' + token
+  const url = base + '/models'
+  let res: Response
+  try {
+    res = await fetch(url, { headers })
+  } catch (e) {
+    throw new Error('连接模型服务失败（' + url + '）：' + (e instanceof Error ? e.message : String(e)))
+  }
+  if (!res.ok) {
+    let detail = ''
+    try {
+      const body = await res.text()
+      try {
+        const j = JSON.parse(body) as { error?: { message?: string }; detail?: string; message?: string }
+        detail = j.error?.message || j.detail || j.message || body.slice(0, 200)
+      } catch {
+        detail = body.slice(0, 200)
+      }
+    } catch {
+      /* ignore */
+    }
+    throw new Error('探测模型失败 HTTP ' + res.status + (detail ? '：' + detail : ''))
+  }
+  let json: unknown
+  try {
+    json = await res.json()
+  } catch {
+    throw new Error('模型服务返回的不是合法 JSON')
+  }
+  const raw: unknown[] = Array.isArray(json)
+    ? json
+    : json && typeof json === 'object' && Array.isArray((json as { data?: unknown }).data)
+      ? ((json as { data: unknown[] }).data)
+      : json && typeof json === 'object' && Array.isArray((json as { models?: unknown }).models)
+        ? ((json as { models: unknown[] }).models)
+        : []
+  const ids = raw
+    .map((item) => {
+      if (typeof item === 'string') return item
+      if (item && typeof item === 'object') {
+        const o = item as Record<string, unknown>
+        const v = o.id ?? o.name ?? o.model
+        return typeof v === 'string' ? v : ''
+      }
+      return ''
+    })
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const unique = [...new Set(ids)].sort((a, b) => a.localeCompare(b))
+  if (unique.length === 0) throw new Error('服务返回成功，但没有解析到可用模型（需要 OpenAI 兼容的 /models 接口）')
+  return unique
 }
 
 export const AGENT_SYSTEM_PROMPT = [
@@ -399,7 +466,7 @@ export async function runLocalTurn(host: IAgentHost, input: string): Promise<Age
   }
 
   return {
-    text: '（未配置服务器模型，当前为内置指令模式）我能直接执行：测试当前 PCB、板子概况、元件库、放一个电阻 / 放一个 LED 在 30,20、移动 R1 到 20,20、旋转 R1、删除 R1、删除悬空走线、连线 (12,20) (30,20)、过孔 25,20、定位 R1。\n在右上角 ⚙ 设置里填服务器模型地址（OpenAI 兼容 /chat/completions）后即可自由对话。',
+    text: '（当前使用内置模型）我能直接执行：测试当前 PCB、板子概况、元件库、放一个电阻 / 放一个 LED 在 30,20、移动 R1 到 20,20、旋转 R1、删除 R1、删除悬空走线、连线 (12,20) (30,20)、过孔 25,20、定位 R1。\n在 首页 → 设置 → Agent 模型 中开启自定义模型并填写地址后即可自由对话。',
     toolEvents
   }
 }

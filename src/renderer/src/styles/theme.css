@@ -8,8 +8,8 @@
   --text: #e8eaed;
   --text-dim: #9aa3af;
   --text-faint: #6b7480;
-  --accent: #6c8cff;
-  --accent-soft: rgba(108, 140, 255, 0.14);
+  --accent: #40f0d0;
+  --accent-soft: rgba(64, 240, 208, 0.14);
   --chip-bg: rgba(255, 255, 255, 0.07);
   --top-copper: #e07a5f;
   --bottom-copper: #4ea8a0;
@@ -56,8 +56,8 @@
   --text: #1b1f26;
   --text-dim: #5b6470;
   --text-faint: #8b93a0;
-  --accent: #4c6ef5;
-  --accent-soft: rgba(76, 110, 245, 0.12);
+  --accent: #0e7f73;
+  --accent-soft: rgba(14, 127, 115, 0.12);
   --chip-bg: rgba(20, 30, 50, 0.06);
   --top-copper: #d4653f;
   --bottom-copper: #2e8f85;
@@ -107,21 +107,21 @@ body {
 ::-webkit-scrollbar-track { background: transparent; }
 
 /* 透明模式下的轻微光晕，让玻璃背景不发灰 */
-[data-bg='soft'] body { background-image: radial-gradient(1100px 560px at 18% -10%, rgba(108, 140, 255, 0.08), transparent 60%); }
-[data-bg='glass'] body { background-image: radial-gradient(1100px 560px at 18% -10%, rgba(108, 140, 255, 0.10), transparent 60%), radial-gradient(900px 520px at 100% 110%, rgba(78, 168, 160, 0.08), transparent 60%); }
+[data-bg='soft'] body { background-image: radial-gradient(1100px 560px at 18% -10%, rgba(64, 240, 208, 0.08), transparent 60%); }
+[data-bg='glass'] body { background-image: radial-gradient(1100px 560px at 18% -10%, rgba(64, 240, 208, 0.10), transparent 60%), radial-gradient(900px 520px at 100% 110%, rgba(20, 184, 166, 0.08), transparent 60%); }
 
 /* 玻璃模式的边缘高光，做出玻璃板质感 */
-[data-bg='glass'] .panel, [data-bg='glass'] .card, [data-bg='glass'] .topbar, [data-bg='glass'] .editor-topbar, [data-bg='glass'] .tool-options, [data-bg='glass'] .hint-bar {
+[data-bg='glass'] .panel, [data-bg='glass'] .card, [data-bg='glass'] .rounded-xl, [data-bg='glass'] .topbar, [data-bg='glass'] .editor-topbar, [data-bg='glass'] .tool-options, [data-bg='glass'] .hint-bar {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
 }
-[data-theme='light'][data-bg='glass'] .panel, [data-theme='light'][data-bg='glass'] .card, [data-theme='light'][data-bg='glass'] .topbar, [data-theme='light'][data-bg='glass'] .editor-topbar, [data-theme='light'][data-bg='glass'] .tool-options, [data-theme='light'][data-bg='glass'] .hint-bar {
+[data-theme='light'][data-bg='glass'] .panel, [data-theme='light'][data-bg='glass'] .card, [data-theme='light'][data-bg='glass'] .rounded-xl, [data-theme='light'][data-bg='glass'] .topbar, [data-theme='light'][data-bg='glass'] .editor-topbar, [data-theme='light'][data-bg='glass'] .tool-options, [data-theme='light'][data-bg='glass'] .hint-bar {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
 }
-[data-theme='light'][data-bg='glass'] body { background-image: radial-gradient(1100px 560px at 18% -10%, rgba(108, 140, 255, 0.10), transparent 60%), radial-gradient(900px 520px at 100% 110%, rgba(78, 168, 160, 0.08), transparent 60%); }
-[data-theme='light'][data-bg='soft'] body { background-image: radial-gradient(1100px 560px at 18% -10%, rgba(108, 140, 255, 0.06), transparent 60%); }
+[data-theme='light'][data-bg='glass'] body { background-image: radial-gradient(1100px 560px at 18% -10%, rgba(20, 184, 166, 0.10), transparent 60%), radial-gradient(900px 520px at 100% 110%, rgba(64, 240, 208, 0.10), transparent 60%); }
+[data-theme='light'][data-bg='soft'] body { background-image: radial-gradient(1100px 560px at 18% -10%, rgba(20, 184, 166, 0.08), transparent 60%); }
 
 /* 玻璃板模式：面板/卡片用 backdrop-filter 磨砂，透出后面的壁纸模糊 */
-[data-bg='glass'] .panel, [data-bg='glass'] .card, [data-bg='glass'] .topbar, [data-bg='glass'] .editor-topbar, [data-bg='glass'] .tool-options, [data-bg='glass'] .hint-bar, [data-bg='glass'] .statusbar, [data-bg='glass'] .modal, [data-bg='glass'] .agent-panel, [data-bg='glass'] .left-panel, [data-bg='glass'] .right-panel {
+[data-bg='glass'] .panel, [data-bg='glass'] .card, [data-bg='glass'] .bg-card, [data-bg='glass'] .bg-popover, [data-bg='glass'] .topbar, [data-bg='glass'] .editor-topbar, [data-bg='glass'] .tool-options, [data-bg='glass'] .hint-bar, [data-bg='glass'] .statusbar, [data-bg='glass'] .modal, [data-bg='glass'] .agent-panel, [data-bg='glass'] .left-panel, [data-bg='glass'] .right-panel {
   backdrop-filter: blur(26px) saturate(160%);
   -webkit-backdrop-filter: blur(26px) saturate(160%);
 }

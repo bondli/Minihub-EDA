@@ -2,6 +2,14 @@
 import { useState } from 'react'
 import type { PcbDocument } from '@/types/pcb'
 import { classifyFiles, buildPcbFromGerber, type ImportedFile, type GerberLayerRole } from './importGerber'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Badge } from '@/components/ui/badge'
+import { Alert } from '@/components/ui/alert'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { AlertTriangle, CheckCircle2, RefreshCw, Upload } from 'lucide-react'
 
 interface ImportDialogProps {
   onDone: (name: string, doc: PcbDocument) => void
@@ -55,78 +63,88 @@ export default function ImportDialog({ onDone, onClose }: ImportDialogProps): JS
   const gerberCount = files ? files.filter((f) => f.kind === 'gerber').length : 0
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" style={{ width: 'min(760px, 94vw)', maxHeight: '88vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
-        <h3>导入 Gerber</h3>
-        <p className="hint">
-          选择 Gerber 文件、钻孔文件或含它们的 ZIP 压缩包，自动识别图层并转为可编辑 PCB。导入时会检查是否包含钻孔表（钻孔文件）。
-        </p>
+    <Dialog open onOpenChange={(o) => { if (!o) onClose() }}>
+      <DialogContent className='sm:max-w-[760px]'>
+        <DialogHeader>
+          <DialogTitle>导入 Gerber</DialogTitle>
+          <DialogDescription>
+            选择 Gerber 文件、钻孔文件或含它们的 ZIP 压缩包，自动识别图层并转为可编辑 PCB。导入时会检查是否包含钻孔表（钻孔文件）。
+          </DialogDescription>
+        </DialogHeader>
 
         {!files && (
-          <div className="field">
-            <button className="btn primary" onClick={() => void pick()} disabled={busy}>
-              选择 Gerber 文件 / ZIP…
-            </button>
+          <div className='flex items-center gap-2'>
+            <Button onClick={() => void pick()} disabled={busy}><Upload />选择 Gerber 文件 / ZIP…</Button>
           </div>
         )}
 
         {files && (
           <>
             {drillCount === 0 ? (
-              <div className="drill-banner warn">
-                ⚠ 未检测到钻孔表（钻孔文件）。导入后的板子将没有钻孔信息；如果你的文件集里有 .drl / .txt 钻孔文件，请重新选择并一并加入。
-              </div>
+              <Alert variant='warning'>
+                <AlertTriangle />
+                <span>未检测到钻孔表（钻孔文件）。导入后的板子将没有钻孔信息；如果你的文件集里有 .drl / .txt 钻孔文件，请重新选择并一并加入。</span>
+              </Alert>
             ) : (
-              <div className="drill-banner ok">✓ 检测到 {drillCount} 个钻孔文件，将一并导入。</div>
+              <Alert variant='success'>
+                <CheckCircle2 />
+                <span>检测到 {drillCount} 个钻孔文件，将一并导入。</span>
+              </Alert>
             )}
 
-            <div className='import-list-scroll' style={{ maxHeight: 280, overflowY: 'scroll', border: '1px solid var(--border)', borderRadius: 6 }}>
-            <table className="import-table" style={{ margin: 0 }}>
-              <thead>
-                <tr>
-                  <th>文件</th>
-                  <th>类型</th>
-                  <th>映射图层</th>
-                </tr>
-              </thead>
-              <tbody>
-                {files.map((f, i) => (
-                  <tr key={f.name + i}>
-                    <td style={{ wordBreak: 'break-all' }}>{f.name}</td>
-                    <td>{KIND_LABEL[f.kind]}</td>
-                    <td>
-                      {f.kind === 'drill' ? (
-                        <span className="tag">自动识别为钻孔</span>
-                      ) : (
-                        <select value={f.role} onChange={(e) => setRole(i, e.target.value as GerberLayerRole)}>
-                          {ROLES.map((r) => (
-                            <option key={r.value} value={r.value}>{r.label}</option>
-                          ))}
-                        </select>
-                      )}
-                    </td>
+            <div className='import-list-scroll max-h-[280px] overflow-y-scroll rounded-lg border border-border'>
+              <table className='w-full border-collapse text-xs'>
+                <thead className='sticky top-0 bg-card'>
+                  <tr className='border-b border-border text-left text-muted-foreground'>
+                    <th className='px-2.5 py-2 font-medium'>文件</th>
+                    <th className='w-[96px] px-2.5 py-2 font-medium'>类型</th>
+                    <th className='w-[168px] px-2.5 py-2 font-medium'>映射图层</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {files.map((f, i) => (
+                    <tr key={f.name + i} className='border-b border-border last:border-b-0'>
+                      <td className='break-all px-2.5 py-2'>{f.name}</td>
+                      <td className='px-2.5 py-2 text-muted-foreground'>{KIND_LABEL[f.kind]}</td>
+                      <td className='px-2.5 py-2'>
+                        {f.kind === 'drill' ? (
+                          <Badge>自动识别为钻孔</Badge>
+                        ) : (
+                          <Select value={f.role} onValueChange={(v) => setRole(i, v as GerberLayerRole)}>
+                            <SelectTrigger className='h-7 w-[140px] text-xs'><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              {ROLES.map((r) => (
+                                <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-            {files.length > 4 && <div className="hint" style={{ marginTop: 4 }}>共 {files.length} 个文件 · 列表可上下滚动</div>}
+            {files.length > 4 && <div className='text-[11.5px] text-muted-foreground'>共 {files.length} 个文件 · 列表可上下滚动</div>}
 
-            <div className="row" style={{ marginTop: 14, alignItems: 'flex-end' }}>
-              <div className="field" style={{ marginBottom: 0, flex: 1 }}>
-                <label>项目名称</label>
-                <input type="text" value={name} onChange={(e) => setName(e.target.value)} />
+            <div className='flex flex-wrap items-end gap-2'>
+              <div className='grid min-w-[200px] flex-1 gap-1.5'>
+                <Label htmlFor='import-name'>项目名称</Label>
+                <Input id='import-name' value={name} onChange={(e) => setName(e.target.value)} />
               </div>
-              <button className="btn" onClick={() => setFiles(null)}>重新选择</button>
-              <button className="btn primary" onClick={importNow} disabled={busy || gerberCount === 0}>
-                导入并打开
-              </button>
+              <Button variant='outline' onClick={() => setFiles(null)}><RefreshCw />重新选择</Button>
+              <Button onClick={importNow} disabled={busy || gerberCount === 0}>导入并打开</Button>
             </div>
           </>
         )}
 
-        {error && <div className="drill-banner warn" style={{ marginTop: 12 }}>{error}</div>}
-      </div>
-    </div>
+        {error && (
+          <Alert variant='destructive'>
+            <AlertTriangle />
+            <span>{error}</span>
+          </Alert>
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }

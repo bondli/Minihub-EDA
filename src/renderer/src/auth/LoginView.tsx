@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Alert } from '@/components/ui/alert'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { AlertCircle, Loader2, LogIn, UserPlus } from 'lucide-react'
 import '@/styles/auth.css'
@@ -71,41 +72,43 @@ export default function LoginView({ onDone }: LoginViewProps): JSX.Element {
               setErr('')
             }}
           >
-            <TabsList className='grid h-10 w-full grid-cols-2'>
+            <TabsList className='grid h-9 w-full grid-cols-2'>
               <TabsTrigger value='login'>登录</TabsTrigger>
               <TabsTrigger value='register'>注册</TabsTrigger>
             </TabsList>
           </Tabs>
 
           <div className='grid gap-2'>
-            <Label htmlFor='login-name' className='text-[13px]'>用户名</Label>
-            <Input id='login-name' type='text' autoFocus className='h-10 text-[14px]' value={name} placeholder='2 - 24 个字符' onChange={(e) => setName(e.target.value)} onKeyDown={enter} />
+            <Label htmlFor='login-name'>用户名</Label>
+            <Input id='login-name' type='text' autoFocus value={name} placeholder='2 - 24 个字符' onChange={(e) => setName(e.target.value)} onKeyDown={enter} />
           </div>
           <div className='grid gap-2'>
-            <Label htmlFor='login-pass' className='text-[13px]'>密码</Label>
-            <Input id='login-pass' type='password' className='h-10 text-[14px]' value={pass} placeholder='至少 6 位' onChange={(e) => setPass(e.target.value)} onKeyDown={enter} />
+            <Label htmlFor='login-pass'>密码</Label>
+            <Input id='login-pass' type='password' value={pass} placeholder='至少 6 位' onChange={(e) => setPass(e.target.value)} onKeyDown={enter} />
           </div>
           {mode === 'register' && (
             <div className='grid gap-2'>
-              <Label htmlFor='login-pass2' className='text-[13px]'>确认密码</Label>
-              <Input id='login-pass2' type='password' className='h-10 text-[14px]' value={pass2} placeholder='再输入一次' onChange={(e) => setPass2(e.target.value)} onKeyDown={enter} />
+              <Label htmlFor='login-pass2'>确认密码</Label>
+              <Input id='login-pass2' type='password' value={pass2} placeholder='再输入一次' onChange={(e) => setPass2(e.target.value)} onKeyDown={enter} />
             </div>
           )}
           {err && (
-            <div className='flex items-start gap-2 rounded-lg border border-[color:var(--danger)] px-3 py-2 text-xs text-[color:var(--danger)]'>
-              <AlertCircle className='mt-0.5 h-3.5 w-3.5 shrink-0' />
+            <Alert variant='destructive'>
+              <AlertCircle />
               <span>{err}</span>
-            </div>
+            </Alert>
           )}
-          <Button className='w-full' size='lg' disabled={busy} onClick={() => void submit()}>
+          <Button className='w-full' disabled={busy} onClick={() => void submit()}>
             {busy ? <Loader2 className='animate-spin' /> : mode === 'login' ? <LogIn /> : <UserPlus />}
             {busy ? '处理中…' : mode === 'login' ? '登录' : '注册并登录'}
           </Button>
           <div className='text-center text-[11.5px] leading-relaxed text-muted-foreground'>
             首次使用请点上面的「注册」创建账号
             <br />
-            <button
-              className='mt-1 text-[11.5px] text-muted-foreground underline-offset-4 transition-colors hover:text-primary hover:underline'
+            <Button
+              variant='link'
+              size='sm'
+              className='mt-1 h-auto p-0 text-[11.5px] font-normal text-muted-foreground'
               onClick={() => {
                 void window.minihub.auth.reset().then(() => {
                   setErr('')
@@ -116,7 +119,7 @@ export default function LoginView({ onDone }: LoginViewProps): JSX.Element {
               }}
             >
               清除本机登录状态
-            </button>
+            </Button>
           </div>
         </CardContent>
       </Card>

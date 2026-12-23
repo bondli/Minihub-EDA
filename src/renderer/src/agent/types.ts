@@ -58,6 +58,10 @@ export interface IAgentHost {
   // 以下为可选能力：编辑器侧提供时，Agent 能做「撤销整轮修改 / 读当前工作层与栅格 / 选中对象 / 切换工作层」
   checkpoint?(): void
   rollback?(): void
+  /** 捕获当前板子深拷贝快照（用于按用户消息回撤） */
+  captureSnapshot?(): PcbDocument
+  /** 恢复到指定板子快照（用于按用户消息回撤） */
+  restoreSnapshot?(doc: PcbDocument): void
   getUiState?(): AgentUiState
   selectIds?(ids: string[]): void
   setActiveLayer?(layer: string): void
@@ -78,9 +82,13 @@ export interface AgentChatMessage {
 }
 
 export interface AgentConfig {
+  /** 是否启用个人自定义模型；默认 false 使用内置模型 */
+  enabled: boolean
   baseUrl: string
   apiKey: string
   model: string
+  /** 最近一次探测到的可用模型列表（缓存展示用） */
+  models?: string[]
 }
 
 export interface AgentToolEvent {

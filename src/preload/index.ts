@@ -1,60 +1,93 @@
-// 用途：contextBridge 暴露 window.minihub，把调用转成 ipcRenderer.invoke。
+// 用途：contextBridge 暴露 window.minihub，把调用转成 ipcRenderer.invoke（统一清理跨进程错误前缀）。
 import { contextBridge, ipcRenderer } from 'electron'
 import type { MinihubAPI } from './api'
 
+// Electron 跨进程抛错会自动加上「Error invoking remote method 'xxx': Error: 」英文前缀，这里剥掉只保留业务提示
+function cleanIpcError(e: unknown): string {
+  const raw = e instanceof Error ? e.message : String(e)
+  return (
+    raw
+      .replace(/^Error invoking remote method '[^']+':\s*/, '')
+      .replace(/^Error:\s*/, '')
+      .trim() || '操作失败'
+  )
+}
+
+async function invoke<T = any>(channel: string, ...args: unknown[]): Promise<T> {
+  try {
+    return (await ipcRenderer.invoke(channel, ...args)) as T
+  } catch (e) {
+    throw new Error(cleanIpcError(e))
+  }
+}
+
 const api: MinihubAPI = {
   projects: {
-    list: () => ipcRenderer.invoke('projects:list'),
-    create: (name) => ipcRenderer.invoke('projects:create', name),
-    load: (id) => ipcRenderer.invoke('projects:load', id),
-    save: (id, doc) => ipcRenderer.invoke('projects:save', id, doc),
-    loadSch: (id) => ipcRenderer.invoke('projects:load-sch', id),
-    saveSch: (id, doc) => ipcRenderer.invoke('projects:save-sch', id, doc),
-    rename: (id, name) => ipcRenderer.invoke('projects:rename', id, name),
-    remove: (id) => ipcRenderer.invoke('projects:remove', id)
+    list: () => invoke('projects:list'),
+    create: (name) => invoke('projects:create', name),
+    load: (id) => invoke('projects:load', id),
+    save: (id, doc) => invoke('projects:save', id, doc),
+    loadSch: (id) => invoke('projects:load-sch', id),
+    saveSch: (id, doc) => invoke('projects:save-sch', id, doc),
+    rename: (id, name) => invoke('projects:rename', id, name),
+    remove: (id) => invoke('projects:remove', id)
   },
   dialog: {
-    openFiles: () => ipcRenderer.invoke('dialog:open-files'),
-    chooseDir: () => ipcRenderer.invoke('dialog:choose-dir')
+    openFiles: () => invoke('dialog:open-files'),
+    chooseDir: () => invoke('dialog:choose-dir')
   },
   fs: {
-    writeFiles: (dir, files) => ipcRenderer.invoke('fs:write-files', dir, files)
+    writeFiles: (dir, files) => invoke('fs:write-files', dir, files)
   },
   windowCtl: {
-    setBgMaterial: (material) => ipcRenderer.invoke('window:bg-material', material),
-    setThemeSource: (theme) => ipcRenderer.invoke('window:theme', theme)
+    setBgMaterial: (material) => invoke('window:bg-material', material),
+    setThemeSource: (theme) => invoke('window:theme', theme)
   },
   auth: {
-    current: () => ipcRenderer.invoke('auth:current'),
-    register: (name, password) => ipcRenderer.invoke('auth:register', name, password),
-    login: (name, password) => ipcRenderer.invoke('auth:login', name, password),
-    logout: () => ipcRenderer.invoke('auth:logout'),
-    reset: () => ipcRenderer.invoke('auth:reset'),
-    token: () => ipcRenderer.invoke('auth:token'),
-    changeName: (name) => ipcRenderer.invoke('auth:change-name', name),
-    changePassword: (oldPassword, newPassword) => ipcRenderer.invoke('auth:change-password', oldPassword, newPassword)
+    current: () => invoke('auth:current'),
+    register: (name, password) => invoke('auth:register', name, password),
+    login: (name, password) => invoke('auth:login', name, password),
+    logout: () => invoke('auth:logout'),
+    reset: () => invoke('auth:reset'),
+    token: () => invoke('auth:token'),
+    serverBase: () => invoke('auth:server-base'),
+    changeName: (name) => invoke('auth:change-name', name),
+    changePassword: (oldPassword, newPassword) => invoke('auth:change-password', oldPassword, newPassword)
+  },
+  points: {
+    me: () => invoke('points:me'),
+    checkin: () => invoke('points:checkin'),
+    ledger: (limit, beforeId, kind) => invoke('points:ledger', limit, beforeId, kind),
+    packages: () => invoke('points:packages'),
+    redeem: (code) => invoke('points:redeem', code),
+    createOrder: (packageId) => invoke('points:create-order', packageId),
+    getOrder: (orderId) => invoke('points:get-order', orderId)
   },
   chat: {
-    get: (projectId) => ipcRenderer.invoke('chat:get', projectId),
-    save: (projectId, data) => ipcRenderer.invoke('chat:save', projectId, data),
-    remove: (projectId) => ipcRenderer.invoke('chat:remove', projectId)
+    get: (projectId) => invoke('chat:get', projectId),
+    save: (projectId, data) => invoke('chat:save', projectId, data),
+    remove: (projectId) => invoke('chat:remove', projectId)
   },
   showcase: {
-    list: (q) => ipcRenderer.invoke('showcase:list', q ?? ''),
-    get: (id) => ipcRenderer.invoke('showcase:get', id),
-    publish: (payload) => ipcRenderer.invoke('showcase:publish', payload),
-    remove: (id) => ipcRenderer.invoke('showcase:remove', id),
-    gerber: (id, gid) => ipcRenderer.invoke('showcase:gerber', id, gid),
-    download: (id, gid) => ipcRenderer.invoke('showcase:download', id, gid),
-    downloadAll: (id) => ipcRenderer.invoke('showcase:downloadAll', id)
+    list: (q) => invoke('showcase:list', q ?? ''),
+    get: (id) => invoke('showcase:get', id),
+    publish: (payload) => invoke('showcase:publish', payload),
+    remove: (id) => invoke('showcase:remove', id),
+    gerber: (id, gid) => invoke('showcase:gerber', id, gid),
+    download: (id, gid) => invoke('showcase:download', id, gid),
+    downloadAll: (id) => invoke('showcase:downloadAll', id),
+    follow: (userId) => invoke('showcase:follow', userId),
+    unfollow: (userId) => invoke('showcase:unfollow', userId),
+    followingList: () => invoke('showcase:following'),
+    userProfile: (userId) => invoke('showcase:user', userId)
   },
   library: {
-    get: () => ipcRenderer.invoke('library:get'),
-    save: (components) => ipcRenderer.invoke('library:save', components)
+    get: () => invoke('library:get'),
+    save: (components) => invoke('library:save', components)
   },
   updater: {
-    check: () => ipcRenderer.invoke('updater:check'),
-    open: (url) => ipcRenderer.invoke('updater:open', url)
+    check: () => invoke('updater:check'),
+    open: (url) => invoke('updater:open', url)
   }
 }
 

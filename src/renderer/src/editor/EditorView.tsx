@@ -17,6 +17,14 @@ import PropertiesPanel from './PropertiesPanel'
 import AgentPanel from './AgentPanel'
 import type { LayerVis } from './canvasRenderer'
 import { layersOf, stackOf, layerLabel } from '@/types/layers'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { ArrowLeft, ChevronDown, Download, Redo2, Save, Sparkles, Undo2, CheckCircle2, CircleDot, PanelLeftOpen, PanelRightOpen } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import '@/styles/editor.css'
 
 interface EditorViewProps {
@@ -55,6 +63,22 @@ const PRIMARY_TOOLS: { id: Tool | 'outline'; label: string; key: string; icon: J
   { id: 'pad', label: '焊盘', key: '6', icon: PAD_ICON }
 ]
 
+function NumField({ value, onChange, step, min, className }: { value: number; onChange: (v: number) => void; step?: number; min?: number; className?: string }): JSX.Element {
+  return (
+    <Input
+      type='number'
+      step={step}
+      min={min}
+      value={value}
+      className={cn('h-7 w-[68px] px-2 text-xs', className)}
+      onChange={(e) => {
+        const v = parseFloat(e.target.value)
+        if (!Number.isNaN(v)) onChange(v)
+      }}
+    />
+  )
+}
+
 export default function EditorView({ projectId, initialDoc, initialSch, theme, onBack }: EditorViewProps): JSX.Element {
   const [mode, setMode] = useState<'pcb' | 'sch'>('pcb')
   const [doc, rawDispatch] = useReducer(pcbReducer, initialDoc)
@@ -72,7 +96,14 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
   const docLayers = layersOf(doc)
   const [placeComponent, setPlaceComponent] = useState<LibraryComponent | null>(null)
   const [agentOpen, setAgentOpen] = useState(false)
+  const [libraryCollapsed, setLibraryCollapsed] = useState(false)
+  const [rightCollapsed, setRightCollapsed] = useState(false)
   const [saveState, setSaveState] = useState<'saved' | 'dirty'>('saved')
+  const savedSignatureRef = useRef<string>(JSON.stringify(initialDoc))
+  const initialSignatureRef = useRef<string>(JSON.stringify(initialDoc))
+  const pcbModifiedRef = useRef(false)
+  const schDirtyRef = useRef(false)
+  const schSaverRef = useRef<(() => Promise<void>) | null>(null)
   const [leaveOpen, setLeaveOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [status, setStatus] = useState('就绪')
@@ -161,28 +192,53 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
   )
 
   useEffect(() => {
+    const sig = JSON.stringify(doc)
+    if (sig !== initialSignatureRef.current) pcbModifiedRef.current = true
+    if (sig === savedSignatureRef.current) {
+      setSaveState('saved')
+      return
+    }
     setSaveState('dirty')
+    const snapshot = doc
     const t = setTimeout(() => {
       window.minihub.projects
-        .save(projectId, doc)
-        .then(() => setSaveState('saved'))
+        .save(projectId, snapshot)
+        .then(() => {
+          savedSignatureRef.current = JSON.stringify(snapshot)
+          if (JSON.stringify(docRef.current) === savedSignatureRef.current) setSaveState('saved')
+        })
         .catch(() => setStatus('保存失败'))
     }, 700)
     return () => clearTimeout(t)
   }, [doc, projectId])
 
   const saveNow = useCallback(async (): Promise<void> => {
-    await window.minihub.projects.save(projectId, docRef.current)
+    const current = docRef.current
+    await window.minihub.projects.save(projectId, current)
+    savedSignatureRef.current = JSON.stringify(current)
     setSaveState('saved')
   }, [projectId])
 
-  const handleBack = useCallback((): void => {
-    setLeaveOpen(true)
+  const handleSchDirty = useCallback((dirty: boolean): void => {
+    schDirtyRef.current = dirty
   }, [])
+
+  const registerSchSaver = useCallback((fn: () => Promise<void>): void => {
+    schSaverRef.current = fn
+  }, [])
+
+  const handleBack = useCallback((): void => {
+    if (!pcbModifiedRef.current && !schDirtyRef.current) {
+      onBack()
+      return
+    }
+    setLeaveOpen(true)
+  }, [onBack])
 
   const leaveWithSave = async (): Promise<void> => {
     try {
       await saveNow()
+      if (schDirtyRef.current && schSaverRef.current) await schSaverRef.current()
       setLeaveOpen(false)
       onBack()
     } catch (e) {
@@ -332,83 +388,60 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
   }
 
   const isOutline = tool === 'outlineRect' || tool === 'outlinePoly'
-  const hintText = routing
-    ? '走线中：左键加点 · 右键 / 双击 完成 · W 换层 · Backspace 回退 · Esc 退出'
-    : tool === 'route'
-      ? '走线：点焊盘开始 · 或按住拖到终点松手完成 · Esc 回选择'
-      : tool === 'select'
-        ? '选择：拖动元件 · 右键对象可删除 · Ctrl+Z 撤销 · F 适应画布'
-        : tool === 'place'
-          ? '放置：左键放置 · R 旋转 · 右键 / Esc 退出'
-          : tool === 'via'
-            ? '过孔：左键放置 · Esc 退出'
-            : tool === 'pad'
-              ? '焊盘：左键放置 · 选项栏设形状 / 宽高 / 孔径（0=贴片）'
-              : tool === 'outlineRect'
-              ? '矩形板框：按住拖拽，松手完成'
-              : '多边形板框：左键加点 · 右键 / 双击 闭合'
   const counts = '元件 ' + doc.footprints.length + ' · 走线 ' + doc.traces.length + ' · 过孔 ' + doc.vias.length
 
   return (
     <div className="editor">
       <div className="topbar editor-topbar">
-        <button className="icon-btn" onClick={handleBack} title="返回项目">←</button>
+        <Button variant="ghost" size="icon" onClick={handleBack} title="返回项目"><ArrowLeft /></Button>
         <span className="editor-name">{doc.name}</span>
-        <span className={'save-chip ' + saveState}>{saveState === 'saved' ? '已保存' : '保存中…'}</span>
-        <div className="mode-tabs">
-          <button className={mode === 'sch' ? 'on' : ''} onClick={() => setMode('sch')}>原理图</button>
-          <button className={mode === 'pcb' ? 'on' : ''} onClick={() => setMode('pcb')}>PCB</button>
-        </div>
+        <Badge variant="secondary" className={cn('gap-1 font-normal', saveState === 'saved' ? 'text-[color:var(--ok)]' : 'text-muted-foreground')}>
+          {saveState === 'saved' ? <CheckCircle2 className='h-3 w-3' /> : <CircleDot className='h-3 w-3 animate-pulse' />}
+          {saveState === 'saved' ? '已保存' : '保存中…'}
+        </Badge>
+        <Tabs value={mode} onValueChange={(v) => setMode(v as 'pcb' | 'sch')}>
+          <TabsList className='h-8 p-0.5'>
+            <TabsTrigger value='sch' className='h-7 px-3 text-xs'>原理图</TabsTrigger>
+            <TabsTrigger value='pcb' className='h-7 px-3 text-xs'>PCB</TabsTrigger>
+          </TabsList>
+        </Tabs>
         {mode === 'pcb' && (
         <>
-        <div className="tool-strip">
+        <div className='flex items-center gap-0.5 rounded-lg border border-border bg-card p-0.5'>
           {PRIMARY_TOOLS.map((t) => {
             const active = tool === t.id || (t.id === 'outline' && isOutline)
             return (
-              <button
+              <Button
                 key={t.id}
-                className={'tool-btn' + (active ? ' active' : '')}
+                size='sm'
+                variant={active ? 'default' : 'ghost'}
+                className='h-7 gap-1.5 px-2.5 text-xs [&_svg]:h-3.5 [&_svg]:w-3.5'
                 title={t.label + ' (' + t.key + ')'}
                 onClick={() => (t.id === 'outline' ? changeTool(outlineShape === 'rect' ? 'outlineRect' : 'outlinePoly') : changeTool(t.id as Tool))}
               >
                 {t.icon}
                 <span>{t.label}</span>
-              </button>
+              </Button>
             )
           })}
         </div>
-        <div className="spacer" />
-        <button className="icon-btn" title="适应画布 (F)" onClick={() => setFitSignal((v) => v + 1)}>⤢</button>
-        <button className="icon-btn" title="撤销 (Ctrl+Z)" onClick={undo}>↶</button>
-        <button className="icon-btn" title="重做 (Ctrl+Y)" onClick={redo}>↷</button>
-        <div style={{ position: 'relative' }}>
-          <button className="btn" onClick={() => setExportOpen(!exportOpen)}>导出 Gerber ▾</button>
-          {exportOpen && (
-            <div className="menu">
-              <button className="menu-item" onClick={() => void doExport('x1')}>
-                RS-274X（X1）
-                <span className="sub">兼容性最广，含铜层 / 丝印 / 板框 / 钻孔</span>
-              </button>
-              <button className="menu-item" onClick={() => void doExport('x2')}>
-                Gerber X2
-                <span className="sub">带层属性元数据，推荐新产线</span>
-              </button>
-            </div>
-          )}
-        </div>
-        <button className="btn ghost" onClick={() => void saveNow()}>保存</button>
-        <button className={'icon-btn' + (agentOpen ? ' active' : '')} onClick={() => setAgentOpen(!agentOpen)} title="Minihub Agent">✦</button>
+        <div className="flex-1" />
+        <Button variant='ghost' size='icon' title='撤销 (Ctrl+Z)' onClick={undo}><Undo2 /></Button>
+        <Button variant='ghost' size='icon' title='重做 (Ctrl+Y)' onClick={redo}><Redo2 /></Button>
+        <Button variant='outline' size='sm' onClick={() => setExportOpen(true)}><Download />导出 Gerber<ChevronDown className='h-3.5 w-3.5 opacity-60' /></Button>
+        <Button variant='ghost' size='sm' onClick={() => void saveNow()}><Save />保存</Button>
+        <Button variant={agentOpen ? 'default' : 'ghost'} size='icon' onClick={() => setAgentOpen(!agentOpen)} title='Minihub Agent'><Sparkles /></Button>
         </>
         )}
       </div>
 
       {mode === 'sch' ? (
-        <SchView projectId={projectId} initialDoc={initialSch} theme={theme} onSyncToPcb={syncSchToPcb} />
+        <SchView projectId={projectId} initialDoc={initialSch} theme={theme} onSyncToPcb={syncSchToPcb} onDirtyChange={handleSchDirty} registerSaver={registerSchSaver} />
       ) : (
       <>
       <div className="tool-options">
         {tool === 'select' && (
-          <span className="opt-hint">左键选择 / 拖动元件 · R 旋转 · Delete 删除 · 方向键微移 · 选中走线后可拖端点微调（起点锁定）</span>
+          <span className='text-xs text-muted-foreground'>选择：拖动元件 · R 旋转 · 右键 / Delete 删除 · 方向键微移 · 拖走线端点微调 · Ctrl+Z 撤销 · 滚轮缩放 · 中键平移 · F 适应画布</span>
         )}
         {tool === 'place' && (
           <>
@@ -421,49 +454,61 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
         {tool === 'route' && (
           <>
             <span className="opt-label">走线层</span>
-            <div className="seg">
-              {docLayers.map((l) => (
-                <button key={l} className={routeLayer === l ? 'on' : ''} onClick={() => setRouteLayer(l)}>{layerLabel(l)}</button>
-              ))}
-            </div>
+            <Tabs value={routeLayer} onValueChange={setRouteLayer}>
+              <TabsList className='h-7 p-0.5'>
+                {docLayers.map((l) => (
+                  <TabsTrigger key={l} value={l} className='h-6 px-2.5 text-xs'>{layerLabel(l)}</TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
             <span className="opt-label">线宽</span>
-            <input className="opt-num" type="number" step={0.05} min={0.1} value={doc.rules.defaultTraceWidth} onChange={(e) => { const v = parseFloat(e.target.value); if (!Number.isNaN(v)) applyDispatch({ type: 'set-rule', key: 'defaultTraceWidth', value: v }) }} />
+            <NumField value={doc.rules.defaultTraceWidth} step={0.05} min={0.1} onChange={(v) => applyDispatch({ type: 'set-rule', key: 'defaultTraceWidth', value: v })} />
             <span className="opt-unit">mm</span>
             <span className="opt-label">拐角</span>
-            <select value={routeMode} onChange={(e) => setRouteMode(e.target.value as RouteMode)}>
-              <option value="45">45°</option>
-              <option value="90">直角</option>
-              <option value="any">任意角度</option>
-            </select>
+            <Select value={routeMode} onValueChange={(v) => setRouteMode(v as RouteMode)}>
+              <SelectTrigger className='h-7 w-[104px] text-xs'><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="45">45°</SelectItem>
+                <SelectItem value="90">直角</SelectItem>
+                <SelectItem value="any">任意角度</SelectItem>
+              </SelectContent>
+            </Select>
             <span className="opt-sep" />
-            <span className="opt-hint">点焊盘开始 · 左键加点 · W 换层打孔 · 右键结束</span>
+            <span className="opt-hint">
+              {routing
+                ? '走线中：左键加点 · 右键 / 双击 完成 · W 换层 · Backspace 回退 · Esc 退出'
+                : '点焊盘开始 · 或按住拖到终点松手完成 · W 换层打孔 · 右键结束'}
+            </span>
           </>
         )}
         {tool === 'via' && (
           <>
             <span className="opt-label">孔径</span>
-            <input className="opt-num" type="number" step={0.05} value={doc.rules.defaultViaDrill} onChange={(e) => { const v = parseFloat(e.target.value); if (!Number.isNaN(v)) applyDispatch({ type: 'set-rule', key: 'defaultViaDrill', value: v }) }} />
+            <NumField value={doc.rules.defaultViaDrill} step={0.05} onChange={(v) => applyDispatch({ type: 'set-rule', key: 'defaultViaDrill', value: v })} />
             <span className="opt-label">外径</span>
-            <input className="opt-num" type="number" step={0.05} value={doc.rules.defaultViaDiameter} onChange={(e) => { const v = parseFloat(e.target.value); if (!Number.isNaN(v)) applyDispatch({ type: 'set-rule', key: 'defaultViaDiameter', value: v }) }} />
+            <NumField value={doc.rules.defaultViaDiameter} step={0.05} onChange={(v) => applyDispatch({ type: 'set-rule', key: 'defaultViaDiameter', value: v })} />
             <span className="opt-unit">mm</span>
             <span className="opt-sep" />
-            <span className="opt-hint">左键放置过孔</span>
+            <span className="opt-hint">左键放置过孔 · Esc 退出</span>
           </>
         )}
         {tool === 'pad' && (
           <>
             <span className="opt-label">形状</span>
-            <select value={padShape} onChange={(e) => setPadShape(e.target.value as 'rect' | 'circle' | 'oval')}>
-              <option value="rect">矩形</option>
-              <option value="circle">圆形</option>
-              <option value="oval">椭圆</option>
-            </select>
+            <Select value={padShape} onValueChange={(v) => setPadShape(v as 'rect' | 'circle' | 'oval')}>
+              <SelectTrigger className='h-7 w-[96px] text-xs'><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="rect">矩形</SelectItem>
+                <SelectItem value="circle">圆形</SelectItem>
+                <SelectItem value="oval">椭圆</SelectItem>
+              </SelectContent>
+            </Select>
             <span className="opt-label">宽</span>
-            <input className="opt-num" type="number" step={0.1} min={0.2} value={padW} onChange={(e) => { const v = parseFloat(e.target.value); if (!Number.isNaN(v)) setPadW(v) }} />
+            <NumField value={padW} step={0.1} min={0.2} onChange={setPadW} />
             <span className="opt-label">高</span>
-            <input className="opt-num" type="number" step={0.1} min={0.2} value={padH} onChange={(e) => { const v = parseFloat(e.target.value); if (!Number.isNaN(v)) setPadH(v) }} />
+            <NumField value={padH} step={0.1} min={0.2} onChange={setPadH} />
             <span className="opt-label">孔径</span>
-            <input className="opt-num" type="number" step={0.1} min={0} value={padDrill} onChange={(e) => { const v = parseFloat(e.target.value); if (!Number.isNaN(v)) setPadDrill(v) }} />
+            <NumField value={padDrill} step={0.1} min={0} onChange={setPadDrill} />
             <span className="opt-unit">mm（0=贴片，&gt;0 通孔）</span>
             <span className="opt-sep" />
             <span className="opt-hint">左键放置焊盘</span>
@@ -472,31 +517,48 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
         {isOutline && (
           <>
             <span className="opt-label">形状</span>
-            <div className="seg">
-              <button className={tool === 'outlineRect' ? 'on' : ''} onClick={() => changeTool('outlineRect')}>矩形</button>
-              <button className={tool === 'outlinePoly' ? 'on' : ''} onClick={() => changeTool('outlinePoly')}>多边形</button>
-            </div>
+            <Tabs value={tool} onValueChange={(v) => changeTool(v as Tool)}>
+              <TabsList className='h-7 p-0.5'>
+                <TabsTrigger value='outlineRect' className='h-6 px-2.5 text-xs'>矩形</TabsTrigger>
+                <TabsTrigger value='outlinePoly' className='h-6 px-2.5 text-xs'>多边形</TabsTrigger>
+              </TabsList>
+            </Tabs>
             <span className="opt-sep" />
             <span className="opt-hint">{tool === 'outlineRect' ? '左键按住拖拽画矩形，松开完成 · 右键取消' : '左键加点 · 右键 / 回车 / 双击 闭合完成 · Esc 取消'}</span>
           </>
         )}
-        <span className="spacer" />
+        <span className="flex-1" />
         <span className="opt-label">栅格</span>
-        <select value={grid} onChange={(e) => setGrid(parseFloat(e.target.value))}>
-          {[2.5, 1, 0.5, 0.25, 0.1].map((g) => (
-            <option key={g} value={g}>{g} mm</option>
-          ))}
-        </select>
-      </div>
-
-      <div className={'hint-bar' + (routing ? ' routing' : '')}>
-        <span className="hint-dot" />
-        <span>{hintText}</span>
+        <Select value={String(grid)} onValueChange={(v) => setGrid(parseFloat(v))}>
+          <SelectTrigger className='h-7 w-[96px] text-xs'><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {[2.5, 1, 0.5, 0.25, 0.1].map((g) => (
+              <SelectItem key={g} value={String(g)}>{g} mm</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
       <div className="editor-body">
-        <div className="left-panel">
-          <LibraryPanel onPick={pickComponent} activeId={placeComponent?.id ?? null} />
+        <div className={cn('left-panel', libraryCollapsed && 'is-collapsed')}>
+          {libraryCollapsed ? (
+            <button
+              type='button'
+              className='panel-rail'
+              title='展开元件库'
+              aria-label='展开元件库'
+              onClick={() => setLibraryCollapsed(false)}
+            >
+              <PanelLeftOpen className='h-3.5 w-3.5' />
+              <span className='panel-rail-label'>元件库</span>
+            </button>
+          ) : (
+            <LibraryPanel
+              onPick={pickComponent}
+              activeId={placeComponent?.id ?? null}
+              onCollapse={() => setLibraryCollapsed(true)}
+            />
+          )}
         </div>
         <div className="canvas-wrap">
           <EditorCanvas
@@ -519,22 +581,42 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
             zoomRequest={zoomRequest}
           />
         </div>
-        <div className="right-panel">
-          <PropertiesPanel doc={doc} selection={selection} dispatch={applyDispatch} />
-          <LayersPanel
-            layers={layers}
-            setLayers={setLayers}
-            copperLayers={docLayers}
-            routeLayer={routeLayer}
-            setRouteLayer={setRouteLayer}
-            onSetLayerCount={(n) => {
-              const stack = stackOf(n)
-              applyDispatch({ type: 'set-layers', layers: stack })
-              if (!stack.includes(routeLayer)) setRouteLayer('top')
-            }}
-            grid={grid}
-            setGrid={setGrid}
-          />
+        <div className={cn('right-panel', rightCollapsed && 'is-collapsed')}>
+          {rightCollapsed ? (
+            <button
+              type='button'
+              className='panel-rail'
+              title='展开属性面板'
+              aria-label='展开属性面板'
+              onClick={() => setRightCollapsed(false)}
+            >
+              <PanelRightOpen className='h-3.5 w-3.5' />
+              <span className='panel-rail-label'>属性与图层</span>
+            </button>
+          ) : (
+            <>
+              <PropertiesPanel
+                doc={doc}
+                selection={selection}
+                dispatch={applyDispatch}
+                onCollapse={() => setRightCollapsed(true)}
+              />
+              <LayersPanel
+                layers={layers}
+                setLayers={setLayers}
+                copperLayers={docLayers}
+                routeLayer={routeLayer}
+                setRouteLayer={setRouteLayer}
+                onSetLayerCount={(n) => {
+                  const stack = stackOf(n)
+                  applyDispatch({ type: 'set-layers', layers: stack })
+                  if (!stack.includes(routeLayer)) setRouteLayer('top')
+                }}
+                grid={grid}
+                setGrid={setGrid}
+              />
+            </>
+          )}
         </div>
         {agentOpen && <AgentPanel host={host} projectId={projectId} onClose={() => setAgentOpen(false)} />}
       </div>
@@ -547,19 +629,41 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
       </div>
       </>
       )}
-      {leaveOpen && (
-        <div className="modal-backdrop" onClick={() => setLeaveOpen(false)}>
-          <div className="modal" style={{ width: 'min(440px, 92vw)' }} onClick={(e) => e.stopPropagation()}>
-            <h3>退出项目</h3>
-            <p className="hint">退出前是否把当前修改保存到云端？</p>
-            <div className="row" style={{ justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
-              <button className="btn" onClick={() => setLeaveOpen(false)}>取消</button>
-              <button className="btn" onClick={() => { setLeaveOpen(false); onBack() }}>不保存退出</button>
-              <button className="btn primary" onClick={() => void leaveWithSave()}>保存并退出</button>
-            </div>
+
+      <Dialog open={exportOpen} onOpenChange={setExportOpen}>
+        <DialogContent className='sm:max-w-[460px]'>
+          <DialogHeader>
+            <DialogTitle>导出 Gerber</DialogTitle>
+            <DialogDescription>选择导出格式，随后选择保存文件夹。</DialogDescription>
+          </DialogHeader>
+          <div className='grid gap-2'>
+            <Button variant='outline' className='h-auto flex-col items-start gap-1 whitespace-normal p-3 text-left' onClick={() => void doExport('x1')}>
+              <span className='text-[13px] font-medium'>RS-274X（X1）</span>
+              <span className='text-xs font-normal text-muted-foreground'>兼容性最广，含铜层 / 丝印 / 板框 / 钻孔</span>
+            </Button>
+            <Button variant='outline' className='h-auto flex-col items-start gap-1 whitespace-normal p-3 text-left' onClick={() => void doExport('x2')}>
+              <span className='text-[13px] font-medium'>Gerber X2</span>
+              <span className='text-xs font-normal text-muted-foreground'>带层属性元数据，推荐新产线</span>
+            </Button>
           </div>
-        </div>
-      )}
+          <DialogFooter>
+            <Button variant='outline' onClick={() => setExportOpen(false)}>取消</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={leaveOpen} onOpenChange={setLeaveOpen}>
+        <DialogContent className='sm:max-w-[440px]'>
+          <DialogHeader>
+            <DialogTitle>退出项目</DialogTitle>
+            <DialogDescription>退出前是否把当前修改保存到云端？</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant='ghost' onClick={() => { setLeaveOpen(false); onBack() }}>不保存退出</Button>
+            <Button onClick={() => void leaveWithSave()}>保存并退出</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

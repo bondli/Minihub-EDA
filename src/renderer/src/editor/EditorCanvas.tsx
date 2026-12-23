@@ -7,9 +7,15 @@ import { layersOf } from '@/types/layers'
 import { hitTest, findPadAt, bend45, nextNet } from './tools'
 import { snapPoint, uid, dist } from '@/lib/geo'
 import { instantiateFootprint, type PcbAction } from '@/store/pcbStore'
+import { Button } from '@/components/ui/button'
+import { Minus, Plus, Scan, Trash2, X } from 'lucide-react'
 
 export type Tool = 'select' | 'place' | 'route' | 'via' | 'pad' | 'outlineRect' | 'outlinePoly'
 export type RouteMode = '45' | '90' | 'any'
+
+const ZOOM_MIN = 2
+const ZOOM_MAX = 400
+const ZOOM_BASE = 16
 
 function bendByMode(a: Point, b: Point, mode: RouteMode): Point[] {
   if (mode === 'any') return [b]
@@ -79,6 +85,38 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
   const routeDrag = useRef<{ sx: number; sy: number; moved: boolean } | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; id: string; kind: string } | null>(null)
   const panning = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null)
+  const autoFitRef = useRef(true)
+  const [zoomPct, setZoomPct] = useState(100)
+
+  const syncZoom = (): void => {
+    setZoomPct(Math.round((view.current.scale / ZOOM_BASE) * 100))
+  }
+
+  const applyZoom = (sx: number, sy: number, nextScale: number): void => {
+    const v = view.current
+    const ns = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, nextScale))
+    const wx = (sx - v.offsetX) / v.scale
+    const wy = (sy - v.offsetY) / v.scale
+    v.offsetX = sx - wx * ns
+    v.offsetY = sy - wy * ns
+    v.scale = ns
+    autoFitRef.current = false
+    syncZoom()
+  }
+
+  const zoomBy = (factor: number): void => {
+    const canvas = canvasRef.current
+    const W = canvas?.clientWidth || 800
+    const H = canvas?.clientHeight || 600
+    applyZoom(W / 2, H / 2, view.current.scale * factor)
+  }
+
+  const resetZoom = (): void => {
+    const canvas = canvasRef.current
+    const W = canvas?.clientWidth || 800
+    const H = canvas?.clientHeight || 600
+    applyZoom(W / 2, H / 2, ZOOM_BASE)
+  }
 
   const fitToDoc = (): void => {
     const canvas = canvasRef.current
@@ -87,17 +125,19 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
     const W = canvas.clientWidth || 800
     const H = canvas.clientHeight || 600
     if (!b) {
-      view.current = { scale: 16, offsetX: W / 2, offsetY: H / 2 }
+      view.current = { scale: ZOOM_BASE, offsetX: W / 2, offsetY: H / 2 }
+      syncZoom()
       return
     }
     const bw = Math.max(b.maxX - b.minX, 1)
     const bh = Math.max(b.maxY - b.minY, 1)
-    const s = Math.min(400, Math.max(2, Math.min(W / (bw * 1.18), H / (bh * 1.18))))
+    const s = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min(W / (bw * 1.18), H / (bh * 1.18))))
     view.current = {
       scale: s,
       offsetX: W / 2 - ((b.minX + b.maxX) / 2) * s,
       offsetY: H / 2 - ((b.minY + b.maxY) / 2) * s
     }
+    syncZoom()
   }
 
   const toWorld = (clientX: number, clientY: number): Point => {
@@ -180,19 +220,37 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
 
   useEffect(() => {
     const canvas = canvasRef.current as HTMLCanvasElement
-    const fit = (): void => {
+    let lastW = 0
+    let lastH = 0
+    const resize = (): void => {
       const parent = canvas.parentElement as HTMLElement
+      const w = Math.max(1, parent.clientWidth)
+      const h = Math.max(1, parent.clientHeight)
       const dpr = window.devicePixelRatio || 1
-      canvas.width = Math.max(1, parent.clientWidth * dpr)
-      canvas.height = Math.max(1, parent.clientHeight * dpr)
-      canvas.style.width = parent.clientWidth + 'px'
-      canvas.style.height = parent.clientHeight + 'px'
-      const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      const pw = Math.max(1, Math.round(w * dpr))
+      const ph = Math.max(1, Math.round(h * dpr))
+      if (canvas.width !== pw || canvas.height !== ph) {
+        canvas.width = pw
+        canvas.height = ph
+        canvas.style.width = w + 'px'
+        canvas.style.height = h + 'px'
+        const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      }
+      if (lastW > 0 && lastH > 0 && (w !== lastW || h !== lastH)) {
+        if (autoFitRef.current) {
+          fitToDoc()
+        } else {
+          view.current.offsetX += (w - lastW) / 2
+          view.current.offsetY += (h - lastH) / 2
+        }
+      }
+      lastW = w
+      lastH = h
     }
-    fit()
+    resize()
     fitToDoc()
-    const ro = new ResizeObserver(fit)
+    const ro = new ResizeObserver(resize)
     ro.observe(canvas.parentElement as HTMLElement)
 
     let raf = 0
@@ -226,14 +284,8 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
       const rect = canvas.getBoundingClientRect()
       const sx = e.clientX - rect.left
       const sy = e.clientY - rect.top
-      const v = view.current
       const factor = Math.exp(-e.deltaY * 0.0016)
-      const ns = Math.min(400, Math.max(2, v.scale * factor))
-      const wx = (sx - v.offsetX) / v.scale
-      const wy = (sy - v.offsetY) / v.scale
-      v.offsetX = sx - wx * ns
-      v.offsetY = sy - wy * ns
-      v.scale = ns
+      applyZoom(sx, sy, view.current.scale * factor)
     }
     canvas.addEventListener('wheel', onWheel, { passive: false })
 
@@ -289,6 +341,7 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
   }, [props.tool])
 
   useEffect(() => {
+    autoFitRef.current = true
     fitToDoc()
   }, [props.fitSignal])
 
@@ -312,6 +365,8 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
       offsetX: W / 2 - ((minX + maxX) / 2) * s,
       offsetY: H / 2 - ((minY + maxY) / 2) * s
     }
+    autoFitRef.current = false
+    syncZoom()
   }, [props.zoomRequest?.key])
 
   const onDown = (e: React.PointerEvent<HTMLCanvasElement>): void => {
@@ -333,6 +388,7 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
       return
     }
     if (e.button === 1) {
+      autoFitRef.current = false
       panning.current = { sx: e.clientX, sy: e.clientY, ox: view.current.offsetX, oy: view.current.offsetY }
       return
     }
@@ -548,22 +604,57 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
         onDoubleClick={onDblClick}
         onContextMenu={(e) => e.preventDefault()}
       />
+      <div className='absolute bottom-3 right-3 z-10 flex items-center gap-0.5 rounded-lg border border-border bg-[color:var(--bg-elev)] p-1 shadow-md'>
+        <Button variant='ghost' size='icon' className='h-7 w-7 p-0' title='缩小' aria-label='缩小' onClick={() => zoomBy(1 / 1.25)}>
+          <Minus className='h-3.5 w-3.5' />
+        </Button>
+        <button
+          type='button'
+          onClick={resetZoom}
+          title='重置为 100%'
+          aria-label='重置缩放'
+          className='min-w-[44px] cursor-pointer rounded border-0 bg-transparent px-1 py-1 text-center text-[11px] tabular-nums text-muted-foreground transition hover:bg-[color:var(--chip-bg)] hover:text-foreground'
+        >
+          {zoomPct}%
+        </button>
+        <Button variant='ghost' size='icon' className='h-7 w-7 p-0' title='放大' aria-label='放大' onClick={() => zoomBy(1.25)}>
+          <Plus className='h-3.5 w-3.5' />
+        </Button>
+        <div className='mx-0.5 h-4 w-px bg-border' />
+        <Button
+          variant='ghost'
+          size='icon'
+          className='h-7 w-7 p-0'
+          title='适应画布 (F)'
+          aria-label='适应画布'
+          onClick={() => {
+            autoFitRef.current = true
+            fitToDoc()
+          }}
+        >
+          <Scan className='h-3.5 w-3.5' />
+        </Button>
+      </div>
       {menu && (
-        <div className="ctx-menu" style={{ left: menu.x, top: menu.y }} onPointerDown={(e) => e.stopPropagation()}>
-          <div className="ctx-title">{menu.kind === 'trace' ? '走线' : menu.kind === 'footprint' ? '元件' : menu.kind === 'via' ? '过孔' : menu.kind === 'outline' ? '板框' : '铜区'}</div>
-          <button
-            className="ctx-item"
+        <div className='absolute z-40 min-w-[168px] rounded-lg border border-border bg-popover p-1 shadow-xl animate-fade-in' style={{ left: menu.x, top: menu.y }} onPointerDown={(e) => e.stopPropagation()}>
+          <div className='px-2.5 pb-1 pt-1.5 text-[11px] text-muted-foreground'>{menu.kind === 'trace' ? '走线' : menu.kind === 'footprint' ? '元件' : menu.kind === 'via' ? '过孔' : menu.kind === 'outline' ? '板框' : '铜区'}</div>
+          <Button
+            variant='ghost'
+            size='sm'
+            className='w-full justify-between'
             onClick={() => {
               propsRef.current.dispatch({ type: 'delete-ids', ids: [menu.id] })
               propsRef.current.setSelection(new Set())
               setMenu(null)
             }}
           >
-            删除 <span className="ctx-key">Delete</span>
-          </button>
-          <button className="ctx-item" onClick={() => setMenu(null)}>
-            取消 <span className="ctx-key">Esc</span>
-          </button>
+            <span className='flex items-center gap-1.5'><Trash2 />删除</span>
+            <span className='text-[11px] text-muted-foreground'>Delete</span>
+          </Button>
+          <Button variant='ghost' size='sm' className='w-full justify-between' onClick={() => setMenu(null)}>
+            <span className='flex items-center gap-1.5'><X />取消</span>
+            <span className='text-[11px] text-muted-foreground'>Esc</span>
+          </Button>
         </div>
       )}
     </div>

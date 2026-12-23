@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Minihub EDA 用户动线图 · User journey map</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Sans+SC:wght@400;500;600&amp;family=Noto+Serif+SC:wght@400&amp;display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper: #f5f5f5;
+      --color-paper-2: #ececec;
+      --color-ink: #2d3142;
+      --color-muted: #4f5d75;
+      --color-soft: #5a6580;
+      --color-rule: rgba(45,49,66,0.12);
+      --color-accent: #bf4520;
+      --font-sans: 'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+      --font-serif: 'Instrument Serif', 'Noto Serif SC', 'Songti SC', serif;
+      --font-mono: 'Geist Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      padding: 3rem 2rem;
+    }
+    .container { max-width: 1280px; margin: 0 auto; }
+    .header { margin-bottom: 2rem; }
+    .header-eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.75rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.75rem, 3vw + 1rem, 2.5rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      margin-bottom: 0.6rem;
+    }
+    .subtitle {
+      font-size: 0.95rem;
+      line-height: 1.6;
+      color: var(--color-muted);
+      max-width: 72ch;
+    }
+    .diagram-container {
+      background: var(--color-paper-2);
+      border-radius: 8px;
+      border: 1px solid var(--color-rule);
+      padding: 1.25rem;
+      overflow-x: auto;
+    }
+    svg { width: 100%; min-width: 1600px; display: block; }
+    .cards { display: grid; grid-template-columns: 1.1fr 1fr 0.9fr; gap: 1rem; margin-top: 1.5rem; }
+    @media (max-width: 900px) { .cards { grid-template-columns: 1fr; } }
+    .card {
+      background: #fff;
+      border-radius: 6px;
+      border: 1px solid var(--color-rule);
+      padding: 1.25rem;
+    }
+    .card .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.5rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+    .card-header {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.75rem;
+      border-bottom: 1px solid rgba(45,49,66,0.08);
+    }
+    .card-dot { width: 7px; height: 7px; border-radius: 50%; }
+    .card-dot.coral { background: var(--color-accent); }
+    .card-dot.ink { background: var(--color-ink); }
+    .card-dot.muted { background: var(--color-muted); }
+    .card h3 { font-size: 0.875rem; font-weight: 600; }
+    .card p { color: var(--color-muted); font-size: 0.8125rem; line-height: 1.6; }
+    .footer {
+      margin-top: 2rem;
+      padding-top: 1.5rem;
+      border-top: 1px solid rgba(45,49,66,0.10);
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      letter-spacing: 0.05em;
+      color: var(--color-soft);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <p class="header-eyebrow">User journey · Minihub EDA</p>
+      <h1>从一块空板，到一次分享</h1>
+      <p class="subtitle">一名创客在 Minihub EDA 中的完整使用动线：登录进入、首页立项、原理图与 PCB 设计、AI 助手协作、广场分享，以及用积分支撑内置模型消耗。六个阶段覆盖当前产品的核心功能。</p>
+    </div>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1600 640" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="minihub-eda-user-journey-title minihub-eda-user-journey-desc">
+        <title id="minihub-eda-user-journey-title">Minihub EDA 用户动线图</title>
+        <desc id="minihub-eda-user-journey-desc">一名创客在 Minihub EDA 中从登录、首页立项、设计编辑、AI 助手、广场分享到积分充值的六阶段用户动线，包含情绪曲线、用户动作、核心功能与触点。</desc>
+        <defs>
+          <pattern id="mh-journey-dots" width="22" height="22" patternUnits="userSpaceOnUse">
+            <circle cx="1" cy="1" r="0.9" fill="rgba(45,49,66,0.10)"/>
+          </pattern>
+        </defs>
+
+        <rect width="1600" height="640" fill="#f5f5f5"/>
+        <rect width="1600" height="640" fill="url(#mh-journey-dots)" opacity="0.55"/>
+
+        <!-- Alternating stage column tints -->
+        <g fill="rgba(45,49,66,0.018)">
+          <rect x="88" y="84" width="224" height="468"/>
+          <rect x="576" y="84" width="224" height="468"/>
+          <rect x="1064" y="84" width="224" height="468"/>
+        </g>
+
+        <!-- Stage headers -->
+        <g text-anchor="middle" font-family="'Geist Mono', ui-monospace, monospace" font-size="8" font-weight="500" fill="#4f5d75" letter-spacing="0.14em">
+          <text x="200" y="42">STAGE 1</text>
+          <text x="444" y="42">STAGE 2</text>
+          <text x="688" y="42">STAGE 3</text>
+          <text x="932" y="42">STAGE 4</text>
+          <text x="1176" y="42">STAGE 5</text>
+          <text x="1420" y="42">STAGE 6</text>
+        </g>
+        <g text-anchor="middle" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="14" font-weight="600" fill="#2d3142">
+          <text x="200" y="68">登录 / 注册</text>
+          <text x="444" y="68">首页立项</text>
+          <text x="688" y="68">设计编辑</text>
+          <text x="932" y="68">AI 助手</text>
+          <text x="1176" y="68">广场分享</text>
+          <text x="1420" y="68">积分充值</text>
+        </g>
+        <!-- Directional chevrons between stages -->
+        <g fill="none" stroke="#5a6580" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M318 60 L326 66 L318 72"/>
+          <path d="M562 60 L570 66 L562 72"/>
+          <path d="M806 60 L814 66 L806 72"/>
+          <path d="M1050 60 L1058 66 L1050 72"/>
+          <path d="M1294 60 L1302 66 L1294 72"/>
+        </g>
+
+        <!-- Sentiment band reference hairlines -->
+        <g stroke="rgba(45,49,66,0.10)" stroke-width="0.8">
+          <line x1="88" y1="120" x2="1532" y2="120"/>
+          <line x1="88" y1="184" x2="1532" y2="184"/>
+          <line x1="88" y1="248" x2="1532" y2="248"/>
+        </g>
+        <g text-anchor="end" font-family="'Geist Mono', ui-monospace, monospace" font-size="8" fill="#4f5d75" letter-spacing="0.10em">
+          <text x="76" y="124">HIGH</text>
+          <text x="76" y="188">NEUTRAL</text>
+          <text x="76" y="252">LOW</text>
+        </g>
+
+        <!-- Sentiment curve: trough at stage 3 -->
+        <g fill="none" stroke="#4f5d75" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+          <polyline points="200,184 444,120"/>
+          <polyline points="688,248 932,120"/>
+          <polyline points="932,120 1176,120"/>
+          <polyline points="1176,120 1420,184"/>
+        </g>
+        <polyline points="444,120 688,248" fill="none" stroke="#bf4520" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+        <g fill="#4f5d75">
+          <circle cx="200" cy="184" r="5"/>
+          <circle cx="444" cy="120" r="5"/>
+          <circle cx="932" cy="120" r="5"/>
+          <circle cx="1176" cy="120" r="5"/>
+          <circle cx="1420" cy="184" r="5"/>
+        </g>
+        <circle cx="688" cy="248" r="5" fill="#bf4520"/>
+
+        <!-- Row separators -->
+        <g stroke="rgba(45,49,66,0.10)" stroke-width="0.8">
+          <line x1="76" y1="272" x2="1532" y2="272"/>
+          <line x1="76" y1="396" x2="1532" y2="396"/>
+          <line x1="76" y1="476" x2="1532" y2="476"/>
+          <line x1="76" y1="552" x2="1532" y2="552"/>
+        </g>
+
+        <!-- Row labels -->
+        <g text-anchor="end" font-family="'Geist Mono', ui-monospace, monospace" font-size="8" font-weight="500" fill="#4f5d75" letter-spacing="0.14em">
+          <text x="76" y="300">ACTIONS</text>
+          <text x="76" y="428">CAPABILITIES</text>
+          <text x="76" y="508">TOUCHPOINTS</text>
+        </g>
+
+        <!-- ACTIONS -->
+        <g text-anchor="middle" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" font-weight="500" fill="#2d3142">
+          <text x="200" y="300">注册或登录账号</text>
+          <text x="200" y="322">启动自动校验登录态</text>
+
+          <text x="444" y="300">新建项目 / 示例板</text>
+          <text x="444" y="322">导入 Gerber / ZIP</text>
+          <text x="444" y="344">打开已有项目继续设计</text>
+
+          <text x="688" y="300">画原理图并更新到 PCB</text>
+          <text x="688" y="322">放置元件、走线、过孔</text>
+          <text x="688" y="344">执行 DRC 设计检查</text>
+
+          <text x="932" y="300">打开 ✦ Agent 面板</text>
+          <text x="932" y="322">对话、计划、看工具结果</text>
+          <text x="932" y="344">停止生成 / 撤销本轮修改</text>
+
+          <text x="1176" y="300">浏览、搜索、关注作者</text>
+          <text x="1176" y="322">查看项目详情与主页</text>
+          <text x="1176" y="344">发布项目 / 下载 Gerber</text>
+
+          <text x="1420" y="300">查看余额、签到、翻明细</text>
+          <text x="1420" y="322">选择积分卡生成收款码</text>
+          <text x="1420" y="344">扫码支付后自动到账</text>
+        </g>
+
+        <!-- Pain marker at trough stage 3 -->
+        <rect x="580" y="358" width="216" height="24" rx="2" fill="rgba(191,69,32,0.08)" stroke="rgba(191,69,32,0.50)" stroke-width="0.8" stroke-dasharray="3,3"/>
+        <text x="688" y="374" text-anchor="middle" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5" font-weight="500" fill="#bf4520">走线 / DRC 概念多，门槛高</text>
+
+        <!-- CAPABILITIES -->
+        <g text-anchor="middle" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" font-weight="400" fill="#2d3142">
+          <text x="200" y="428">账号会话 · 云端同步</text>
+          <text x="200" y="450">新用户注册赠送积分</text>
+
+          <text x="444" y="428">云端项目 · 自动保存</text>
+          <text x="444" y="450">重命名 / 删除 / 示例板</text>
+
+          <text x="688" y="428">原理图到 PCB</text>
+          <text x="688" y="450">自动保存 · DRC · 导出 Gerber</text>
+
+          <text x="932" y="428">内置模型按 token 扣积分</text>
+          <text x="932" y="450">自定义模型不扣积分</text>
+
+          <text x="1176" y="428">关注创作者 · 用户主页</text>
+          <text x="1176" y="450">只读快照 · Gerber 下载</text>
+
+          <text x="1420" y="428">1 元 = 100 积分</text>
+          <text x="1420" y="450">1 积分 = 5,000 tokens</text>
+        </g>
+
+        <!-- TOUCHPOINTS -->
+        <g text-anchor="middle" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" font-weight="400" fill="#4f5d75">
+          <text x="200" y="508">登录 / 注册页</text>
+          <text x="444" y="508">首页</text>
+          <text x="688" y="508">原理图 / PCB 编辑器</text>
+          <text x="932" y="508">Agent 侧边面板</text>
+          <text x="1176" y="508">广场 / 详情 / 用户主页</text>
+          <text x="1420" y="508">积分页 / 收款页</text>
+        </g>
+        <g text-anchor="middle" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" fill="#5a6580">
+          <text x="200" y="528">LoginView</text>
+          <text x="444" y="528">HomeView</text>
+          <text x="688" y="528">EditorView · SchView</text>
+          <text x="932" y="528">AgentPanel</text>
+          <text x="1176" y="528">ExploreView</text>
+          <text x="1420" y="528">PointsView</text>
+        </g>
+
+        <!-- Legend -->
+        <text x="88" y="576" font-family="'Geist Mono', ui-monospace, monospace" font-size="8" font-weight="500" fill="#4f5d75" letter-spacing="0.18em">LEGEND</text>
+        <line x1="88" y1="600" x2="112" y2="600" stroke="#4f5d75" stroke-width="1.5"/>
+        <circle cx="100" cy="600" r="3" fill="#4f5d75"/>
+        <text x="120" y="604" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" fill="#4f5d75">用户情绪曲线</text>
+
+        <line x1="288" y1="600" x2="312" y2="600" stroke="#bf4520" stroke-width="1.5"/>
+        <circle cx="300" cy="600" r="3" fill="#bf4520"/>
+        <text x="320" y="604" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" fill="#4f5d75">低谷阶段</text>
+
+        <rect x="452" y="593" width="18" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="rgba(191,69,32,0.50)" stroke-width="0.8" stroke-dasharray="3,3"/>
+        <text x="480" y="604" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" fill="#4f5d75">体验阻力标记</text>
+      </svg>
+    </div>
+
+    <div class="cards">
+      <div class="card">
+        <p class="eyebrow">Core loop</p>
+        <div class="card-header"><span class="card-dot ink"></span><h3>围绕「项目」的一条闭环</h3></div>
+        <p>登录后从首页立项，在原理图与 PCB 编辑器中完成设计，用 Agent 协作检查与修改，导出 Gerber，再把项目发布到广场；积分页承接内置模型的消耗与扫码充值。</p>
+      </div>
+      <div class="card">
+        <p class="eyebrow">Differentiators</p>
+        <div class="card-header"><span class="card-dot muted"></span><h3>AI、Gerber 与社区联动</h3></div>
+        <p>Agent 支持在线模型、只读计划、停止生成与撤销本轮修改；Gerber 支持导入为可编辑 PCB 并再次导出；广场支持关注创作者、查看主页与下载 Gerber。</p>
+      </div>
+      <div class="card">
+        <p class="eyebrow">Friction</p>
+        <div class="card-header"><span class="card-dot coral"></span><h3>设计编辑是主要认知门槛</h3></div>
+        <p>原理图到 PCB、布局走线、换层过孔与 DRC 集中在同一阶段；情绪低谷为依据功能复杂度做出的体验假设，可结合真实使用数据继续校准。</p>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>minihub-eda · user journey map</span>
+      <span>v0.2.3 · 基于当前界面与核心流程</span>
+    </div>
+  </div>
+</body>
+</html>

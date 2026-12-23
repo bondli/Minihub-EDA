@@ -60,7 +60,7 @@ Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器�
 4. 本地指令：`agent/llm.ts` 的 `runLocalTurn` 里加中文正则分支。
 ## 服务器部署（server/）
 
-`server/` 是给客户端提供 `/v1/chat/completions` 的 Python（FastAPI）服务：上游模型密钥在服务器 `.env`（`UPSTREAM_API_KEY`），App 内置 `X-Minihub-Client` 口令自动鉴权（用户无需填任何 Key），可按 IP 限流。部署与配置见 `server/README.md`。
+`server/` 是 TypeScript + Express + MySQL 服务，模型接入使用 `@earendil-works/pi-ai` 与服务端 Agent 运行时 `@earendil-works/pi-agent-core`：上游模型密钥在服务器 `.env`（`UPSTREAM_API_KEY`），业务接口与 Agent 均要求用户登录 token（`Authorization: Bearer`），可按 IP/用户限流。部署与配置见 `server/README.md`，整体方案见 `docs/SERVER_TS_DESIGN.md`。
 ## 云端账号
 
 客户端 `src/main/auth.ts` 调服务器的 `/v1/auth/register|login|me|logout`（MySQL 独立库 `minihub_eda`，表 `mh_users`/`mh_sessions`，专用账号只授权该库）。token 存 `data/session.json`；服务器不可达时沿用上次登录状态，401 时清本地 token。
@@ -121,7 +121,7 @@ Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器�
 - 服务端 `app.py`：`GET /v1/app-update` 读 `/opt/minihub-agent/releases/app-update.json`（给每个 asset 补 `url = https://davebella.top/minihub-agent/releases/<file>`）；`POST /v1/admin/upload?name=<file>`（header `X-Upload-Token` == 环境变量 `UPLOAD_TOKEN`，流式写入 `releases/<file>`，≤400MB，文件名 `[A-Za-z0-9._-]{1,120}`）。
 - nginx：`/minihub-agent/` 的 location 加 `client_max_body_size 300m; proxy_request_buffering off; proxy_send_timeout/read_timeout 600s;`；新增 `location /minihub-agent/releases/ { alias /opt/minihub-agent/releases/; }` 直接静态提供安装包（备份 `/etc/nginx/nginx.conf.bak-update-feed`）。
 - 客户端 `src/main/updater.ts`：`checkUpdate()` 先请求 `${MINIHUB_UPDATE_BASE:-https://davebella.top/minihub-agent}/v1/app-update`（10s 超时），有 `version` 就用它；失败/无 version 时回退 GitHub `releases/latest`。
-- 发布脚本 `scripts/publish-update.py`：打包后运行，上传 Setup exe / 便携 zip 并生成+上传 app-update.json（上传口令读 `minihub-eda/.update-token`，该文件 gitignore；服务器上是 `.env` 的 `UPLOAD_TOKEN`）。
+- 发布脚本 `scripts/publish-update.mjs`：打包后运行，上传 Setup exe / 便携 zip 并生成+上传 app-update.json（上传口令读 `minihub-eda/.update-token`，该文件 gitignore；服务器上是 `.env` 的 `UPLOAD_TOKEN`）。
 ## 广场原理图
 - 数据库：`mh_pub_projects` 新增 `sch LONGTEXT NULL` 列（已 ALTER）。
 - 服务端 `POST /v1/showcase` 接受可选 `sch`（dict，≤2MB）存库；`GET /v1/showcase/{id}` 返回 `sch`（null 兼容老数据）。
@@ -139,4 +139,4 @@ Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器�
 - `agent/tools.ts`：重构为注册表（只读/修改标记），统一 `{ok:true,...}` / `{ok:false,error}`；新增 `get_component`、`select_objects`、`set_active_layer`；`list_components` 支持 `query`、`list_traces` 支持 `net/layer` 过滤；校验加强（数值坐标、走线≥2点、libraryId 存在）。
 - `agent/host.ts`：新增 `checkpoint/rollback`（深拷贝文档回滚整轮修改）、`getUiState`、`selectIds`、`setActiveLayer`；EditorView 提供 restoreDoc/selectIds/setActiveLayer/getUiState。
 - `AgentPanel.tsx`：流式气泡 + 光标；工具卡片状态（运行中/完成/失败，失败高亮）；**停止**按钮（abort）；📋 计划模式切换；↩ 撤销本轮修改；⚙ 设置不变。
-- 服务端 `server/app.py` `/v1/chat/completions`：支持 `stream:true` 透传 SSE（`StreamingResponse` + `X-Accel-Buffering: no`，上游非 200 时以 SSE error 事件返回）。已部署。
+- 服务端 `server/`：旧版 `/v1/chat/completions` 保留 OpenAI 兼容 SSE 透传与 token 扣费（`src/routes/legacyChat.ts`）；新版服务端 Agent 入口 `POST /v1/agent/run` 使用 pi-agent-core 在服务端执行 EDA 工具与 Skills（`src/routes/agent.ts`、`src/agent/`），SSE 关闭 `X-Accel-Buffering`，并返回最终板子、UI actions 与 usage。桌面端内置模型切换到新接口属于后续阶段，当前仍通过旧接口执行本地工具循环。

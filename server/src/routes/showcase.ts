@@ -1,0 +1,307 @@
+// 用途：项目广场（发布/列表/详情/Gerber 读取/删除/关注用户/用户主页），字段与 Python 版一致。
+import { Router } from 'express'
+import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
+import { charLen, connQuery, execute, nowUtcSql, parseJsonSafe, query, sqlDateToMs, withTransaction } from '../db/pool.js'
+import { ApiError } from '../errors.js'
+import { requireUser, uidOf } from '../middleware/auth.js'
+
+const router = Router()
+router.use(requireUser)
+
+function splitTags(v: unknown): string[] {
+  return String(v || '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean)
+}
+
+function parseId(raw: string): number {
+  const n = Number(raw)
+  if (!Number.isInteger(n) || n <= 0) throw new ApiError(404, '项目不存在')
+  return n
+}
+
+function parseUserId(raw: string): number {
+  const n = Number(raw)
+  if (!Number.isInteger(n) || n <= 0) throw new ApiError(404, '用户不存在')
+  return n
+}
+
+function showcaseOut(r: RowDataPacket, uid: number): Record<string, unknown> {
+  return {
+    id: Number(r.id),
+    authorId: Number(r.user_id),
+    author: String(r.author),
+    name: String(r.name),
+    description: r.description ?? null,
+    tags: splitTags(r.tags),
+    preview: parseJsonSafe<unknown>(r.preview, null),
+    gerberCount: Number(r.gerber_count || 0),
+    allowDownload: Boolean(Number(r.allow_download ?? 1)),
+    createdAt: sqlDateToMs(r.created_at),
+    updatedAt: sqlDateToMs(r.updated_at),
+    mine: Number(r.user_id) === uid,
+    following: Boolean(Number(r.following || 0))
+  }
+}
+
+function authorOut(r: RowDataPacket, uid: number): Record<string, unknown> {
+  return {
+    id: Number(r.id),
+    name: String(r.username),
+    followers: Number(r.followers || 0),
+    projectCount: Number(r.project_count || 0),
+    following: Boolean(Number(r.is_following || 0)),
+    mine: Number(r.id) === uid
+  }
+}
+
+async function followersCount(userId: number): Promise<number> {
+  const rows = await query<RowDataPacket[]>('SELECT COUNT(*) AS n FROM mh_pub_follows WHERE followee_id = ?', [userId])
+  return Number(rows[0]?.n || 0)
+}
+
+router.get('/', async (req, res, next) => {
+  try {
+    const uid = uidOf(req)
+    const rows = await query<RowDataPacket[]>(
+      `SELECT p.id, p.user_id, COALESCE(u.username, p.author) AS author, p.name, p.description, p.tags, p.preview, p.allow_download, p.created_at, p.updated_at,
+        (SELECT COUNT(*) FROM mh_pub_gerbers g WHERE g.project_id = p.id) AS gerber_count,
+        EXISTS(SELECT 1 FROM mh_pub_follows f WHERE f.follower_id = ? AND f.followee_id = p.user_id) AS following
+       FROM mh_pub_projects p LEFT JOIN mh_users u ON u.id = p.user_id
+       ORDER BY p.updated_at DESC LIMIT 100`,
+      [uid]
+    )
+    const kw = String(req.query.q || '').trim().toLowerCase()
+    const out: Record<string, unknown>[] = []
+    for (const r of rows) {
+      const hay = `${r.name} ${r.description || ''} ${r.tags || ''} ${r.author}`.toLowerCase()
+      if (kw && !hay.includes(kw)) continue
+      out.push(showcaseOut(r, uid))
+    }
+    res.json({ projects: out })
+  } catch (e) {
+    next(e)
+  }
+})
+
+// 我关注的用户列表（推荐页头像条）
+router.get('/following', async (req, res, next) => {
+  try {
+    const uid = uidOf(req)
+    const rows = await query<RowDataPacket[]>(
+      `SELECT u.id, u.username,
+        (SELECT COUNT(*) FROM mh_pub_follows x WHERE x.followee_id = u.id) AS followers,
+        (SELECT COUNT(*) FROM mh_pub_projects p WHERE p.user_id = u.id) AS project_count,
+        1 AS is_following
+       FROM mh_pub_follows f JOIN mh_users u ON u.id = f.followee_id
+       WHERE f.follower_id = ?
+       ORDER BY f.created_at DESC`,
+      [uid]
+    )
+    res.json({ users: rows.map((r) => authorOut(r, uid)) })
+  } catch (e) {
+    next(e)
+  }
+})
+
+// 某个用户的公开主页：资料 + 他发布的全部项目
+router.get('/users/:userId', async (req, res, next) => {
+  try {
+    const uid = uidOf(req)
+    const targetId = parseUserId(String(req.params.userId))
+    const users = await query<RowDataPacket[]>(
+      `SELECT u.id, u.username,
+        (SELECT COUNT(*) FROM mh_pub_follows x WHERE x.followee_id = u.id) AS followers,
+        (SELECT COUNT(*) FROM mh_pub_projects p WHERE p.user_id = u.id) AS project_count,
+        EXISTS(SELECT 1 FROM mh_pub_follows x WHERE x.follower_id = ? AND x.followee_id = u.id) AS is_following
+       FROM mh_users u WHERE u.id = ?`,
+      [uid, targetId]
+    )
+    if (!users[0]) throw new ApiError(404, '用户不存在')
+    const rows = await query<RowDataPacket[]>(
+      `SELECT p.id, p.user_id, COALESCE(u.username, p.author) AS author, p.name, p.description, p.tags, p.preview, p.allow_download, p.created_at, p.updated_at,
+        (SELECT COUNT(*) FROM mh_pub_gerbers g WHERE g.project_id = p.id) AS gerber_count,
+        EXISTS(SELECT 1 FROM mh_pub_follows f WHERE f.follower_id = ? AND f.followee_id = p.user_id) AS following
+       FROM mh_pub_projects p LEFT JOIN mh_users u ON u.id = p.user_id
+       WHERE p.user_id = ? ORDER BY p.updated_at DESC`,
+      [uid, targetId]
+    )
+    res.json({ user: authorOut(users[0], uid), projects: rows.map((r) => showcaseOut(r, uid)) })
+  } catch (e) {
+    next(e)
+  }
+})
+
+router.post('/users/:userId/follow', async (req, res, next) => {
+  try {
+    const uid = uidOf(req)
+    const targetId = parseUserId(String(req.params.userId))
+    if (uid === targetId) throw new ApiError(400, '不能关注自己')
+    const users = await query<RowDataPacket[]>('SELECT id FROM mh_users WHERE id = ?', [targetId])
+    if (!users[0]) throw new ApiError(404, '用户不存在')
+    await execute('INSERT IGNORE INTO mh_pub_follows (follower_id, followee_id, created_at) VALUES (?,?,?)', [
+      uid,
+      targetId,
+      nowUtcSql()
+    ])
+    res.json({ following: true, followers: await followersCount(targetId) })
+  } catch (e) {
+    next(e)
+  }
+})
+
+router.delete('/users/:userId/follow', async (req, res, next) => {
+  try {
+    const uid = uidOf(req)
+    const targetId = parseUserId(String(req.params.userId))
+    await execute('DELETE FROM mh_pub_follows WHERE follower_id = ? AND followee_id = ?', [uid, targetId])
+    res.json({ following: false, followers: await followersCount(targetId) })
+  } catch (e) {
+    next(e)
+  }
+})
+
+router.post('/', async (req, res, next) => {
+  try {
+    const uid = uidOf(req)
+    const body = (req.body || {}) as Record<string, unknown>
+    const name = String(body.name || '').trim()
+    const desc = String(body.description || '').trim()
+    let tagsRaw: unknown = body.tags || ''
+    if (Array.isArray(tagsRaw)) tagsRaw = tagsRaw.map((x) => String(x)).join(',')
+    const tags = [...String(tagsRaw).trim()].slice(0, 200).join('')
+    if (!name || [...name].length > 100) throw new ApiError(400, '项目名称需为 1-100 个字符')
+    if ([...desc].length > 5000) throw new ApiError(400, '说明最多 5000 字')
+    const doc = body.doc
+    if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new ApiError(400, '缺少项目数据（doc）')
+    const dtxt = JSON.stringify(doc)
+    if (charLen(dtxt) > 1024 * 1024) throw new ApiError(413, '项目数据超过 1MB')
+    const schv = body.sch
+    let stxt: string | null = null
+    if (schv && typeof schv === 'object' && !Array.isArray(schv)) {
+      stxt = JSON.stringify(schv)
+      if (charLen(stxt) > 2 * 1024 * 1024) throw new ApiError(413, '原理图数据超过 2MB')
+    }
+    const previewVal = body.preview
+    const pv = previewVal && typeof previewVal === 'object' && !Array.isArray(previewVal) ? JSON.stringify(previewVal) : null
+    const allowDownload = body.allowDownload === undefined ? 1 : body.allowDownload ? 1 : 0
+    const rawGerbers = body.gerbers || []
+    if (!Array.isArray(rawGerbers)) throw new ApiError(400, 'gerbers 必须是数组')
+    const clean: [string, string][] = []
+    let total = 0
+    for (const g of rawGerbers.slice(0, 40)) {
+      if (!g || typeof g !== 'object') continue
+      const go = g as Record<string, unknown>
+      const base = String(go.name || 'gerber.txt').replace(/\\/g, '/').split('/').pop() || 'gerber.txt'
+      const gn = [...base].slice(0, 150).join('') || 'gerber.txt'
+      const gc = String(go.content || '')
+      if (charLen(gc) > 4 * 1024 * 1024) throw new ApiError(413, '单个 Gerber 文件超过 4MB')
+      total += charLen(gc)
+      clean.push([gn, gc])
+    }
+    if (total > 8 * 1024 * 1024) throw new ApiError(413, 'Gerber 总大小超过 8MB')
+    const now = nowUtcSql()
+    const result = await withTransaction(async (conn) => {
+      const dup = await connQuery<RowDataPacket[]>(
+        conn,
+        'SELECT 1 FROM mh_pub_projects WHERE user_id = ? AND name = ? LIMIT 1',
+        [uid, name]
+      )
+      if (dup[0]) throw new ApiError(409, `你已经发布过同名项目「${name}」`)
+      const users = await connQuery<RowDataPacket[]>(conn, 'SELECT username FROM mh_users WHERE id = ?', [uid])
+      const author = users[0] ? String(users[0].username) : 'unknown'
+      let pid: number
+      try {
+        const r = await conn.query(
+          'INSERT INTO mh_pub_projects (user_id, author, name, description, tags, doc, preview, allow_download, created_at, updated_at, sch) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+          [uid, author, name, desc, tags, dtxt, pv, allowDownload, now, now, stxt]
+        )
+        pid = Number((r[0] as { insertId: number }).insertId)
+      } catch (e) {
+        if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw new ApiError(409, `你已经发布过同名项目「${name}」`)
+        throw e
+      }
+      for (const [gn, gc] of clean) {
+        await conn.query('INSERT INTO mh_pub_gerbers (project_id, name, size, content) VALUES (?,?,?,?)', [
+          pid,
+          gn,
+          Buffer.byteLength(gc, 'utf8'),
+          gc
+        ])
+      }
+      return { id: pid, createdAt: sqlDateToMs(now) }
+    })
+    res.json(result)
+  } catch (e) {
+    next(e)
+  }
+})
+
+router.get('/:itemId', async (req, res, next) => {
+  try {
+    const uid = uidOf(req)
+    const itemId = parseId(String(req.params.itemId))
+    const rows = await query<RowDataPacket[]>(
+      `SELECT p.*, COALESCE(u.username, p.author) AS author,
+        EXISTS(SELECT 1 FROM mh_pub_follows f WHERE f.follower_id = ? AND f.followee_id = p.user_id) AS following
+       FROM mh_pub_projects p LEFT JOIN mh_users u ON u.id = p.user_id WHERE p.id = ?`,
+      [uid, itemId]
+    )
+    const r = rows[0]
+    if (!r) throw new ApiError(404, '项目不存在')
+    const gs = await query<RowDataPacket[]>('SELECT id, name, size FROM mh_pub_gerbers WHERE project_id = ? ORDER BY id', [itemId])
+    res.json({
+      id: Number(r.id),
+      authorId: Number(r.user_id),
+      author: String(r.author),
+      name: String(r.name),
+      description: r.description ?? null,
+      tags: splitTags(r.tags),
+      preview: parseJsonSafe<unknown>(r.preview, null),
+      doc: parseJsonSafe<unknown>(r.doc, null),
+      sch: r.sch ? parseJsonSafe<unknown>(r.sch, null) : null,
+      gerbers: gs.map((g) => ({ id: Number(g.id), name: String(g.name), size: Number(g.size || 0) })),
+      allowDownload: Boolean(Number(r.allow_download ?? 1)),
+      createdAt: sqlDateToMs(r.created_at),
+      updatedAt: sqlDateToMs(r.updated_at),
+      mine: Number(r.user_id) === uid,
+      following: Boolean(Number(r.following || 0))
+    })
+  } catch (e) {
+    next(e)
+  }
+})
+
+router.get('/:itemId/gerbers/:gid', async (req, res, next) => {
+  try {
+    const uid = uidOf(req)
+    const itemId = parseId(String(req.params.itemId))
+    const gid = parseId(String(req.params.gid))
+    const rows = await query<RowDataPacket[]>(
+      'SELECT g.id, g.name, g.size, g.content, p.allow_download, p.user_id FROM mh_pub_gerbers g JOIN mh_pub_projects p ON p.id = g.project_id WHERE g.id = ? AND g.project_id = ?',
+      [gid, itemId]
+    )
+    const g = rows[0]
+    if (!g) throw new ApiError(404, 'Gerber 文件不存在')
+    if (!Number(g.allow_download ?? 1) && Number(g.user_id) !== uid) throw new ApiError(403, '作者未允许下载该项目的 Gerber')
+    res.json({ id: Number(g.id), name: String(g.name), size: Number(g.size || 0), content: String(g.content || '') })
+  } catch (e) {
+    next(e)
+  }
+})
+
+router.delete('/:itemId', async (req, res, next) => {
+  try {
+    const uid = uidOf(req)
+    const itemId = parseId(String(req.params.itemId))
+    const r = await execute('DELETE FROM mh_pub_projects WHERE id = ? AND user_id = ?', [itemId, uid])
+    const affected = Number(r.affectedRows || 0)
+    if (!affected) throw new ApiError(404, '项目不存在或不是你的')
+    res.json({ ok: true, deleted: Number(affected) })
+  } catch (e) {
+    next(e)
+  }
+})
+
+export default router

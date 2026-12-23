@@ -4,10 +4,21 @@ import { LIBRARY } from '@/library/catalog'
 import { CATEGORIES, categoryName } from '@/library/schema'
 import type { LibraryComponent, LibraryPadSpec } from '@/types/library'
 import type { Point } from '@/types/pcb'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Badge } from '@/components/ui/badge'
+import { Alert } from '@/components/ui/alert'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Plus, Minus, X, Trash2, Undo2, Search, PanelLeftClose } from 'lucide-react'
+import { cn } from '@/lib/utils'
 
 interface LibraryPanelProps {
   onPick: (c: LibraryComponent) => void
   activeId: string | null
+  onCollapse?: () => void
 }
 
 const STORE_KEY = 'minihub.custom.components'
@@ -114,6 +125,34 @@ function shapePoints(kind: DragKind, a: Point, b: Point): Point[] {
     pts.push({ x: Math.round((cx + rx * Math.cos(t)) * 100) / 100, y: Math.round((cy + ry * Math.sin(t)) * 100) / 100 })
   }
   return pts
+}
+
+function PadShapeSelect({ value, onChange }: { value: PadRow['shape']; onChange: (v: PadRow['shape']) => void }): JSX.Element {
+  return (
+    <Select value={value} onValueChange={(v) => onChange(v as PadRow['shape'])}>
+      <SelectTrigger className='h-7 w-[84px] px-2 text-xs'><SelectValue /></SelectTrigger>
+      <SelectContent>
+        <SelectItem value='rect'>矩形</SelectItem>
+        <SelectItem value='circle'>圆形</SelectItem>
+        <SelectItem value='oval'>椭圆</SelectItem>
+      </SelectContent>
+    </Select>
+  )
+}
+
+function MiniNum({ label, value, onChange, className }: { label: string; value: number; onChange: (v: number) => void; className?: string }): JSX.Element {
+  return (
+    <label className='inline-flex items-center gap-1.5 text-[11.5px] text-muted-foreground'>
+      {label}
+      <Input
+        type='number'
+        step={0.1}
+        value={value}
+        className={cn('h-7 w-[56px] px-1.5 text-xs', className)}
+        onChange={(e) => onChange(parseFloat(e.target.value) || 0)}
+      />
+    </label>
+  )
 }
 
 function CustomModal({ onSave, onClose, existingNames }: { onSave: (c: LibraryComponent) => void; onClose: () => void; existingNames: string[] }): JSX.Element {
@@ -315,132 +354,168 @@ function CustomModal({ onSave, onClose, existingNames }: { onSave: (c: LibraryCo
     ...(drawing ? [{ pts: shapePoints(drawing.kind, drawing.a, drawing.b), accent: true }] : []),
     ...(draft.length >= 2 ? [{ pts: draft, accent: true }] : [])
   ]
-  const toolBtn = (id: DrawTool, label: string): JSX.Element => (
-    <button key={id} className={tool === id ? 'on' : ''} onClick={() => { setTool(id); setDraft([]); setDrawing(null) }}>{label}</button>
-  )
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" style={{ width: 'min(920px, 96vw)', maxHeight: '92vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
-        <h3>自定义元件（自己画封装）</h3>
-        <p className="hint">在画布上直接画：焊盘、直线、矩形、圆/椭圆、多边形、折线都能画。图形画在丝印层；保存后在元件库「自定义」里，拖到 PCB 上就是你的元件。滚轮可缩放；右键点焊盘或图形可删除；按 Esc 取消草稿。</p>
-        <div className="row" style={{ gap: 10 }}>
-          <div className="field" style={{ flex: 1 }}><label>名称</label><input type="text" value={name} placeholder="例如 我的传感器" onChange={(e) => setName(e.target.value)} /></div>
-          <div className="field" style={{ width: 90 }}><label>位号前缀</label><input type="text" value={prefix} onChange={(e) => setPrefix(e.target.value)} /></div>
-          <div className="field" style={{ width: 120 }}><label>默认值</label><input type="text" value={value} onChange={(e) => setValue(e.target.value)} /></div>
-        </div>
-        <div className="row" style={{ gap: 6, marginTop: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span className="mini-lbl">工具</span>
-          <div className="seg">
-            {toolBtn('select', '选择/拖动')}
-            {toolBtn('pad', '放焊盘')}
-            {toolBtn('line', '直线')}
-            {toolBtn('rect', '矩形')}
-            {toolBtn('circle', '圆/椭圆')}
-            {toolBtn('poly', '多边形')}
-            {toolBtn('silk', '折线')}
+    <Dialog open onOpenChange={(o) => { if (!o) onClose() }}>
+      <DialogContent
+        className='sm:max-w-[920px]'
+        onEscapeKeyDown={(e) => {
+          if (draft.length > 0 || drawing || menu) {
+            e.preventDefault()
+            setDraft([])
+            setDrawing(null)
+            setMenu(null)
+          }
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle>自定义元件（自己画封装）</DialogTitle>
+          <DialogDescription>
+            在画布上直接画：焊盘、直线、矩形、圆/椭圆、多边形、折线都能画。图形画在丝印层；保存后在元件库「自定义」里，拖到 PCB 上就是你的元件。滚轮可缩放；右键点焊盘或图形可删除；按 Esc 取消草稿。
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className='flex flex-wrap items-end gap-2.5'>
+          <div className='grid min-w-[180px] flex-1 gap-1.5'>
+            <Label htmlFor='custom-name'>名称</Label>
+            <Input id='custom-name' value={name} placeholder='例如 我的传感器' onChange={(e) => setName(e.target.value)} />
           </div>
+          <div className='grid w-[90px] gap-1.5'>
+            <Label htmlFor='custom-prefix'>位号前缀</Label>
+            <Input id='custom-prefix' value={prefix} onChange={(e) => setPrefix(e.target.value)} />
+          </div>
+          <div className='grid w-[120px] gap-1.5'>
+            <Label htmlFor='custom-value'>默认值</Label>
+            <Input id='custom-value' value={value} onChange={(e) => setValue(e.target.value)} />
+          </div>
+        </div>
+
+        <div className='flex flex-wrap items-center gap-2'>
+          <span className='text-[11.5px] text-muted-foreground'>工具</span>
+          <Tabs
+            value={tool}
+            onValueChange={(v) => {
+              setTool(v as DrawTool)
+              setDraft([])
+              setDrawing(null)
+            }}
+          >
+            <TabsList className='h-auto flex-wrap justify-start p-0.5'>
+              <TabsTrigger value='select' className='h-6 px-2 text-xs'>选择/拖动</TabsTrigger>
+              <TabsTrigger value='pad' className='h-6 px-2 text-xs'>放焊盘</TabsTrigger>
+              <TabsTrigger value='line' className='h-6 px-2 text-xs'>直线</TabsTrigger>
+              <TabsTrigger value='rect' className='h-6 px-2 text-xs'>矩形</TabsTrigger>
+              <TabsTrigger value='circle' className='h-6 px-2 text-xs'>圆/椭圆</TabsTrigger>
+              <TabsTrigger value='poly' className='h-6 px-2 text-xs'>多边形</TabsTrigger>
+              <TabsTrigger value='silk' className='h-6 px-2 text-xs'>折线</TabsTrigger>
+            </TabsList>
+          </Tabs>
           {tool === 'pad' && (
             <>
-              <select value={newPad.shape} onChange={(e) => setNewPad({ ...newPad, shape: e.target.value as PadRow['shape'] })}>
-                <option value="rect">矩形</option><option value="circle">圆形</option><option value="oval">椭圆</option>
-              </select>
-              <label className="mini-lbl">宽<input type="number" step={0.1} value={newPad.w} onChange={(e) => setNewPad({ ...newPad, w: parseFloat(e.target.value) || 0 })} /></label>
-              <label className="mini-lbl">高<input type="number" step={0.1} value={newPad.h} onChange={(e) => setNewPad({ ...newPad, h: parseFloat(e.target.value) || 0 })} /></label>
-              <label className="mini-lbl">孔<input type="number" step={0.1} value={newPad.drill} onChange={(e) => setNewPad({ ...newPad, drill: parseFloat(e.target.value) || 0 })} /></label>
+              <PadShapeSelect value={newPad.shape} onChange={(shape) => setNewPad({ ...newPad, shape })} />
+              <MiniNum label='宽' value={newPad.w} onChange={(w) => setNewPad({ ...newPad, w })} />
+              <MiniNum label='高' value={newPad.h} onChange={(h) => setNewPad({ ...newPad, h })} />
+              <MiniNum label='孔' value={newPad.drill} onChange={(drill) => setNewPad({ ...newPad, drill })} />
             </>
           )}
-          {(tool === 'line' || tool === 'rect' || tool === 'circle') && <span className="mini-lbl">按住左键从起点拖到终点</span>}
-          {tool === 'poly' && <span className="mini-lbl">逐点点击 · 双击/右键闭合多边形</span>}
-          {tool === 'silk' && <span className="mini-lbl">逐点点击 · 双击/右键结束一条折线</span>}
-          <div style={{ flex: 1 }} />
-          <button className="btn" disabled={shapes.length === 0 && draft.length === 0} title="撤销上一笔" onClick={undoShape}>撤销上一笔</button>
-          <button className="btn" disabled={shapes.length === 0} title="清空所有图形" onClick={() => setShapes([])}>清空图形</button>
-          <button className="btn" title="缩小" onClick={() => zoomBy(1 / 1.25)}>－</button>
-          <span className="mini-lbl">{Math.round(zoom * 100)}%</span>
-          <button className="btn" title="放大" onClick={() => zoomBy(1.25)}>＋</button>
+          {(tool === 'line' || tool === 'rect' || tool === 'circle') && <span className='text-[11.5px] text-muted-foreground'>按住左键从起点拖到终点</span>}
+          {tool === 'poly' && <span className='text-[11.5px] text-muted-foreground'>逐点点击 · 双击/右键闭合多边形</span>}
+          {tool === 'silk' && <span className='text-[11.5px] text-muted-foreground'>逐点点击 · 双击/右键结束一条折线</span>}
+          <div className='flex-1' />
+          <Button variant='outline' size='sm' disabled={shapes.length === 0 && draft.length === 0} title='撤销上一笔' onClick={undoShape}><Undo2 />撤销上一笔</Button>
+          <Button variant='outline' size='sm' disabled={shapes.length === 0} title='清空所有图形' onClick={() => setShapes([])}><Trash2 />清空图形</Button>
+          <Button variant='outline' size='icon' className='h-7 w-7' title='缩小' onClick={() => zoomBy(1 / 1.25)}><Minus /></Button>
+          <span className='w-10 text-center text-[11.5px] text-muted-foreground'>{Math.round(zoom * 100)}%</span>
+          <Button variant='outline' size='icon' className='h-7 w-7' title='放大' onClick={() => zoomBy(1.25)}><Plus /></Button>
         </div>
-        <div style={{ position: 'relative' }}>
-        <svg
-          ref={svgRef}
-          viewBox={(-W / 2) + ' ' + (-H / 2) + ' ' + W + ' ' + H}
-          style={{ width: '100%', aspectRatio: '3 / 2', display: 'block', marginTop: 8, background: 'var(--bg-panel)', border: '1px solid var(--border)', borderRadius: 8, cursor: tool === 'select' ? 'default' : 'crosshair', userSelect: 'none' }}
-          onMouseDown={onDown}
-          onMouseMove={onMove}
-          onMouseUp={onUp}
-          onMouseLeave={onUp}
-          onDoubleClick={finishDraft}
-          onContextMenu={onCtx}
-        >
-          {grid}
-          {previewShapes.map((sp, i) => (
-            <polyline key={'sh' + i} points={sp.pts.map((p) => p.x + ',' + p.y).join(' ')} fill="none" stroke={sp.accent ? 'var(--accent)' : '#cfd6df'} strokeWidth={0.18} strokeLinejoin="round" strokeLinecap="round" />
-          ))}
-          {draft.length === 1 && <circle cx={draft[0].x} cy={draft[0].y} r={0.3} fill="var(--accent)" />}
-          {pads.map((p, i) => (
-            <g
-              key={i}
-              style={{ cursor: tool === 'select' ? 'move' : 'inherit' }}
-              onMouseDown={(ev) => {
-                if (tool !== 'select') return
-                ev.stopPropagation()
-                setSel(i)
-                const mm = toMm(ev)
-                dragRef.current = { idx: i, dx: mm.x - p.x, dy: mm.y - p.y }
-              }}
-            >
-              {p.shape === 'circle' ? (
-                <circle cx={p.x} cy={p.y} r={p.w / 2} fill="#d9b16c" stroke={sel === i ? 'var(--accent)' : '#f5d79a'} strokeWidth={sel === i ? 0.24 : 0.08} />
-              ) : p.shape === 'oval' ? (
-                <ellipse cx={p.x} cy={p.y} rx={p.w / 2} ry={p.h / 2} fill="#d9b16c" stroke={sel === i ? 'var(--accent)' : '#f5d79a'} strokeWidth={sel === i ? 0.24 : 0.08} />
-              ) : (
-                <rect x={p.x - p.w / 2} y={p.y - p.h / 2} width={p.w} height={p.h} rx={Math.min(p.w, p.h) * 0.15} fill="#d9b16c" stroke={sel === i ? 'var(--accent)' : '#f5d79a'} strokeWidth={sel === i ? 0.24 : 0.08} />
-              )}
-              {p.drill > 0 && <circle cx={p.x} cy={p.y} r={p.drill / 2} fill="#0b1622" pointerEvents="none" />}
-              <text x={p.x} y={p.y} fontSize={0.9} textAnchor="middle" dominantBaseline="central" fill="#0b1622" fontWeight="bold" pointerEvents="none">{i + 1}</text>
-            </g>
-          ))}
-        </svg>
-        {menu && (
-          <div style={{ position: 'absolute', left: menu.x, top: menu.y, zIndex: 30, background: 'var(--bg-elev)', border: '1px solid var(--border)', borderRadius: 6, padding: 4, boxShadow: '0 6px 18px rgba(0,0,0,.35)', minWidth: 120 }} onMouseDown={(e) => e.stopPropagation()}>
-            <button className="btn" style={{ width: '100%', justifyContent: 'flex-start' }} onClick={menuDelete}>{menu.kind === 'pad' ? '删除焊盘 #' + (menu.idx + 1) : '删除图形'}</button>
-            <button className="btn" style={{ width: '100%', justifyContent: 'flex-start' }} onClick={() => setMenu(null)}>取消</button>
-          </div>
-        )}
-        </div>
-        <div className="custom-pads" style={{ marginTop: 8 }}>
-          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
-            <b>焊盘（{pads.length}）· 数值微调</b>
-            <button className="btn" onClick={() => { const i = pads.length; setSel(i); setPads((ps) => [...ps, { shape: newPad.shape, w: newPad.w, h: newPad.h, x: 0, y: 0, drill: newPad.drill }]) }}>＋ 焊盘</button>
-          </div>
-          <div style={{ maxHeight: 150, overflowY: 'auto' }}>
+
+        <div className='relative'>
+          <svg
+            ref={svgRef}
+            viewBox={(-W / 2) + ' ' + (-H / 2) + ' ' + W + ' ' + H}
+            className='mt-2 block aspect-[3/2] w-full rounded-lg border border-border bg-[var(--bg-panel)]'
+            style={{ cursor: tool === 'select' ? 'default' : 'crosshair', userSelect: 'none' }}
+            onMouseDown={onDown}
+            onMouseMove={onMove}
+            onMouseUp={onUp}
+            onMouseLeave={onUp}
+            onDoubleClick={finishDraft}
+            onContextMenu={onCtx}
+          >
+            {grid}
+            {previewShapes.map((sp, i) => (
+              <polyline key={'sh' + i} points={sp.pts.map((p) => p.x + ',' + p.y).join(' ')} fill="none" stroke={sp.accent ? 'var(--accent)' : '#cfd6df'} strokeWidth={0.18} strokeLinejoin="round" strokeLinecap="round" />
+            ))}
+            {draft.length === 1 && <circle cx={draft[0].x} cy={draft[0].y} r={0.3} fill="var(--accent)" />}
             {pads.map((p, i) => (
-              <div key={i} className="row custom-pad-row" style={{ outline: sel === i ? '1px solid var(--accent)' : 'none', borderRadius: 4, cursor: 'pointer' }} onClick={() => setSel(i)}>
-                <span className="prop-label" style={{ width: 40 }}>#{i + 1}</span>
-                <select value={p.shape} onChange={(e) => setPad(i, { shape: e.target.value as PadRow['shape'] })}>
-                  <option value="rect">矩形</option><option value="circle">圆形</option><option value="oval">椭圆</option>
-                </select>
-                <label className="mini-lbl">宽<input type="number" step={0.1} value={p.w} onChange={(e) => setPad(i, { w: parseFloat(e.target.value) || 0 })} /></label>
-                <label className="mini-lbl">高<input type="number" step={0.1} value={p.h} onChange={(e) => setPad(i, { h: parseFloat(e.target.value) || 0 })} /></label>
-                <label className="mini-lbl">X<input type="number" step={0.1} value={p.x} onChange={(e) => setPad(i, { x: parseFloat(e.target.value) || 0 })} /></label>
-                <label className="mini-lbl">Y<input type="number" step={0.1} value={p.y} onChange={(e) => setPad(i, { y: parseFloat(e.target.value) || 0 })} /></label>
-                <label className="mini-lbl">孔<input type="number" step={0.1} value={p.drill} onChange={(e) => setPad(i, { drill: parseFloat(e.target.value) || 0 })} /></label>
-                <button className="icon-btn" disabled={pads.length <= 1} title="删除焊盘" onClick={(e) => { e.stopPropagation(); setPads((ps) => ps.filter((_, j) => j !== i)); setSel(null) }}>✕</button>
+              <g
+                key={i}
+                style={{ cursor: tool === 'select' ? 'move' : 'inherit' }}
+                onMouseDown={(ev) => {
+                  if (tool !== 'select') return
+                  ev.stopPropagation()
+                  setSel(i)
+                  const mm = toMm(ev)
+                  dragRef.current = { idx: i, dx: mm.x - p.x, dy: mm.y - p.y }
+                }}
+              >
+                {p.shape === 'circle' ? (
+                  <circle cx={p.x} cy={p.y} r={p.w / 2} fill="#d9b16c" stroke={sel === i ? 'var(--accent)' : '#f5d79a'} strokeWidth={sel === i ? 0.24 : 0.08} />
+                ) : p.shape === 'oval' ? (
+                  <ellipse cx={p.x} cy={p.y} rx={p.w / 2} ry={p.h / 2} fill="#d9b16c" stroke={sel === i ? 'var(--accent)' : '#f5d79a'} strokeWidth={sel === i ? 0.24 : 0.08} />
+                ) : (
+                  <rect x={p.x - p.w / 2} y={p.y - p.h / 2} width={p.w} height={p.h} rx={Math.min(p.w, p.h) * 0.15} fill="#d9b16c" stroke={sel === i ? 'var(--accent)' : '#f5d79a'} strokeWidth={sel === i ? 0.24 : 0.08} />
+                )}
+                {p.drill > 0 && <circle cx={p.x} cy={p.y} r={p.drill / 2} fill="#0b1622" pointerEvents="none" />}
+                <text x={p.x} y={p.y} fontSize={0.9} textAnchor="middle" dominantBaseline="central" fill="#0b1622" fontWeight="bold" pointerEvents="none">{i + 1}</text>
+              </g>
+            ))}
+          </svg>
+          {menu && (
+            <div className='absolute z-30 min-w-[140px] rounded-lg border border-border bg-popover p-1 shadow-xl animate-fade-in' style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()}>
+              <Button variant='ghost' size='sm' className='w-full justify-start' onClick={menuDelete}><Trash2 />{menu.kind === 'pad' ? '删除焊盘 #' + (menu.idx + 1) : '删除图形'}</Button>
+              <Button variant='ghost' size='sm' className='w-full justify-start' onClick={() => setMenu(null)}><X />取消</Button>
+            </div>
+          )}
+        </div>
+
+        <div>
+          <div className='mb-1.5 flex items-center justify-between'>
+            <span className='text-[13px] font-medium'>焊盘（{pads.length}）· 数值微调</span>
+            <Button variant='outline' size='sm' onClick={() => { const i = pads.length; setSel(i); setPads((ps) => [...ps, { shape: newPad.shape, w: newPad.w, h: newPad.h, x: 0, y: 0, drill: newPad.drill }]) }}><Plus />焊盘</Button>
+          </div>
+          <div className='max-h-[150px] space-y-1 overflow-y-auto'>
+            {pads.map((p, i) => (
+              <div
+                key={i}
+                className={cn('flex cursor-pointer flex-wrap items-center gap-2 rounded-md border px-2 py-1.5 transition-colors', sel === i ? 'border-primary bg-[color:var(--accent-soft)]' : 'border-transparent hover:bg-[color:var(--chip-bg)]')}
+                onClick={() => setSel(i)}
+              >
+                <span className='w-7 text-xs text-muted-foreground'>#{i + 1}</span>
+                <PadShapeSelect value={p.shape} onChange={(shape) => setPad(i, { shape })} />
+                <MiniNum label='宽' value={p.w} onChange={(w) => setPad(i, { w })} />
+                <MiniNum label='高' value={p.h} onChange={(h) => setPad(i, { h })} />
+                <MiniNum label='X' value={p.x} onChange={(x) => setPad(i, { x })} />
+                <MiniNum label='Y' value={p.y} onChange={(y) => setPad(i, { y })} />
+                <MiniNum label='孔' value={p.drill} onChange={(drill) => setPad(i, { drill })} />
+                <Button variant='ghost' size='icon' className='h-6 w-6' disabled={pads.length <= 1} title='删除焊盘' onClick={(e) => { e.stopPropagation(); setPads((ps) => ps.filter((_, j) => j !== i)); setSel(null) }}><X /></Button>
               </div>
             ))}
           </div>
         </div>
-        {err && <div className="text-[12.5px] text-destructive" style={{ marginTop: 8 }}>{err}</div>}
-        <div className="row" style={{ justifyContent: 'flex-end', marginTop: 14 }}>
-          <button className="btn" onClick={onClose}>取消</button>
-          <button className="btn primary" onClick={save}>保存到元件库</button>
-        </div>
-      </div>
-    </div>
+
+        {err && <Alert variant='destructive'>{err}</Alert>}
+
+        <DialogFooter>
+          <Button variant='outline' onClick={onClose}>取消</Button>
+          <Button onClick={save}>保存到元件库</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 
-export default function LibraryPanel({ onPick, activeId }: LibraryPanelProps): JSX.Element {
+export default function LibraryPanel({ onPick, activeId, onCollapse }: LibraryPanelProps): JSX.Element {
   const [query, setQuery] = useState('')
   const [cat, setCat] = useState('all')
   const [customs, setCustoms] = useState<LibraryComponent[]>(() => loadCustom())
@@ -479,36 +554,63 @@ export default function LibraryPanel({ onPick, activeId }: LibraryPanelProps): J
   }
 
   return (
-    <div className="panel library-panel">
-      <div className="panel-title">元件库</div>
-      <div className="library-controls">
-        <input type="text" placeholder="搜索元件…" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <select value={cat} onChange={(e) => setCat(e.target.value)}>
-          <option value="all">全部分类</option>
-          {CATEGORIES.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
-          <option value="custom">自定义</option>
-        </select>
+    <div className='flex h-full min-h-0 flex-1 flex-col'>
+      <div className='flex h-9 shrink-0 items-center justify-between border-b border-border pl-3 pr-1.5 text-xs font-semibold text-muted-foreground'>
+        <span>元件库</span>
+        {onCollapse && (
+          <Button
+            variant='ghost'
+            size='icon'
+            className='h-6 w-6 p-0 text-muted-foreground'
+            title='收拢元件库'
+            aria-label='收拢元件库'
+            onClick={onCollapse}
+          >
+            <PanelLeftClose className='h-3.5 w-3.5' />
+          </Button>
+        )}
       </div>
-      <div className="library-controls" style={{ paddingTop: 0 }}>
-        <button className="btn" style={{ width: '100%', justifyContent: 'center' }} onClick={() => setModal(true)}>＋ 自定义元件</button>
+      <div className='flex gap-2 p-2.5 pb-2'>
+        <div className='relative min-w-0 flex-1'>
+          <Search className='pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground' />
+          <Input className='pl-7' placeholder='搜索元件…' value={query} onChange={(e) => setQuery(e.target.value)} />
+        </div>
+        <Select value={cat} onValueChange={setCat}>
+          <SelectTrigger className='w-[96px]'><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">全部分类</SelectItem>
+            {CATEGORIES.map((c) => (
+              <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+            ))}
+            <SelectItem value="custom">自定义</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
-      <div className="library-list">
+      <div className='px-2.5 pb-2'>
+        <Button variant='outline' size='sm' className='w-full' onClick={() => setModal(true)}><Plus />自定义元件</Button>
+      </div>
+      <div className='flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-2.5 pb-2.5'>
         {items.map((c) => (
-          <button key={c.id} className={'lib-item' + (activeId === c.id ? ' active' : '')} onClick={() => onPick(c)}>
+          <button
+            key={c.id}
+            className={cn(
+              'flex w-full items-center gap-2.5 rounded-lg border p-2.5 text-left transition-colors',
+              activeId === c.id ? 'border-primary bg-[color:var(--accent-soft)]' : 'border-border bg-card hover:border-primary'
+            )}
+            onClick={() => onPick(c)}
+          >
             <ComponentIcon comp={c} />
-            <div className="lib-item-main">
-              <div className="lib-item-head">
-                <span className="lib-name">{c.name}</span>
-                <span className="tag">{categoryName(c.category)}</span>
+            <div className="min-w-0 flex-1">
+              <div className="mb-1 flex items-center justify-between gap-1.5">
+                <span className="text-[13px] font-semibold leading-tight">{c.name}</span>
+                <Badge className='shrink-0 px-1.5 py-0 text-[10px]'>{categoryName(c.category)}</Badge>
               </div>
-              <div className="lib-sub">{c.footprint.name} · {c.params['封装'] ?? c.params['类型'] ?? ''}</div>
-              <div className="lib-params">{Object.entries(c.params).map(([k, v]) => k + ' ' + v).join(' · ')}</div>
+              <div className="text-[11.5px] text-muted-foreground">{c.footprint.name} · {c.params['封装'] ?? c.params['类型'] ?? ''}</div>
+              <div className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{Object.entries(c.params).map(([k, v]) => k + ' ' + v).join(' · ')}</div>
             </div>
           </button>
         ))}
-        {items.length === 0 && <div className="lib-empty">没有匹配的元件</div>}
+        {items.length === 0 && <div className="py-5 text-center text-xs text-muted-foreground">没有匹配的元件</div>}
       </div>
       {modal && <CustomModal onSave={addCustom} onClose={() => setModal(false)} existingNames={customs.map((c) => c.name)} />}
     </div>

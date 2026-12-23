@@ -29,11 +29,14 @@ module.exports = {
       keyframes: {
         'fade-in': { from: { opacity: '0' }, to: { opacity: '1' } },
         'zoom-in': { from: { opacity: '0', transform: 'scale(0.96)' }, to: { opacity: '1', transform: 'scale(1)' } },
+        // 弹窗居中缩放：保留 translate(-50%, -50%)，避免动画期间覆盖居中位移导致从右下角放大
+        'dialog-in': { from: { opacity: '0', transform: 'translate(-50%, -50%) scale(0.96)' }, to: { opacity: '1', transform: 'translate(-50%, -50%) scale(1)' } },
         'slide-up': { from: { opacity: '0', transform: 'translateY(6px)' }, to: { opacity: '1', transform: 'translateY(0)' } }
       },
       animation: {
         'fade-in': 'fade-in 0.16s ease-out',
         'zoom-in': 'zoom-in 0.16s ease-out',
+        'dialog-in': 'dialog-in 0.16s ease-out',
         'slide-up': 'slide-up 0.2s ease-out'
       }
     }

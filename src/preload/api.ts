@@ -38,7 +38,7 @@ export interface MinihubAPI {
   }
   windowCtl: {
     setBgMaterial(material: 'mica' | 'acrylic' | 'tabbed' | 'auto' | 'none'): Promise<boolean>
-    setThemeSource(theme: 'dark' | 'light'): Promise<boolean>
+    setThemeSource(theme: 'dark' | 'light' | 'system'): Promise<boolean>
   }
   auth: {
     current(): Promise<AuthUser | null>
@@ -47,8 +47,18 @@ export interface MinihubAPI {
     logout(): Promise<boolean>
     reset(): Promise<boolean>
     token(): Promise<string>
+    serverBase(): Promise<string>
     changeName(name: string): Promise<AuthUser>
     changePassword(oldPassword: string, newPassword: string): Promise<boolean>
+  }
+  points: {
+    me(): Promise<PointsMe>
+    checkin(): Promise<PointsCheckinResult>
+    ledger(limit?: number, beforeId?: number, kind?: 'consume' | 'earn'): Promise<{ entries: PointLedgerEntry[]; total: number; hasMore: boolean }>
+    packages(): Promise<PointsPackages>
+    redeem(code: string): Promise<PointsRedeemResult>
+    createOrder(packageId: string): Promise<PointsPayOrderResult>
+    getOrder(orderId: number): Promise<PointsPayOrderResult>
   }
   chat: {
     get(projectId: string): Promise<{ data: unknown | null; updatedAt: number | null }>
@@ -63,6 +73,10 @@ export interface MinihubAPI {
     gerber(id: number, gid: number): Promise<{ id: number; name: string; size: number; content: string }>
     download(id: number, gid: number): Promise<{ saved: boolean; path?: string }>
     downloadAll(id: number): Promise<{ saved: boolean; count?: number; path?: string; error?: string }>
+    follow(userId: number): Promise<{ following: boolean; followers: number }>
+    unfollow(userId: number): Promise<{ following: boolean; followers: number }>
+    followingList(): Promise<{ users: ShowcaseAuthor[] }>
+    userProfile(userId: number): Promise<ShowcaseUserProfile>
   }
   library: {
     get(): Promise<unknown[]>
@@ -73,6 +87,78 @@ export interface MinihubAPI {
     open(url: string): Promise<boolean>
   }
 }
+export interface PointsMe {
+  balance: number
+  totalEarned: number
+  totalSpent: number
+  checkedInToday: boolean
+  streak: number
+  todayReward: number
+  nextReward: number
+  tokensPerPoint: number
+  signupBonus: number
+  checkinBase: number
+  checkinDay7: number
+}
+
+export interface PointPackage {
+  id: string
+  name: string
+  priceCents: number
+  price: number
+  points: number
+  bonus: number
+}
+
+export interface PointsPackages {
+  packages: PointPackage[]
+  redeemEnabled: boolean
+  tokensPerPoint: number
+}
+
+export interface PointLedgerEntry {
+  id: number
+  delta: number
+  balanceAfter: number
+  type: string
+  note: string
+  createdAt: number
+}
+
+export interface PointsCheckinResult {
+  ok: boolean
+  alreadyCheckedIn: boolean
+  reward: number
+  streak: number
+  balance: number
+}
+
+export interface PointsRedeemResult {
+  ok: boolean
+  points: number
+  balance: number
+}
+
+export interface PointsPayOrder {
+  id: number
+  orderNo: string
+  packageId: string
+  packageName: string
+  priceCents: number
+  price: number
+  points: number
+  status: 'pending' | 'paid' | 'expired' | 'closed'
+  qrUrl: string
+  createdAt: number
+  expiresAt: number
+  paidAt: number | null
+}
+
+export interface PointsPayOrderResult {
+  order: PointsPayOrder
+  balance: number
+}
+
 export interface ShowcasePreview {
   outline: number[][][]
   parts: number[][]
@@ -80,6 +166,7 @@ export interface ShowcasePreview {
 
 export interface ShowcaseItem {
   id: number
+  authorId: number
   author: string
   name: string
   description: string
@@ -90,14 +177,30 @@ export interface ShowcaseItem {
   createdAt: number
   updatedAt: number
   mine: boolean
+  following: boolean
 }
 
 export interface ShowcaseListResult {
   projects: ShowcaseItem[]
 }
 
+export interface ShowcaseAuthor {
+  id: number
+  name: string
+  followers: number
+  projectCount: number
+  following: boolean
+  mine: boolean
+}
+
+export interface ShowcaseUserProfile {
+  user: ShowcaseAuthor
+  projects: ShowcaseItem[]
+}
+
 export interface ShowcaseDetail {
   id: number
+  authorId: number
   author: string
   name: string
   description: string
@@ -110,6 +213,7 @@ export interface ShowcaseDetail {
   createdAt: number
   updatedAt: number
   mine: boolean
+  following: boolean
 }
 
 export interface ShowcasePublishPayload {

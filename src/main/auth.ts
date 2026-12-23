@@ -148,6 +148,10 @@ export function registerAuthIpc(): void {
     return await currentToken()
   })
 
+  ipcMain.handle('auth:server-base', async (): Promise<string> => {
+    return AUTH_BASE
+  })
+
   ipcMain.handle('auth:reset', async (): Promise<boolean> => {
     await clearSession()
     await fs.rm(join(dataDir(), 'users.json'), { force: true })

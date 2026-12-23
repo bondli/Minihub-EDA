@@ -89,7 +89,7 @@ function header(x2: boolean, fileFunction: string, title: string): string[] {
   const lines = ['G04 Minihub EDA ' + title + '*']
   if (x2) {
     lines.push('%TF.Part,Single*%')
-    lines.push('%TF.GenerationSoftware,MinihubEDA,0.2.3*%')
+    lines.push('%TF.GenerationSoftware,MinihubEDA,0.3.0*%')
     lines.push('%TF.FileFunction,' + fileFunction + '*%')
   }
   lines.push('%FSLAX34Y34*%')

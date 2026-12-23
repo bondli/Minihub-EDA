@@ -6,6 +6,8 @@ import type { SchAction } from './schStore'
 import { instantiateSchComp } from './schStore'
 import { snapPoint, uid } from '@/lib/geo'
 import { drawRulers } from '@/editor/canvasRenderer'
+import { Button } from '@/components/ui/button'
+import { Trash2, X } from 'lucide-react'
 
 export type SchTool = 'select' | 'place' | 'wire' | 'label'
 
@@ -25,8 +27,8 @@ interface SchCanvasProps {
 }
 
 const PAL = {
-  dark: { bg: '#101319', grid: '#191e27', axis: '#39414f', wire: '#63d68f', comp: '#e8eaed', pin: '#9aa3af', text: '#e8eaed', dim: '#8a93a0', sel: '#6c8cff' },
-  light: { bg: '#eef0f4', grid: '#e3e6eb', axis: '#c2c9d4', wire: '#1f9d61', comp: '#1b1f26', pin: '#5b6470', text: '#1b1f26', dim: '#5b6470', sel: '#4a6cf7' }
+  dark: { bg: '#101319', grid: '#191e27', axis: '#39414f', wire: '#63d68f', comp: '#e8eaed', pin: '#9aa3af', text: '#e8eaed', dim: '#8a93a0', sel: '#40f0d0' },
+  light: { bg: '#eef0f4', grid: '#e3e6eb', axis: '#c2c9d4', wire: '#1f9d61', comp: '#1b1f26', pin: '#5b6470', text: '#1b1f26', dim: '#5b6470', sel: '#0e7f73' }
 }
 
 function bboxOf(kind: SchKind): { w: number; h: number } {
@@ -582,18 +584,24 @@ export default function SchCanvas(props: SchCanvasProps): JSX.Element {
         onContextMenu={(e) => e.preventDefault()}
       />
       {menu && (
-        <div className="ctx-menu" style={{ left: menu.x, top: menu.y }} onPointerDown={(e) => e.stopPropagation()}>
-          <button
-            className="ctx-item"
+        <div className='absolute z-40 min-w-[168px] rounded-lg border border-border bg-popover p-1 shadow-xl animate-fade-in' style={{ left: menu.x, top: menu.y }} onPointerDown={(e) => e.stopPropagation()}>
+          <Button
+            variant='ghost'
+            size='sm'
+            className='w-full justify-between'
             onClick={() => {
               propsRef.current.dispatch({ type: 'delete-ids', ids: [menu.id] })
               propsRef.current.setSelection(new Set())
               setMenu(null)
             }}
           >
-            删除 <span className="ctx-key">Delete</span>
-          </button>
-          <button className="ctx-item" onClick={() => setMenu(null)}>取消 <span className="ctx-key">Esc</span></button>
+            <span className='flex items-center gap-1.5'><Trash2 />删除</span>
+            <span className='text-[11px] text-muted-foreground'>Delete</span>
+          </Button>
+          <Button variant='ghost' size='sm' className='w-full justify-between' onClick={() => setMenu(null)}>
+            <span className='flex items-center gap-1.5'><X />取消</span>
+            <span className='text-[11px] text-muted-foreground'>Esc</span>
+          </Button>
         </div>
       )}
     </div>

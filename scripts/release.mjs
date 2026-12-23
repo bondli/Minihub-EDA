@@ -1,6 +1,6 @@
-// 用途：一键发版脚本：改版本号 → tsc + electron-vite build → electron-builder 打包 → 压便携 zip → publish-update.py 上传到自己的更新源 → git 提交。
+// 用途：一键发版脚本：改版本号 → tsc + electron-vite build → electron-builder 打包 → 压便携 zip → publish-update.mjs 上传到自己的更新源 → git 提交。
 // 用法：双击 发布更新.cmd，或命令行：node scripts/release.mjs --version 0.2.3 --notes "更新说明"
-import { readFileSync, writeFileSync, existsSync } from 'fs'
+import { readFileSync, writeFileSync, existsSync, rmSync } from 'fs'
 import { spawnSync } from 'child_process'
 import { createInterface } from 'readline'
 import path from 'path'
@@ -48,7 +48,7 @@ if (existsSync(lockPath)) {
   let cnt = 0
   writeFileSync(lockPath, readFileSync(lockPath, 'utf8').replace(/"version": "[^"]+"/g, (m) => { cnt++; return cnt <= 2 ? '"version": "' + ver + '"' : m }), 'utf8')
 }
-for (const rel of ['src/renderer/src/components/SettingsView.tsx', 'src/renderer/src/home/HomeView.tsx', 'src/renderer/src/gerber/exportGerber.ts']) {
+for (const rel of ['src/renderer/src/components/SettingsDialog.tsx', 'src/renderer/src/home/HomeView.tsx', 'src/renderer/src/gerber/exportGerber.ts']) {
   const f = path.join(root, rel)
   if (!existsSync(f)) continue
   const s = readFileSync(f, 'utf8')
@@ -62,30 +62,33 @@ run('node_modules\\.bin\\electron-vite.cmd', ['build'])
 
 // 3) 打包
 console.log('\n[3/6] electron-builder 打包（NSIS 安装包）')
+const unpackedDir = path.join(root, 'dist', 'win-unpacked')
+const unpackedData = path.join(unpackedDir, 'data')
+if (existsSync(unpackedData)) rmSync(unpackedData, { recursive: true, force: true })
 const ebEnv = {}
 const ebCache = path.resolve(root, '..', 'tools', 'eb-cache')
 if (existsSync(ebCache)) ebEnv.ELECTRON_BUILDER_CACHE = ebCache
-const tmpDir = path.resolve(root, '..', 'tools', 'tmp')
-if (existsSync(tmpDir)) { ebEnv.TEMP = tmpDir; ebEnv.TMP = tmpDir }
 ebEnv.ELECTRON_BUILDER_BINARIES_MIRROR = 'https://npmmirror.com/mirrors/electron-builder-binaries/'
-run('node_modules\\.bin\\electron-builder.cmd', ['--win'], { env: ebEnv })
+// 使用系统临时目录；改用自定义 TEMP 会导致 NSIS 生成卸载器时报临时文件写入错误
+run('node_modules\\.bin\\electron-builder.cmd', ['--win', '--publish', 'never'], { env: ebEnv })
 
 // 4) 便携 zip
 const setupName = 'Minihub EDA Setup ' + ver + '.exe'
 const setupPath = path.join(root, 'dist', setupName)
 if (!existsSync(setupPath)) { console.error('找不到安装包：' + setupPath); process.exit(1) }
 console.log('\n[4/6] 压缩便携版')
+if (existsSync(unpackedData)) rmSync(unpackedData, { recursive: true, force: true })
 const zipName = 'Minihub-EDA-' + ver + '-win-x64-portable.zip'
 const zipFull = path.join(root, 'dist', zipName)
-run('tar.exe', ['-a', '-c', '-f', zipFull, '-C', path.join(root, 'dist', 'win-unpacked'), '.'], { shell: false })
+const systemTar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe')
+run(existsSync(systemTar) ? systemTar : 'tar.exe', ['-a', '-c', '-f', zipFull, '-C', unpackedDir, '.'], { shell: false })
 if (!existsSync(zipFull)) { console.error('便携 zip 生成失败：' + zipFull); process.exit(1) }
 
 // 5) 上传到更新源
 console.log('\n[5/6] 上传到更新源（davebella.top）')
-const py = ['python', 'py'].find((p) => spawnSync(p, ['--version'], { shell: true }).status === 0) || 'python'
-const upArgs = ['scripts/publish-update.py', '--version', ver, '--file', 'dist/' + setupName, '--portable', 'dist/' + zipName, '--release', 'https://github.com/bondli/Minihub-EDA/releases/tag/' + ver]
+const upArgs = [path.join(root, 'scripts', 'publish-update.mjs'), '--version', ver, '--file', path.join(root, 'dist', setupName), '--portable', path.join(root, 'dist', zipName), '--release', 'https://github.com/bondli/Minihub-EDA/releases/tag/' + ver]
 if (notes) upArgs.push('--notes', notes)
-run(py, upArgs, { shell: false })
+run(process.execPath, upArgs, { shell: false })
 
 // 6) git 提交
 console.log('\n[6/6] git 提交')

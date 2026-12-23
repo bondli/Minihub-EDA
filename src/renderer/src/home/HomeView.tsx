@@ -6,27 +6,29 @@ import type { ProjectSummary, AuthUser, UpdateInfo } from '@/types/ipc'
 import ImportDialog from '@/gerber/ImportDialog'
 import { sampleDocument } from './sample'
 import ExploreView from './ExploreView'
+import PointsView from './PointsView'
 import logo from '@/assets/logo.png'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Plus, Upload, Sparkles, Sun, Moon, Pencil, Trash2, Layers, Replace, Bot, FolderOpen, Compass, Settings, CircleUser, Download } from 'lucide-react'
-import SettingsView from '@/components/SettingsView'
+import { Alert } from '@/components/ui/alert'
+import ConfirmDialog from '@/components/ui/confirm-dialog'
+import { Plus, Upload, Sparkles, Pencil, Trash2, Layers, Replace, Bot, FolderOpen, Compass, Settings, CircleUser, Download, AlertTriangle, Coins } from 'lucide-react'
+import SettingsDialog from '@/components/SettingsDialog'
+import AccountDialog from '@/auth/AccountDialog'
 import '@/styles/home.css'
 
 interface HomeViewProps {
-  theme: 'dark' | 'light'
+  theme: 'dark' | 'light' | 'system'
+  onThemeChange: (t: 'dark' | 'light' | 'system') => void
   bgStyle: 'black' | 'soft' | 'glass'
   onBgStyle: (v: 'black' | 'soft' | 'glass') => void
-  onToggleTheme: () => void
   onOpen: (id: string, doc: PcbDocument, sch: SchDocument) => void
   user: AuthUser
-  onAccount: () => void
   onUserChange: (u: AuthUser) => void
+  onLogout: () => void
 }
 
 function NameModal({ title, initial, onConfirm, onClose }: { title: string; initial: string; onConfirm: (n: string) => void; onClose: () => void }): JSX.Element {
@@ -37,10 +39,7 @@ function NameModal({ title, initial, onConfirm, onClose }: { title: string; init
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
-        <div className='grid gap-2'>
-          <Label htmlFor='proj-name'>项目名称</Label>
-          <Input id='proj-name' autoFocus value={v} placeholder='例如：风扇调速板' onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && v.trim() && onConfirm(v.trim())} />
-        </div>
+        <Input id='proj-name' autoFocus value={v} placeholder='例如：风扇调速板' onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && v.trim() && onConfirm(v.trim())} />
         <DialogFooter>
           <Button variant='outline' onClick={onClose}>取消</Button>
           <Button disabled={!v.trim()} onClick={() => onConfirm(v.trim())}>确定</Button>
@@ -133,11 +132,6 @@ function BoardPreview({ preview }: { preview: ProjectSummary['preview'] }): JSX.
     <div className="card-preview">
       <svg viewBox={vb} preserveAspectRatio="xMidYMid meet">
         <defs>
-          <linearGradient id={'bg-' + uid} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#15263f" />
-            <stop offset="0.55" stopColor="#0c1728" />
-            <stop offset="1" stopColor="#091320" />
-          </linearGradient>
           <linearGradient id={'bd-' + uid} x1="0" y1="0" x2="1" y2="1">
             <stop offset="0" stopColor="#1a3950" />
             <stop offset="1" stopColor="#0d2133" />
@@ -146,12 +140,7 @@ function BoardPreview({ preview }: { preview: ProjectSummary['preview'] }): JSX.
             <stop offset="0" stopColor="#e88a5f" />
             <stop offset="1" stopColor="#f3b57e" />
           </linearGradient>
-          <pattern id={'g-' + uid} width={maxDim * 0.07} height={maxDim * 0.07} patternUnits="userSpaceOnUse">
-            <circle cx={maxDim * 0.035} cy={maxDim * 0.035} r={maxDim * 0.0045} fill="#8fb4e6" fillOpacity={0.15} />
-          </pattern>
         </defs>
-        <rect x={minX - pad} y={minY - pad} width={vw} height={vh} fill={'url(#bg-' + uid + ')'} />
-        <rect x={minX - pad} y={minY - pad} width={vw} height={vh} fill={'url(#g-' + uid + ')'} />
         {board}
         {first && isRect && (
           <rect x={minX + maxDim * 0.022} y={minY + maxDim * 0.022} width={bw - maxDim * 0.044} height={bh - maxDim * 0.044} rx={maxDim * 0.022} fill="none" stroke="#7fb0e0" strokeOpacity={0.14} strokeWidth={1} vectorEffect="non-scaling-stroke" />
@@ -176,16 +165,17 @@ function BoardPreview({ preview }: { preview: ProjectSummary['preview'] }): JSX.
   )
 }
 
-export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onOpen, user, onAccount, onUserChange }: HomeViewProps): JSX.Element {
+export default function HomeView({ theme, onThemeChange, bgStyle, onBgStyle, onOpen, user, onUserChange, onLogout }: HomeViewProps): JSX.Element {
   const [projects, setProjects] = useState<ProjectSummary[]>([])
   const [newOpen, setNewOpen] = useState(false)
   const [renameTarget, setRenameTarget] = useState<ProjectSummary | null>(null)
   const [importOpen, setImportOpen] = useState(false)
-  const [confirmId, setConfirmId] = useState<string | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<ProjectSummary | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [page, setPage] = useState<'projects' | 'explore'>('projects')
+  const [page, setPage] = useState<'projects' | 'explore' | 'points'>('projects')
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [accountOpen, setAccountOpen] = useState(false)
   const [updInfo, setUpdInfo] = useState<UpdateInfo | null>(null)
 
   useEffect(() => {
@@ -264,12 +254,10 @@ export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onO
     }
   }
 
-  const deleteProject = async (id: string): Promise<void> => {
-    if (confirmId !== id) {
-      setConfirmId(id)
-      return
-    }
-    setConfirmId(null)
+  const deleteProject = async (): Promise<void> => {
+    if (!deleteTarget) return
+    const id = deleteTarget.id
+    setDeleteTarget(null)
     try {
       await window.minihub.projects.remove(id)
       void refresh()
@@ -305,21 +293,9 @@ export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onO
         <div className='flex items-center gap-2'>
           <img className='brand-logo' src={logo} alt='Minihub EDA' />
           <span className='text-sm font-semibold tracking-wide'>Minihub EDA</span>
-          <Badge variant='secondary' className='ml-1 text-[10px]'>v0.2.3</Badge>
+          <Badge variant='secondary' className='ml-1 text-[10px]'>v0.3.0</Badge>
         </div>
         <div className='flex-1' />
-        <Select value={bgStyle} onValueChange={(v) => onBgStyle(v as 'black' | 'soft' | 'glass')}>
-          <SelectTrigger className='h-8 w-[142px] text-xs' title='窗口背景样式'><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value='black'>背景 · 纯色</SelectItem>
-            <SelectItem value='soft'>背景 · 半透明</SelectItem>
-            <SelectItem value='glass'>背景 · 玻璃</SelectItem>
-          </SelectContent>
-        </Select>
-        <Button variant='ghost' size='sm' onClick={onToggleTheme}>
-          {theme === 'dark' ? <Sun /> : <Moon />}
-          {theme === 'dark' ? '浅色' : '深色'}
-        </Button>
         {updInfo && (
           <Button variant='outline' size='sm' className='text-primary' title={'发现新版本 v' + updInfo.latest + '，点击打开发布页'} onClick={() => void window.minihub.updater.open(updInfo.url)}>
             <Download className='h-3.5 w-3.5' />新版本 v{updInfo.latest}
@@ -331,46 +307,61 @@ export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onO
 
       <div className='flex min-h-0 flex-1'>
         <aside className='flex w-[64px] shrink-0 flex-col items-center gap-1.5 border-r border-border py-4'>
-          <button
-            className={'flex w-12 flex-col items-center gap-1 rounded-lg py-2 text-[10.5px] transition-colors ' + (page === 'projects' ? 'bg-[color:var(--accent-soft)] text-primary' : 'text-muted-foreground hover:bg-[color:var(--chip-bg)]')}
-            title='我的项目'
+          <Button
+            variant='ghost'
+            className={'h-auto w-12 flex-col gap-1 rounded-lg py-2 text-[10.5px] [&_svg]:h-[18px] [&_svg]:w-[18px] ' + (page === 'projects' ? 'bg-[color:var(--accent-soft)] text-primary hover:bg-[color:var(--accent-soft)]' : 'text-muted-foreground')}
+            title='首页'
             onClick={() => setPage('projects')}
           >
-            <FolderOpen className='h-[18px] w-[18px]' />
-            <span>项目</span>
-          </button>
-          <button
-            className={'flex w-12 flex-col items-center gap-1 rounded-lg py-2 text-[10.5px] transition-colors ' + (page === 'explore' ? 'bg-[color:var(--accent-soft)] text-primary' : 'text-muted-foreground hover:bg-[color:var(--chip-bg)]')}
-            title='项目推荐'
+            <FolderOpen />
+            <span>首页</span>
+          </Button>
+          <Button
+            variant='ghost'
+            className={'h-auto w-12 flex-col gap-1 rounded-lg py-2 text-[10.5px] [&_svg]:h-[18px] [&_svg]:w-[18px] ' + (page === 'explore' ? 'bg-[color:var(--accent-soft)] text-primary hover:bg-[color:var(--accent-soft)]' : 'text-muted-foreground')}
+            title='项目广场'
             onClick={() => setPage('explore')}
           >
-            <Compass className='h-[18px] w-[18px]' />
-            <span>推荐</span>
-          </button>
+            <Compass />
+            <span>广场</span>
+          </Button>
           <div className='flex-1' />
-          <button
-            className='flex w-12 flex-col items-center gap-1 rounded-lg py-2 text-[10.5px] text-muted-foreground transition-colors hover:bg-[color:var(--chip-bg)]'
+          <Button
+            variant='ghost'
+            className={'h-auto w-12 flex-col gap-1 rounded-lg py-2 text-[10.5px] [&_svg]:h-[18px] [&_svg]:w-[18px] ' + (page === 'points' ? 'bg-[color:var(--accent-soft)] text-primary hover:bg-[color:var(--accent-soft)]' : 'text-muted-foreground')}
+            title='积分'
+            onClick={() => setPage('points')}
+          >
+            <Coins />
+            <span>积分</span>
+          </Button>
+          <Button
+            variant='ghost'
+            className='h-auto w-12 flex-col gap-1 rounded-lg py-2 text-[10.5px] text-muted-foreground [&_svg]:h-[18px] [&_svg]:w-[18px]'
             title='设置'
             onClick={() => setSettingsOpen(true)}
           >
-            <Settings className='h-[18px] w-[18px]' />
+            <Settings />
             <span>设置</span>
-          </button>
-          <button
-            className='flex w-12 flex-col items-center gap-1 rounded-lg py-2 text-[10.5px] text-muted-foreground transition-colors hover:bg-[color:var(--chip-bg)]'
+          </Button>
+          <Button
+            variant='ghost'
+            className='h-auto w-12 flex-col gap-1 rounded-lg py-2 text-[10.5px] text-muted-foreground [&_svg]:h-[18px] [&_svg]:w-[18px]'
             title='我的'
-            onClick={onAccount}
+            onClick={() => setAccountOpen(true)}
           >
-            <CircleUser className='h-[18px] w-[18px]' />
+            <CircleUser />
             <span>我的</span>
-          </button>
+          </Button>
         </aside>
         <main className='home-main min-w-0 flex-1 overflow-y-auto px-10 py-7'>
-        {page === 'projects' ? (
+        {page === 'points' ? (
+          <PointsView />
+        ) : page === 'projects' ? (
         <>
         <Card className='hero mb-6'>
           <div className='hero-main'>
-            <Badge variant='secondary' className='mb-3 border-[#6c8cff33] bg-[color:var(--accent-soft)] text-primary'>板级 EDA · 轻量 · 云端同步</Badge>
+            <Badge variant='secondary' className='mb-3 border-[#40f0d033] bg-[color:var(--accent-soft)] text-primary'>板级 EDA · 轻量 · 云端同步</Badge>
             <h1>{greet}，{user.name}</h1>
             <p>画板、走线、放元件，导入导出 Gerber；内置 Agent 帮你看板、检查、改线 —— 都在一个窗口里完成。</p>
             <div className='hero-actions'>
@@ -395,9 +386,10 @@ export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onO
         </Card>
 
         {error && (
-          <div className='error-banner' onClick={() => setError('')} title='点击关闭'>
-            操作失败：{error}
-          </div>
+          <Alert variant='destructive' className='mb-3.5 cursor-pointer' onClick={() => setError('')} title='点击关闭'>
+            <AlertTriangle />
+            <span>操作失败：{error}</span>
+          </Alert>
         )}
 
         <div className='section-head mb-3.5 mt-1.5 flex items-baseline gap-3'>
@@ -415,7 +407,7 @@ export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onO
         ) : (
           <div className='card-grid'>
             {projects.map((p) => (
-              <Card key={p.id} className='group flex cursor-pointer flex-col overflow-hidden p-0 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary hover:shadow-xl' onClick={() => void openProject(p.id)}>
+              <Card key={p.id} className='group relative flex cursor-pointer flex-col overflow-hidden p-0 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary hover:shadow-xl' onClick={() => void openProject(p.id)}>
                 <BoardPreview preview={p.preview} />
                 <div className='flex flex-1 flex-col px-4 pb-2 pt-3.5'>
                   <div className='flex items-center justify-between gap-2'>
@@ -428,10 +420,13 @@ export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onO
                     <Badge variant='secondary' className='font-normal'>{p.stats.copper} 铜区</Badge>
                   </div>
                 </div>
-                <div className='flex gap-1 px-3 pb-3' onClick={(e) => e.stopPropagation()}>
-                  <Button size='sm' variant='ghost' className='h-7 px-2 text-xs text-muted-foreground' onClick={() => setRenameTarget(p)}><Pencil className='h-3.5 w-3.5' />重命名</Button>
-                  <Button size='sm' variant={confirmId === p.id ? 'destructive' : 'ghost'} className={'h-7 px-2 text-xs ' + (confirmId === p.id ? '' : 'text-muted-foreground')} onClick={() => void deleteProject(p.id)}>
-                    <Trash2 className='h-3.5 w-3.5' />{confirmId === p.id ? '确认删除？' : '删除'}
+                <div
+                  className='pointer-events-none absolute bottom-2 right-2 flex gap-1 opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100'
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <Button size='sm' variant='secondary' title='重命名' aria-label='重命名' className='h-7 w-7 p-0 text-muted-foreground shadow-sm hover:text-primary' onClick={() => setRenameTarget(p)}><Pencil className='h-3.5 w-3.5' /></Button>
+                  <Button size='sm' variant='secondary' title='删除' aria-label='删除' className='h-7 w-7 p-0 text-muted-foreground shadow-sm hover:text-destructive' onClick={() => setDeleteTarget(p)}>
+                    <Trash2 className='h-3.5 w-3.5' />
                   </Button>
                 </div>
               </Card>
@@ -443,7 +438,7 @@ export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onO
           {[
             { icon: Layers, title: '元件库 · 自定义', desc: '17 个内置封装（0603 / 0805 / SOIC-8 / SOT-23 / 排针…），支持搜索与分类；也可以画自己的焊盘做自定义元件。' },
             { icon: Replace, title: 'Gerber 导入 / 导出', desc: '支持 ZIP 导入与钻孔表检测；导出 RS-274X 与 Gerber X2，含 Excellon 钻孔。' },
-            { icon: Bot, title: '内置 Agent', desc: '18 个工具：读板、设计检查、走线、放元件、改网络；可接 OpenAI 兼容模型，亦可离线指令模式。' }
+            { icon: Bot, title: '内置 Agent', desc: '22 个工具：读板、设计检查、走线、放元件、改网络；可接 OpenAI 兼容模型，亦可离线指令模式。' }
           ].map((f) => (
             <Card key={f.title} className='p-0 shadow-none'>
               <CardHeader className='flex-row items-center gap-3 space-y-0 px-4 pb-2 pt-4'>
@@ -461,24 +456,39 @@ export default function HomeView({ theme, bgStyle, onBgStyle, onToggleTheme, onO
         </main>
       </div>
 
-      {settingsOpen && (
-        <SettingsView
-          onClose={() => setSettingsOpen(false)}
-          theme={theme}
-          onToggleTheme={onToggleTheme}
-          bgStyle={bgStyle}
-          onBgStyle={onBgStyle}
-          user={user}
-          onUserChange={onUserChange}
-        />
-      )}
+      <SettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        theme={theme}
+        onThemeChange={onThemeChange}
+        bgStyle={bgStyle}
+        onBgStyle={onBgStyle}
+      />
+
+      <AccountDialog
+        open={accountOpen}
+        onOpenChange={setAccountOpen}
+        user={user}
+        onUserChange={onUserChange}
+        onLogout={onLogout}
+      />
 
       {newOpen && <NameModal title='新建项目' initial='' onConfirm={(n) => void createProject(n)} onClose={() => setNewOpen(false)} />}
       {renameTarget && <NameModal title='重命名项目' initial={renameTarget.name} onConfirm={(n) => void renameProject(n)} onClose={() => setRenameTarget(null)} />}
       {importOpen && <ImportDialog onDone={(n, d) => void handleImportDone(n, d)} onClose={() => setImportOpen(false)} />}
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(o) => { if (!o) setDeleteTarget(null) }}
+        title='删除项目'
+        description={'确定删除项目「' + (deleteTarget?.name ?? '') + '」？此操作不可恢复。'}
+        confirmText='删除'
+        destructive
+        onConfirm={() => void deleteProject()}
+      />
       {busy && (
         <Dialog open>
           <DialogContent className='pointer-events-none flex w-[260px] max-w-[260px] items-center justify-center gap-2 p-5 text-sm shadow-xl'>
+            <DialogTitle className='sr-only'>处理中</DialogTitle>
             <span className='h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary border-t-transparent' />
             处理中…
           </DialogContent>

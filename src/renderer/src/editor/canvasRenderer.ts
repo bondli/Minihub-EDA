@@ -40,7 +40,7 @@ const PALETTE = {
     grid: '#191e27',
     gridStrong: '#222935',
     axis: '#39414f',
-    select: '#6c8cff',
+    select: '#40f0d0',
     hover: '#ffffff'
   },
   light: {
@@ -53,7 +53,7 @@ const PALETTE = {
     grid: '#e3e6eb',
     gridStrong: '#d6dbe2',
     axis: '#c2c9d4',
-    select: '#4a6cf7',
+    select: '#0e7f73',
     hover: '#111418'
   }
 }

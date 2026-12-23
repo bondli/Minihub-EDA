@@ -4,6 +4,13 @@ import type { SchDocument, SchKind } from '@/types/sch'
 import { schReducer, type SchAction } from './schStore'
 import { SCH_SYMBOLS } from './symbols'
 import SchCanvas, { type SchTool } from './SchCanvas'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import { Card } from '@/components/ui/card'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Undo2, Redo2, Scan, RotateCcw, Trash2, CheckCircle2, CircleDot } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import '@/styles/editor.css'
 
 interface SchViewProps {
@@ -11,6 +18,8 @@ interface SchViewProps {
   initialDoc: SchDocument
   theme: 'dark' | 'light'
   onSyncToPcb: (comps: SchDocument['components']) => void
+  onDirtyChange?: (dirty: boolean) => void
+  registerSaver?: (fn: () => Promise<void>) => void
 }
 
 const HINT: Record<SchTool, string> = {
@@ -20,7 +29,7 @@ const HINT: Record<SchTool, string> = {
   label: '网络标签：左键放置 · Esc 退出'
 }
 
-export default function SchView({ projectId, initialDoc, theme, onSyncToPcb }: SchViewProps): JSX.Element {
+export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onDirtyChange, registerSaver }: SchViewProps): JSX.Element {
   const [doc, rawDispatch] = useReducer(schReducer, initialDoc)
   const [tool, setTool] = useState<SchTool>('select')
   const [placement, setPlacement] = useState<SchKind | null>(null)
@@ -33,6 +42,8 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb }: S
 
   const docRef = useRef(doc)
   docRef.current = doc
+  const savedSignatureRef = useRef<string>(JSON.stringify(initialDoc))
+  const initialSignatureRef = useRef<string>(JSON.stringify(initialDoc))
   const historyRef = useRef<SchDocument[]>([])
   const redoRef = useRef<SchDocument[]>([])
 
@@ -82,15 +93,37 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb }: S
   }, [])
 
   useEffect(() => {
+    const sig = JSON.stringify(doc)
+    if (sig !== initialSignatureRef.current) onDirtyChange?.(true)
+    if (sig === savedSignatureRef.current) {
+      setSaveState('saved')
+      return
+    }
     setSaveState('dirty')
+    const snapshot = doc
     const t = setTimeout(() => {
       window.minihub.projects
-        .saveSch(projectId, doc)
-        .then(() => setSaveState('saved'))
+        .saveSch(projectId, snapshot)
+        .then(() => {
+          savedSignatureRef.current = JSON.stringify(snapshot)
+          if (JSON.stringify(docRef.current) === savedSignatureRef.current) {
+            setSaveState('saved')
+          }
+        })
         .catch(() => setStatus('保存失败'))
     }, 600)
     return () => clearTimeout(t)
-  }, [doc, projectId])
+  }, [doc, projectId, onDirtyChange])
+
+  useEffect(() => {
+    if (!registerSaver) return
+    registerSaver(async () => {
+      const current = docRef.current
+      await window.minihub.projects.saveSch(projectId, current)
+      savedSignatureRef.current = JSON.stringify(current)
+      setSaveState('saved')
+    })
+  }, [projectId, registerSaver])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -140,11 +173,11 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb }: S
   return (
     <>
       <div className="sch-toolbar">
-        <div className="tool-strip">
+        <div className='flex items-center gap-0.5 rounded-lg border border-border bg-card p-0.5'>
           {SCH_TOOLS.map((t) => (
-            <button key={t.id} className={'tool-btn' + (tool === t.id ? ' active' : '')} onClick={() => changeTool(t.id)}>
+            <Button key={t.id} size='sm' variant={tool === t.id ? 'default' : 'ghost'} className='h-7 px-3 text-xs' onClick={() => changeTool(t.id)}>
               {t.label}
-            </button>
+            </Button>
           ))}
         </div>
       </div>
@@ -159,19 +192,22 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb }: S
         {tool === 'label' && (
           <>
             <span className="opt-label">标签文字</span>
-            <input className="opt-num" style={{ width: 90 }} type="text" value={labelText} onChange={(e) => setLabelText(e.target.value)} />
+            <Input className='h-7 w-[110px] text-xs' value={labelText} onChange={(e) => setLabelText(e.target.value)} />
             <span className="opt-sep" />
           </>
         )}
-        <span className="opt-hint">{HINT[tool]}</span>
-        <span className="spacer" />
-        <button className="btn primary" title="把原理图里的元件放到 PCB 上" onClick={() => onSyncToPcb(doc.components)}>更新到 PCB</button>
+        <span className='text-xs text-muted-foreground'>{HINT[tool]}</span>
+        <span className="flex-1" />
+        <Button size='sm' title="把原理图里的元件放到 PCB 上" onClick={() => onSyncToPcb(doc.components)}>更新到 PCB</Button>
         <span className="opt-label">栅格</span>
-        <select value={grid} onChange={(e) => setGrid(parseFloat(e.target.value))}>
-          {[10, 5, 2.5, 1].map((g) => (
-            <option key={g} value={g}>{g}</option>
-          ))}
-        </select>
+        <Select value={String(grid)} onValueChange={(v) => setGrid(parseFloat(v))}>
+          <SelectTrigger className='h-7 w-[84px] text-xs'><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {[10, 5, 2.5, 1].map((g) => (
+              <SelectItem key={g} value={String(g)}>{g}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
       <div className="hint-bar">
         <span className="hint-dot" />
@@ -179,17 +215,27 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb }: S
       </div>
       <div className="editor-body">
         <div className="left-panel">
-          <div className="panel library-panel">
-            <div className="panel-title">原理图符号</div>
-            <div className="library-list">
-              {SCH_SYMBOLS.map((s) => (
-                <button key={s.kind} className={'lib-item' + (placement === s.kind && tool === 'place' ? ' active' : '')} onClick={() => pickSymbol(s.kind)}>
-                  <div className="lib-item-main">
-                    <div className="lib-item-head"><span className="lib-name">{s.name}</span></div>
-                    <div className="lib-sub">{s.pins.length} 引脚 · 位号前缀 {s.refPrefix}</div>
-                  </div>
-                </button>
-              ))}
+          <div className='flex h-full min-h-0 flex-1 flex-col'>
+            <div className='flex h-9 shrink-0 items-center border-b border-border px-3 text-xs font-semibold text-muted-foreground'>原理图符号</div>
+            <div className='flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-2.5'>
+              {SCH_SYMBOLS.map((s) => {
+                const active = placement === s.kind && tool === 'place'
+                return (
+                  <button
+                    key={s.kind}
+                    className={cn(
+                      'flex w-full items-center rounded-lg border p-2.5 text-left transition-colors',
+                      active ? 'border-primary bg-[color:var(--accent-soft)]' : 'border-border bg-card hover:border-primary'
+                    )}
+                    onClick={() => pickSymbol(s.kind)}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-semibold leading-tight">{s.name}</div>
+                      <div className="mt-0.5 text-[11.5px] text-muted-foreground">{s.pins.length} 引脚 · 位号前缀 {s.refPrefix}</div>
+                    </div>
+                  </button>
+                )
+              })}
             </div>
           </div>
         </div>
@@ -210,40 +256,53 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb }: S
           />
         </div>
         <div className="right-panel">
-          <div className="panel properties-panel">
-            <div className="panel-title">属性</div>
+          <Card className='overflow-hidden shadow-none'>
+            <div className='flex h-9 items-center border-b border-border px-3 text-xs font-semibold text-muted-foreground'>属性</div>
             {selComp ? (
-              <div className="prop-block">
-                <div className="prop-row"><span className="prop-label">类型</span><span className="prop-value">{SCH_SYMBOLS.find((s) => s.kind === selComp.kind)?.name}</span></div>
-                <div className="prop-row"><span className="prop-label">位号</span><input type="text" value={selComp.ref} onChange={(e) => applyDispatch({ type: 'update-component', id: selComp.id, ref: e.target.value })} /></div>
-                <div className="prop-row"><span className="prop-label">值</span><input type="text" value={selComp.value} onChange={(e) => applyDispatch({ type: 'update-component', id: selComp.id, value: e.target.value })} /></div>
-                <div className="prop-row"><span className="prop-label">位置</span><span className="prop-value">{selComp.x.toFixed(1)}, {selComp.y.toFixed(1)}</span></div>
-                <div className="prop-actions">
-                  <button className="btn" onClick={() => applyDispatch({ type: 'rotate-component', id: selComp.id, delta: 90 })}>旋转 90°</button>
-                  <button className="btn danger" onClick={() => { applyDispatch({ type: 'delete-ids', ids: [selComp.id] }); setSelection(new Set()) }}>删除</button>
+              <div className='space-y-1.5 p-3'>
+                <div className='flex items-center gap-2 text-xs'>
+                  <span className='w-[52px] shrink-0 text-muted-foreground'>类型</span>
+                  <span className='text-foreground'>{SCH_SYMBOLS.find((s) => s.kind === selComp.kind)?.name}</span>
+                </div>
+                <div className='flex items-center gap-2 text-xs'>
+                  <span className='w-[52px] shrink-0 text-muted-foreground'>位号</span>
+                  <Input className='h-7 flex-1 px-2 text-xs' value={selComp.ref} onChange={(e) => applyDispatch({ type: 'update-component', id: selComp.id, ref: e.target.value })} />
+                </div>
+                <div className='flex items-center gap-2 text-xs'>
+                  <span className='w-[52px] shrink-0 text-muted-foreground'>值</span>
+                  <Input className='h-7 flex-1 px-2 text-xs' value={selComp.value} onChange={(e) => applyDispatch({ type: 'update-component', id: selComp.id, value: e.target.value })} />
+                </div>
+                <div className='flex items-center gap-2 text-xs'>
+                  <span className='w-[52px] shrink-0 text-muted-foreground'>位置</span>
+                  <span className='text-foreground'>{selComp.x.toFixed(1)}, {selComp.y.toFixed(1)}</span>
+                </div>
+                <div className='flex gap-2 pt-1.5'>
+                  <Button size='sm' variant='outline' className='flex-1' onClick={() => applyDispatch({ type: 'rotate-component', id: selComp.id, delta: 90 })}><RotateCcw />旋转 90°</Button>
+                  <Button size='sm' variant='destructive' onClick={() => { applyDispatch({ type: 'delete-ids', ids: [selComp.id] }); setSelection(new Set()) }}><Trash2 />删除</Button>
                 </div>
               </div>
             ) : (
-              <div className="prop-hint">选中一个符号后在此编辑位号和值。</div>
+              <div className='px-3 py-4 text-xs leading-relaxed text-muted-foreground'>选中一个符号后在此编辑位号和值。</div>
             )}
-          </div>
-          <div className="panel">
-            <div className="panel-title">操作</div>
-            <div className="prop-block">
-              <div className="prop-actions">
-                <button className="btn" onClick={undo}>撤销</button>
-                <button className="btn" onClick={redo}>重做</button>
-                <button className="btn" onClick={() => setFitSignal((v) => v + 1)}>适应画布</button>
-              </div>
+          </Card>
+          <Card className='overflow-hidden shadow-none'>
+            <div className='flex h-9 items-center border-b border-border px-3 text-xs font-semibold text-muted-foreground'>操作</div>
+            <div className='grid grid-cols-3 gap-1.5 p-3'>
+              <Button size='sm' variant='outline' className='px-2 text-xs' onClick={undo}><Undo2 />撤销</Button>
+              <Button size='sm' variant='outline' className='px-2 text-xs' onClick={redo}><Redo2 />重做</Button>
+              <Button size='sm' variant='outline' className='px-2 text-xs' onClick={() => setFitSignal((v) => v + 1)}><Scan />适应</Button>
             </div>
-          </div>
+          </Card>
         </div>
       </div>
       <div className="statusbar">
         <span>{status}</span>
         <span className="spacer" />
         <span>{counts}</span>
-        <span className={'save-chip ' + saveState}>{saveState === 'saved' ? '已保存' : '保存中…'}</span>
+        <Badge variant='secondary' className={cn('gap-1 py-0 font-normal', saveState === 'saved' ? 'text-[color:var(--ok)]' : 'text-muted-foreground')}>
+          {saveState === 'saved' ? <CheckCircle2 className='h-3 w-3' /> : <CircleDot className='h-3 w-3 animate-pulse' />}
+          {saveState === 'saved' ? '已保存' : '保存中…'}
+        </Badge>
       </div>
     </>
   )
