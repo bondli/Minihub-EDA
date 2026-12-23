@@ -82,8 +82,7 @@ server/
 ├─ package.json                 # ESM；scripts: dev/build/start/migrate/admin/test
 ├─ tsconfig.json
 ├─ .env.example
-├─ deploy/
-│  └─ minihub-agent.service     # 改为 node dist/index.js
+├─ ecosystem.config.cjs         # PM2 配置（node dist/index.js）
 ├─ migrations/
 │  ├─ 001_baseline.sql          # 与现网表结构对齐（IF NOT EXISTS 幂等）
 │  └─ 002_agent_audit.sql       # 新增 mh_agent_runs / usage 扩展字段
@@ -538,25 +537,15 @@ PUBLIC_BASE_URL=https://davebella.top/minihub-agent
 UPLOAD_TOKEN=...
 ```
 
-### 9.2 构建与 systemd
+### 9.2 构建与 pm2
 
 ```bash
 cd /opt/minihub-agent
 npm ci --omit=dev=false   # 若在服务器构建需要 devDependencies；推荐 CI 构建后上传 dist
 npm run migrate           # 版本化迁移（或启动时自动执行）
 npm run build
-```
-
-`deploy/minihub-agent.service` 改为：
-
-```ini
-[Service]
-Type=simple
-WorkingDirectory=/opt/minihub-agent
-EnvironmentFile=/opt/minihub-agent/.env
-ExecStart=/usr/bin/node /opt/minihub-agent/dist/index.js
-Restart=always
-RestartSec=3
+pm2 start ecosystem.config.cjs
+pm2 save
 ```
 
 ### 9.3 nginx 注意点

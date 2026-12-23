@@ -25,7 +25,7 @@ server/
 │  └─ cli/                     # migrate / admin（兑换码、加减积分、查询用户）
 ├─ migrations/*.sql            # 版本化表结构迁移
 ├─ skills/<name>/SKILL.md      # 内置 EDA Skills
-├─ deploy/minihub-agent.service
+├─ ecosystem.config.cjs        # PM2 配置
 └─ .env.example
 ```
 
@@ -137,7 +137,7 @@ npm run admin -- add-points --user alice --points 200 --note "活动赠送"
 npm run admin -- user --user alice
 ```
 
-## 部署（systemd + nginx）
+## 部署（pm2 + nginx）
 
 ```bash
 # 服务器目录 /opt/minihub-agent
@@ -145,11 +145,13 @@ cd /opt/minihub-agent
 npm ci
 npm run migrate
 npm run build
-cp deploy/minihub-agent.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now minihub-agent
+pm2 start ecosystem.config.cjs
+pm2 save
+pm2 startup    # 如尚未配置 pm2 开机自启
 curl -s http://127.0.0.1:8888/health
 ```
+
+更新代码后：`npm run build && pm2 restart ecosystem.config.cjs --update-env`。
 
 nginx 反代时 SSE 需关闭缓冲：
 
