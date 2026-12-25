@@ -17,6 +17,9 @@ export function getPool(): Pool {
       user: config.dbUser,
       password: config.dbPassword,
       database: config.dbName,
+      // MySQL 8 的 caching_sha2_password 账号在无 TLS 连接时需要取 RSA 公钥完成首次握手，
+      // mysql2 默认禁止（PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED）；与本机/内网 MySQL 直连时显式允许。
+      allowPublicKeyRetrieval: true,
       charset: 'utf8mb4',
       waitForConnections: true,
       connectionLimit: config.dbPoolLimit,
