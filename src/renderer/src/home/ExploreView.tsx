@@ -35,6 +35,13 @@ function Avatar({ name, size = 36 }: { name: string; size?: number }): JSX.Eleme
   )
 }
 
+// 全屏深色工具栏上的按钮样式：选中=主题色实心；未选=透明底白字描边（避免浅色主题的 secondary 在深底上看不清）
+const toolBtnCls = (active: boolean): string =>
+  'h-7 rounded-md px-2.5 text-xs ' +
+  (active
+    ? 'bg-primary text-primary-foreground hover:bg-primary'
+    : 'border border-white/25 bg-transparent text-white/85 hover:bg-white/10 hover:text-white')
+
 // 全屏只读查看层：铺满整个窗口（顶部一条工具栏 + 内容填满剩余区域），Esc 关闭。
 function FullscreenOverlay({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }): JSX.Element {
   useEffect(() => {
@@ -418,6 +425,7 @@ function DetailView({
   const [viewLayer, setViewLayer] = useState<string>('all')
   const [showOutline, setShowOutline] = useState(true)
   const [showDrill, setShowDrill] = useState(true)
+  const [viewFit, setViewFit] = useState(0)
   const docStack = layersOf(d && d.doc ? (d.doc as unknown as PcbDocument) : null)
 
   useEffect(() => {
@@ -550,7 +558,7 @@ function DetailView({
           <div className='mb-2 mt-5 text-[13px] font-medium text-muted-foreground'>项目预览（点击全屏观看）</div>
           <Card className='cursor-pointer overflow-hidden p-0 transition hover:border-primary' onClick={() => setViewer(true)} title='点击观看大图'>
             <div className='relative h-[340px] w-full bg-[#0a1420]'>
-              {doc ? <BoardCanvasView doc={doc} /> : <div className='flex h-full items-center justify-center text-xs text-muted-foreground'>没有可显示的板图</div>}
+              {doc ? <BoardCanvasView doc={doc} interactive={false} /> : <div className='flex h-full items-center justify-center text-xs text-muted-foreground'>没有可显示的板图</div>}
               <div className='pointer-events-none absolute right-3 top-3 flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-[11px] text-white/90'><Eye className='h-3.5 w-3.5' />点击全屏</div>
             </div>
           </Card>
@@ -611,19 +619,22 @@ function DetailView({
           {viewer && (
             <FullscreenOverlay title={d.name + ' · 观看模式'} onClose={() => setViewer(false)}>
               <div className='flex h-full flex-col'>
-                <div className='flex shrink-0 flex-wrap items-center gap-1.5 border-b border-white/10 bg-[#0b1420] px-4 py-2'>
+                <div className='flex shrink-0 flex-wrap items-center gap-1.5 border-b border-white/10 bg-[#0b1420] px-4 py-2 text-white'>
                   <span className='mr-1 text-[11.5px] text-white/70'>换层</span>
                   {(['all', ...docStack] as string[]).map((l) => (
-                    <Button key={l} size='sm' variant={viewLayer === l ? 'default' : 'secondary'} className='h-7 px-2.5 text-xs' onClick={() => setViewLayer(l)}>
+                    <Button key={l} size='sm' variant='ghost' className={toolBtnCls(viewLayer === l)} onClick={() => setViewLayer(l)}>
                       {l === 'all' ? '全部' : layerLabel(l)}
                     </Button>
                   ))}
                   <span className='mx-1 h-4 w-px bg-white/20' />
                   <span className='mr-1 text-[11.5px] text-white/70'>显示</span>
-                  <Button size='sm' variant={showOutline ? 'default' : 'secondary'} className='h-7 px-2 text-[11.5px]' onClick={() => setShowOutline((v) => !v)}>板框</Button>
-                  <Button size='sm' variant={showDrill ? 'default' : 'secondary'} className='h-7 px-2 text-[11.5px]' onClick={() => setShowDrill((v) => !v)}>钻孔</Button>
+                  <Button size='sm' variant='ghost' className={toolBtnCls(showOutline)} onClick={() => setShowOutline((v) => !v)}>板框</Button>
+                  <Button size='sm' variant='ghost' className={toolBtnCls(showDrill)} onClick={() => setShowDrill((v) => !v)}>钻孔</Button>
+                  <span className='mx-1 h-4 w-px bg-white/20' />
+                  <Button size='sm' variant='ghost' className={toolBtnCls(false)} onClick={() => setViewFit((n) => n + 1)}>适配窗口</Button>
+                  <span className='ml-1 hidden text-[11px] text-white/50 sm:inline'>滚轮缩放 · 按住拖动平移 · 双击适配</span>
                 </div>
-                <div className='min-h-0 flex-1'>{doc ? <BoardCanvasView doc={doc} layer={viewLayer} showOutline={showOutline} showDrill={showDrill} /> : null}</div>
+                <div className='min-h-0 flex-1'>{doc ? <BoardCanvasView doc={doc} layer={viewLayer} showOutline={showOutline} showDrill={showDrill} fitSignal={viewFit} /> : null}</div>
               </div>
             </FullscreenOverlay>
           )}
