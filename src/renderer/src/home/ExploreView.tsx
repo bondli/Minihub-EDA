@@ -1,11 +1,12 @@
 // 用途：项目推荐（广场）：GitHub 风格列表 + 搜索；发布自己的项目（选本机项目、说明、标签、可选 Gerber）；详情（可点开的项目预览框 + 说明 + Gerber 文件查看）。
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { PcbDocument, Pad } from '@/types/pcb'
+import type { PcbDocument } from '@/types/pcb'
 import type { SchDocument } from '@/types/sch'
 import { findSymbol } from '@/sch/symbols'
+import BoardCanvasView from '@/editor/BoardCanvasView'
 import type { ProjectSummary, ShowcaseAuthor, ShowcaseDetail, ShowcaseItem, ShowcasePreview, ShowcaseUserProfile } from '@/types/ipc'
-import { layersOf, layerColor, layerLabel } from '@/types/layers'
+import { layersOf, layerLabel } from '@/types/layers'
 import { Button } from '@/components/ui/button'
 import { Card, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -34,69 +35,6 @@ function Avatar({ name, size = 36 }: { name: string; size?: number }): JSX.Eleme
   )
 }
 
-function boundsOf(doc: PcbDocument): { minX: number; minY: number; maxX: number; maxY: number } | null {
-  let minX = Infinity
-  let minY = Infinity
-  let maxX = -Infinity
-  let maxY = -Infinity
-  const add = (x: number, y: number): void => {
-    if (!isFinite(x) || !isFinite(y)) return
-    if (x < minX) minX = x
-    if (x > maxX) maxX = x
-    if (y < minY) minY = y
-    if (y > maxY) maxY = y
-  }
-  for (const poly of doc.outline ?? []) for (const p of poly) add(p.x, p.y)
-  for (const f of doc.footprints ?? []) {
-    add(f.x, f.y)
-    for (const pad of f.pads ?? []) add(f.x + pad.x, f.y + pad.y)
-  }
-  for (const tr of doc.traces ?? []) for (const p of tr.points ?? []) add(p.x, p.y)
-  for (const v of doc.vias ?? []) add(v.x, v.y)
-  for (const l of layersOf(doc)) {
-    for (const r of doc.copper[l] ?? []) {
-      if (!r.points || r.points.length === 0) continue
-      if (r.shape === 'polygon' || r.shape === 'trace') {
-        for (const p of r.points) add(p.x, p.y)
-      } else {
-        const rad = Math.max(r.w ?? 0, r.h ?? r.w ?? 0) / 2
-        for (const p of r.points) {
-          add(p.x - rad, p.y - rad)
-          add(p.x + rad, p.y + rad)
-        }
-      }
-    }
-  }
-  for (const d of doc.drills ?? []) add(d.x, d.y)
-  if (!isFinite(minX)) return null
-  return { minX, minY, maxX, maxY }
-}
-
-function PadSvg({ pad, fx, fy }: { pad: Pad; fx: number; fy: number }): JSX.Element {
-  const x = fx + pad.x
-  const y = fy + pad.y
-  const w = Math.max(pad.w, 0.05)
-  const h = Math.max(pad.h, 0.05)
-  const fill = '#d9b16c'
-  const drill = pad.drill && pad.drill > 0 ? <circle cx={x} cy={y} r={Math.min(pad.drill, Math.min(w, h) * 0.9) / 2} fill='#0b1622' /> : null
-  if (pad.shape === 'circle') return <g><circle cx={x} cy={y} r={Math.min(w, h) / 2} fill={fill} />{drill}</g>
-  if (pad.shape === 'oval') return <g><rect x={x - w / 2} y={y - h / 2} width={w} height={h} rx={Math.min(w, h) / 2} fill={fill} />{drill}</g>
-  return <g><rect x={x - w / 2} y={y - h / 2} width={w} height={h} rx={Math.min(w, h) * 0.12} fill={fill} />{drill}</g>
-}
-
-// 整板 PCB 渲染（SVG）：板框、走线、焊盘、过孔、丝印、位号。用于详情页的「项目框」和大图查看。
-interface BoardViewOptions {
-  layer: string
-  outline: boolean
-  traces: boolean
-  pads: boolean
-  vias: boolean
-  silk: boolean
-  labels: boolean
-}
-
-const DEFAULT_VIEW: BoardViewOptions = { layer: 'all', outline: true, traces: true, pads: true, vias: true, silk: true, labels: true }
-
 // 全屏只读查看层：铺满整个窗口（顶部一条工具栏 + 内容填满剩余区域），Esc 关闭。
 function FullscreenOverlay({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }): JSX.Element {
   useEffect(() => {
@@ -115,78 +53,6 @@ function FullscreenOverlay({ title, onClose, children }: { title: string; onClos
       </div>
       <div className='relative min-h-0 flex-1 overflow-hidden'>{children}</div>
     </div>
-  )
-}
-
-function BoardSvg({ doc, className, view }: { doc: PcbDocument; className?: string; view?: BoardViewOptions }): JSX.Element {
-  const uid = useId().replace(/:/g, '')
-  const vw = view ?? DEFAULT_VIEW
-  const b = boundsOf(doc)
-  if (!b) return <div className='flex h-full w-full items-center justify-center text-xs text-muted-foreground'>空板（没有图形）</div>
-  const bw = Math.max(b.maxX - b.minX, 1)
-  const bh = Math.max(b.maxY - b.minY, 1)
-  const maxDim = Math.max(bw, bh)
-  const stack = layersOf(doc)
-  const pad = maxDim * 0.06 + 0.3
-  const vb = (b.minX - pad) + ' ' + (b.minY - pad) + ' ' + (bw + pad * 2) + ' ' + (bh + pad * 2)
-  const first = (doc.outline ?? []).find((poly) => poly.length >= 3)
-  return (
-    <svg viewBox={vb} preserveAspectRatio='xMidYMid meet' className={className ?? 'h-full w-full'}>
-      <defs>
-        <linearGradient id={'sbg-' + uid} x1='0' y1='0' x2='1' y2='1'>
-          <stop offset='0' stopColor='#15263f' />
-          <stop offset='0.55' stopColor='#0c1728' />
-          <stop offset='1' stopColor='#091320' />
-        </linearGradient>
-        <linearGradient id={'sbd-' + uid} x1='0' y1='0' x2='1' y2='1'>
-          <stop offset='0' stopColor='#1a3950' />
-          <stop offset='1' stopColor='#0d2133' />
-        </linearGradient>
-      </defs>
-      <rect x={b.minX - pad} y={b.minY - pad} width={bw + pad * 2} height={bh + pad * 2} fill={'url(#sbg-' + uid + ')'} />
-      {vw.outline && first && <polygon points={first.map((p) => p.x + ',' + p.y).join(' ')} fill={'url(#sbd-' + uid + ')'} stroke='#9db2d0' strokeOpacity={0.6} strokeWidth={1.2} vectorEffect='non-scaling-stroke' />}
-      {vw.outline && (doc.outline ?? []).slice(1).map((poly, i) => <polygon key={'o' + i} points={poly.map((p) => p.x + ',' + p.y).join(' ')} fill='none' stroke='#9db2d0' strokeOpacity={0.5} strokeWidth={1.2} vectorEffect='non-scaling-stroke' />)}
-      {(doc.traces ?? []).filter((tr) => vw.traces && (vw.layer === 'all' || tr.layer === vw.layer)).map((tr, i) => (
-        <polyline key={'t' + i} points={tr.points.map((p) => p.x + ',' + p.y).join(' ')} fill='none' stroke={tr.layer === 'top' ? '#f0a070' : tr.layer === 'bottom' ? '#7aa2ff' : layerColor(tr.layer)} strokeOpacity={0.92} strokeWidth={Math.max(tr.width, maxDim * 0.007)} strokeLinecap='round' strokeLinejoin='round' />
-      ))}
-      {stack.filter((l) => vw.layer === 'all' || vw.layer === l).map((l) => {
-        const color = l === 'top' ? '#f0a070' : l === 'bottom' ? '#7aa2ff' : layerColor(l)
-        return (doc.copper[l] ?? []).filter((r) => vw.traces).map((r, i) => {
-          if (r.shape === 'trace') {
-            return <polyline key={'cr' + l + i} points={r.points.map((p) => p.x + ',' + p.y).join(' ')} fill='none' stroke={color} strokeOpacity={0.92} strokeWidth={Math.max(r.width ?? r.w ?? 0.2, maxDim * 0.007)} strokeLinecap='round' strokeLinejoin='round' />
-          }
-          if (r.shape === 'polygon') {
-            if (r.points.length < 3) return null
-            return <polygon key={'cr' + l + i} points={r.points.map((p) => p.x + ',' + p.y).join(' ')} fill={color} fillOpacity={0.85} stroke='none' />
-          }
-          const p0 = r.points[0]
-          if (!p0) return null
-          const w = Math.max(r.w ?? 0.4, 0.05)
-          const h = Math.max(r.h ?? r.w ?? 0.4, 0.05)
-          if (r.shape === 'circle') return <circle key={'cr' + l + i} cx={p0.x} cy={p0.y} r={w / 2} fill={color} fillOpacity={0.92} />
-          if (r.shape === 'oval') return <ellipse key={'cr' + l + i} cx={p0.x} cy={p0.y} rx={w / 2} ry={h / 2} fill={color} fillOpacity={0.92} />
-          return <rect key={'cr' + l + i} x={p0.x - w / 2} y={p0.y - h / 2} width={w} height={h} fill={color} fillOpacity={0.92} />
-        })
-      })}
-      {(doc.footprints ?? []).map((fp) => (
-        <g key={fp.id} transform={'rotate(' + (fp.rotation || 0) + ' ' + fp.x + ' ' + fp.y + ')'}>
-          {(vw.silk ? fp.silkscreen ?? [] : []).map((s, si) => <polyline key={si} points={(s.points ?? []).map((p) => (fp.x + p.x) + ',' + (fp.y + p.y)).join(' ')} fill='none' stroke='#c9d6e5' strokeOpacity={0.45} strokeWidth={1} vectorEffect='non-scaling-stroke' />)}
-          {(vw.pads ? fp.pads ?? [] : []).map((pd) => <PadSvg key={pd.id} pad={pd} fx={fp.x} fy={fp.y} />)}
-        </g>
-      ))}
-      {vw.vias && (doc.vias ?? []).map((v) => (
-        <g key={v.id}>
-          <circle cx={v.x} cy={v.y} r={Math.max(v.diameter, 0.3) / 2} fill='#d8b26a' />
-          <circle cx={v.x} cy={v.y} r={Math.max(v.drill, 0.1) / 2} fill='#0b1622' />
-        </g>
-      ))}
-      {vw.vias && (doc.drills ?? []).map((d, i) => (
-        <circle key={'dr' + i} cx={d.x} cy={d.y} r={Math.max(d.diameter, 0.15) / 2} fill='#0b1622' stroke='#8a93a0' strokeWidth={Math.max(d.diameter * 0.12, 0.02)} />
-      ))}
-      {vw.labels && (doc.footprints ?? []).map((fp) => (
-        <text key={'lbl' + fp.id} x={fp.x} y={fp.y} fontSize={maxDim * 0.036} textAnchor='middle' dominantBaseline='middle' fill='#e6eefa' style={{ pointerEvents: 'none' }}>{fp.ref}</text>
-      ))}
-    </svg>
   )
 }
 
@@ -228,7 +94,9 @@ function SchSvg({ sch }: { sch: SchDocument }): JSX.Element {
   return (
     <svg viewBox={vb} preserveAspectRatio='xMidYMid meet' className='h-full w-full'>
       {wires.map((w) => (
-        <polyline key={w.id} points={(w.points ?? []).map((p) => p.x + ',' + p.y).join(' ')} fill='none' stroke='#63d68f' strokeWidth={sw} strokeLinecap='round' strokeLinejoin='round' />
+        <polyline key={w.id} points={(w.points ?? []).map((p) => p.x + ',' + p.y).join(' ')} fill='none' stroke='#63d68f' strokeWidth={sw} strokeLinecap='round' strokeLinejoin='round'>
+          <title>{'导线 · ' + (w.points?.length ?? 0) + ' 个节点'}</title>
+        </polyline>
       ))}
       {comps.map((c) => {
         const def = findSymbol(c.kind)
@@ -236,6 +104,7 @@ function SchSvg({ sch }: { sch: SchDocument }): JSX.Element {
         const h = def?.height ?? 4
         return (
           <g key={c.id} transform={'translate(' + c.x + ' ' + c.y + ') rotate(' + (c.rotation || 0) + ')'}>
+            <title>{'元件 ' + c.ref + (c.value ? ' · ' + c.value : '') + (def ? '（' + def.name + '）' : '')}</title>
             <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={0.4} fill='#141b26' stroke='#c9d4e2' strokeWidth={sw} />
             {(c.pins ?? []).map((p) => {
               const horizontal = Math.abs(p.x) >= Math.abs(p.y)
@@ -543,10 +412,12 @@ function DetailView({
   const [gerber, setGerber] = useState<{ id: number; name: string; content: string } | null>(null)
   const [note, setNote] = useState('')
   const [busyGerber, setBusyGerber] = useState<number | null>(null)
-  const [viewOpt, setViewOpt] = useState<BoardViewOptions>(DEFAULT_VIEW)
   const [schViewer, setSchViewer] = useState(false)
   const [removeOpen, setRemoveOpen] = useState(false)
-  const toggleLayerOpt = (k: 'outline' | 'traces' | 'pads' | 'vias' | 'silk' | 'labels'): void => setViewOpt((v) => ({ ...v, [k]: !v[k] }))
+  // 板图查看：与编辑器同一套渲染器（canvasRenderer），这里只控制铜层/板框/钻孔
+  const [viewLayer, setViewLayer] = useState<string>('all')
+  const [showOutline, setShowOutline] = useState(true)
+  const [showDrill, setShowDrill] = useState(true)
   const docStack = layersOf(d && d.doc ? (d.doc as unknown as PcbDocument) : null)
 
   useEffect(() => {
@@ -679,7 +550,7 @@ function DetailView({
           <div className='mb-2 mt-5 text-[13px] font-medium text-muted-foreground'>项目预览（点击全屏观看）</div>
           <Card className='cursor-pointer overflow-hidden p-0 transition hover:border-primary' onClick={() => setViewer(true)} title='点击观看大图'>
             <div className='relative h-[340px] w-full bg-[#0a1420]'>
-              {doc ? <BoardSvg doc={doc} /> : <div className='flex h-full items-center justify-center text-xs text-muted-foreground'>没有可显示的板图</div>}
+              {doc ? <BoardCanvasView doc={doc} /> : <div className='flex h-full items-center justify-center text-xs text-muted-foreground'>没有可显示的板图</div>}
               <div className='pointer-events-none absolute right-3 top-3 flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-[11px] text-white/90'><Eye className='h-3.5 w-3.5' />点击全屏</div>
             </div>
           </Card>
@@ -743,19 +614,16 @@ function DetailView({
                 <div className='flex shrink-0 flex-wrap items-center gap-1.5 border-b border-white/10 bg-[#0b1420] px-4 py-2'>
                   <span className='mr-1 text-[11.5px] text-white/70'>换层</span>
                   {(['all', ...docStack] as string[]).map((l) => (
-                    <Button key={l} size='sm' variant={viewOpt.layer === l ? 'default' : 'secondary'} className='h-7 px-2.5 text-xs' onClick={() => setViewOpt({ ...viewOpt, layer: l })}>
+                    <Button key={l} size='sm' variant={viewLayer === l ? 'default' : 'secondary'} className='h-7 px-2.5 text-xs' onClick={() => setViewLayer(l)}>
                       {l === 'all' ? '全部' : layerLabel(l)}
                     </Button>
                   ))}
                   <span className='mx-1 h-4 w-px bg-white/20' />
-                  <span className='mr-1 text-[11.5px] text-white/70'>显示图层</span>
-                  {([['outline', '板框'], ['traces', '走线'], ['pads', '焊盘'], ['vias', '过孔'], ['silk', '丝印'], ['labels', '位号']] as const).map(([k, label]) => (
-                    <Button key={k} size='sm' variant={viewOpt[k] ? 'default' : 'secondary'} className='h-7 px-2 text-[11.5px]' onClick={() => toggleLayerOpt(k)}>
-                      {label}
-                    </Button>
-                  ))}
+                  <span className='mr-1 text-[11.5px] text-white/70'>显示</span>
+                  <Button size='sm' variant={showOutline ? 'default' : 'secondary'} className='h-7 px-2 text-[11.5px]' onClick={() => setShowOutline((v) => !v)}>板框</Button>
+                  <Button size='sm' variant={showDrill ? 'default' : 'secondary'} className='h-7 px-2 text-[11.5px]' onClick={() => setShowDrill((v) => !v)}>钻孔</Button>
                 </div>
-                <div className='min-h-0 flex-1 bg-[#0a1420]'>{doc ? <BoardSvg doc={doc} view={viewOpt} /> : null}</div>
+                <div className='min-h-0 flex-1'>{doc ? <BoardCanvasView doc={doc} layer={viewLayer} showOutline={showOutline} showDrill={showDrill} /> : null}</div>
               </div>
             </FullscreenOverlay>
           )}
