@@ -1,5 +1,6 @@
 // 用途：项目推荐（广场）：GitHub 风格列表 + 搜索；发布自己的项目（选本机项目、说明、标签、可选 Gerber）；详情（可点开的项目预览框 + 说明 + Gerber 文件查看）。
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
 import type { PcbDocument, Pad } from '@/types/pcb'
 import type { SchDocument } from '@/types/sch'
 import { findSymbol } from '@/sch/symbols'
@@ -95,6 +96,27 @@ interface BoardViewOptions {
 }
 
 const DEFAULT_VIEW: BoardViewOptions = { layer: 'all', outline: true, traces: true, pads: true, vias: true, silk: true, labels: true }
+
+// 全屏只读查看层：铺满整个窗口（顶部一条工具栏 + 内容填满剩余区域），Esc 关闭。
+function FullscreenOverlay({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }): JSX.Element {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  return (
+    <div className='fixed inset-0 z-[100] flex flex-col bg-[#070d16]' role='dialog' aria-modal='true'>
+      <div className='flex h-11 shrink-0 items-center gap-2 border-b border-white/10 bg-[#0b1420] px-4 text-white'>
+        <span className='min-w-0 flex-1 truncate text-[13px] font-medium'>{title}</span>
+        <span className='hidden shrink-0 text-[11px] text-white/50 sm:inline'>全屏模式</span>
+        <Button size='sm' variant='ghost' className='h-7 shrink-0 px-2.5 text-xs text-white hover:bg-white/10 hover:text-white' onClick={onClose}>退出全屏 (Esc)</Button>
+      </div>
+      <div className='relative min-h-0 flex-1 overflow-hidden'>{children}</div>
+    </div>
+  )
+}
 
 function BoardSvg({ doc, className, view }: { doc: PcbDocument; className?: string; view?: BoardViewOptions }): JSX.Element {
   const uid = useId().replace(/:/g, '')
@@ -654,21 +676,21 @@ function DetailView({
             </div>
           </Card>
 
-          <div className='mb-2 mt-5 text-[13px] font-medium text-muted-foreground'>项目预览（点击观看大图）</div>
+          <div className='mb-2 mt-5 text-[13px] font-medium text-muted-foreground'>项目预览（点击全屏观看）</div>
           <Card className='cursor-pointer overflow-hidden p-0 transition hover:border-primary' onClick={() => setViewer(true)} title='点击观看大图'>
             <div className='relative h-[340px] w-full bg-[#0a1420]'>
               {doc ? <BoardSvg doc={doc} /> : <div className='flex h-full items-center justify-center text-xs text-muted-foreground'>没有可显示的板图</div>}
-              <div className='pointer-events-none absolute right-3 top-3 flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-[11px] text-white/90'><Eye className='h-3.5 w-3.5' />点击观看</div>
+              <div className='pointer-events-none absolute right-3 top-3 flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-[11px] text-white/90'><Eye className='h-3.5 w-3.5' />点击全屏</div>
             </div>
           </Card>
 
           {hasSch && sch && (
             <>
-              <div className='mb-2 mt-5 text-[13px] font-medium text-muted-foreground'>原理图（点击观看大图）</div>
+              <div className='mb-2 mt-5 text-[13px] font-medium text-muted-foreground'>原理图（点击全屏观看）</div>
               <Card className='cursor-pointer overflow-hidden p-0 transition hover:border-primary' onClick={() => setSchViewer(true)} title='点击观看大图'>
                 <div className='relative h-[300px] w-full bg-[#0a1420]'>
                   <SchSvg sch={sch} />
-                  <div className='pointer-events-none absolute right-3 top-3 flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-[11px] text-white/90'><Eye className='h-3.5 w-3.5' />点击观看</div>
+                  <div className='pointer-events-none absolute right-3 top-3 flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-[11px] text-white/90'><Eye className='h-3.5 w-3.5' />点击全屏</div>
                 </div>
               </Card>
             </>
@@ -708,42 +730,36 @@ function DetailView({
           </Card>
 
           {schViewer && sch && (
-            <Dialog open onOpenChange={(o) => { if (!o) setSchViewer(false) }}>
-              <DialogContent className='max-w-[92vw] sm:max-w-[1040px]'>
-                <DialogHeader><DialogTitle className='flex items-center gap-2 truncate'>{d.name}<span className='text-[11px] font-normal text-muted-foreground'>· 原理图</span></DialogTitle></DialogHeader>
-                <div className='h-[70vh] w-full overflow-hidden rounded-lg border border-border bg-[#0a1420]'>
-                  <SchSvg sch={sch} />
-                </div>
-              </DialogContent>
-            </Dialog>
+            <FullscreenOverlay title={d.name + ' · 原理图（只读）'} onClose={() => setSchViewer(false)}>
+              <div className='h-full w-full bg-[#0a1420]'>
+                <SchSvg sch={sch} />
+              </div>
+            </FullscreenOverlay>
           )}
 
           {viewer && (
-            <Dialog open onOpenChange={(o) => { if (!o) setViewer(false) }}>
-              <DialogContent className='max-w-[92vw] sm:max-w-[1040px]'>
-                <DialogHeader><DialogTitle className='flex items-center gap-2 truncate'>{d.name}<span className='text-[11px] font-normal text-muted-foreground'>· 观看模式</span></DialogTitle></DialogHeader>
-                <div className='flex flex-wrap items-center gap-1.5'>
-                  <span className='mr-1 text-[11.5px] text-muted-foreground'>换层</span>
+            <FullscreenOverlay title={d.name + ' · 观看模式'} onClose={() => setViewer(false)}>
+              <div className='flex h-full flex-col'>
+                <div className='flex shrink-0 flex-wrap items-center gap-1.5 border-b border-white/10 bg-[#0b1420] px-4 py-2'>
+                  <span className='mr-1 text-[11.5px] text-white/70'>换层</span>
                   {(['all', ...docStack] as string[]).map((l) => (
-                    <Button key={l} size='sm' variant={viewOpt.layer === l ? 'default' : 'outline'} className='h-7 px-2.5 text-xs' onClick={() => setViewOpt({ ...viewOpt, layer: l })}>
+                    <Button key={l} size='sm' variant={viewOpt.layer === l ? 'default' : 'secondary'} className='h-7 px-2.5 text-xs' onClick={() => setViewOpt({ ...viewOpt, layer: l })}>
                       {l === 'all' ? '全部' : layerLabel(l)}
                     </Button>
                   ))}
-                  <span className='mx-1 h-4 w-px bg-border' />
-                  <span className='mr-1 text-[11.5px] text-muted-foreground'>显示图层</span>
+                  <span className='mx-1 h-4 w-px bg-white/20' />
+                  <span className='mr-1 text-[11.5px] text-white/70'>显示图层</span>
                   {([['outline', '板框'], ['traces', '走线'], ['pads', '焊盘'], ['vias', '过孔'], ['silk', '丝印'], ['labels', '位号']] as const).map(([k, label]) => (
-                    <Button key={k} size='sm' variant={viewOpt[k] ? 'default' : 'outline'} className='h-7 px-2 text-[11.5px]' onClick={() => toggleLayerOpt(k)}>
+                    <Button key={k} size='sm' variant={viewOpt[k] ? 'default' : 'secondary'} className='h-7 px-2 text-[11.5px]' onClick={() => toggleLayerOpt(k)}>
                       {label}
                     </Button>
                   ))}
                 </div>
-                <div className='h-[62vh] w-full overflow-hidden rounded-lg border border-border bg-[#0a1420]'>
-                  {doc ? <BoardSvg doc={doc} view={viewOpt} /> : null}
-                </div>
-                <div className='text-[11.5px] text-muted-foreground'>换层：全部 / 各铜层（顶层橙、底层蓝、内层各有配色）；显示图层可单独开关。</div>
-              </DialogContent>
-            </Dialog>
+                <div className='min-h-0 flex-1 bg-[#0a1420]'>{doc ? <BoardSvg doc={doc} view={viewOpt} /> : null}</div>
+              </div>
+            </FullscreenOverlay>
           )}
+
           {gerber && (
             <Dialog open onOpenChange={(o) => { if (!o) setGerber(null) }}>
               <DialogContent className='sm:max-w-3xl'>

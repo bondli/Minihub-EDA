@@ -402,7 +402,7 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
       routeDrag.current = null
       if (p.tool === 'select') {
         const w = toWorld(e.clientX, e.clientY)
-        const hit = hitTest(p.doc, w, 8 / view.current.scale)
+        const hit = hitTest(p.doc, w, 12 / view.current.scale)
         if (hit) {
           p.setSelection(new Set([hit.id]))
           const rect = (canvasRef.current as HTMLCanvasElement).getBoundingClientRect()

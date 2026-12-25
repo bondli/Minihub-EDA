@@ -48,6 +48,21 @@ export function hitTest(doc: PcbDocument, world: Point, tol: number): HitResult 
         return { kind: 'footprint', id: fp.id }
       }
     }
+    // 整个元件本体（焊盘 + 丝印的外接框）也算命中：悬停/点选元件中间也能命中
+    let bx1 = Infinity, by1 = Infinity, bx2 = -Infinity, by2 = -Infinity
+    for (const pad of fp.pads) {
+      bx1 = Math.min(bx1, pad.x - pad.w / 2); bx2 = Math.max(bx2, pad.x + pad.w / 2)
+      by1 = Math.min(by1, pad.y - pad.h / 2); by2 = Math.max(by2, pad.y + pad.h / 2)
+    }
+    for (const silk of fp.silkscreen ?? []) {
+      for (const q of silk.points) {
+        bx1 = Math.min(bx1, q.x); bx2 = Math.max(bx2, q.x)
+        by1 = Math.min(by1, q.y); by2 = Math.max(by2, q.y)
+      }
+    }
+    if (isFinite(bx1) && local.x >= bx1 - tol && local.x <= bx2 + tol && local.y >= by1 - tol && local.y <= by2 + tol) {
+      return { kind: 'footprint', id: fp.id }
+    }
   }
   for (const layer of Object.keys(doc.copper)) {
     for (const r of doc.copper[layer] ?? []) {
