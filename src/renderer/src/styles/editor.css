@@ -208,3 +208,7 @@
 .agent-fade-in {
   animation: agent-fade-in 0.2s ease;
 }
+
+/* 右侧面板：子卡片保持自然高度（不被 flex 压扁导致内容被裁掉），超出高度时由面板整体滚轮滚动 */
+.right-panel > * { flex: 0 0 auto; }
+.right-panel { scrollbar-gutter: stable; overscroll-behavior: contain; }

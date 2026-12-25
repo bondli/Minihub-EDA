@@ -1,86 +1,152 @@
 # Minihub EDA
 
-简约新式的板级 EDA 桌面应用。Electron + React + TypeScript + Vite（electron-vite），Windows 优先。
+简约的板级 EDA 桌面应用：桌面端画 PCB / 原理图、导入导出 Gerber，账号与项目云端同步，内置会调用工具的 PCB Agent，还有能看到别人作品的项目广场。
+
+- **桌面端**：Electron 44 + React 18 + TypeScript + electron-vite + Tailwind CSS / shadcn-ui
+- **服务端**（`server/`，独立工程）：TypeScript + Express 5 + MySQL 8（mysql2）+ `@earendil-works/pi-agent-core` / `pi-ai`（服务端 Agent），SSE 流式
+- **发布目标**：Windows（electron-builder，NSIS 安装包 + 便携 zip）；线上地址 `https://davebella.top/minihub-agent`
 
 ## 功能
 
-### 项目管理（首页）
-- 本地项目的新建 / 打开 / 重命名 / 删除；卡片带 PCB 缩略预览与统计（元件 / 走线 / 过孔 / 铜区）。
-- 数据保存在 Electron userData 目录（写不进去时退到 exe 同目录 `data/`）；每个项目两个文件：`board.minihub.json`（PCB）与 `sch.minihub.json`（原理图）。
-- 内置「创建示例板」；支持网络导入 Gerber。
-- 背景可切换：原版黑 / 半透明 / 高透明（Win11 亚克力），深浅色主题。
+### 账号与云端同步
+- 注册 / 登录（scrypt + salt 密码哈希，会话 token 存本地 `data/session.json`）、退出、改名字、改密码（重名会被 409 拦下）
+- 项目（PCB `board` + 原理图 `sch`）、聊天记录、自定义元件库都存云端 MySQL `minihub_eda`，换电脑登录同一账号即同步；首页提示「数据保存在云端（随账号同步）」
+- 积分与充值：每日签到、积分流水、兑换码、购买积分套餐、支付页（`/v1/points/*`、`/pay/:token`）；Agent 调用按 token 扣积分
+- 更新检测：设置里「检查更新」，先查自己服务器的更新源 `GET /v1/app-update`，失败回退 GitHub Releases API；显示版本说明 + 安装包下载（走自己服务器，国内直连）
 
-### PCB 编辑器
-- Canvas 2D 自绘：滚轮缩放、中键平移、栅格吸附、顶部/左侧 mm 标尺。
-- 工具：选择、放置元件、走线（45°/直角/任意拐角，拖动松手或逐点点击，右键/回车/双击在光标处结束，W 换层打过孔，Backspace 回退）、过孔、焊盘（矩形/圆形/椭圆，孔径 >0 为通孔）、板框（矩形/多边形）。
-- 走线可拖顶点/关节；**拖末端（头）会按当前拐角规则重新布线整条线**；根节点锁定。
-- 右键对象弹出菜单（删除）；Delete、方向键微移、R 旋转、F 适应画布、Ctrl+Z/Y 撤销重做、Ctrl+S 保存。
-- 图层显示开关、属性面板（元件参数 / 规则：默认线宽、间距、过孔孔径等）。
-- 元件库：内置电阻/电容/电感/二极管/LED/三极管/IC/连接器/电源/晶振/按键/保险丝/测试点等示例封装，支持搜索与分类；**自定义元件**（填名称/位号前缀，逐个添加焊盘的形状/宽高/坐标/孔径），保存到本地库。
-- 自动保存（700ms 防抖）。
+### 首页 / 项目管理
+- 项目卡片列表（新建 / 打开 / 重命名 / 删除，带 PCB 缩略图与 元件 / 走线 / 过孔 / 铜区 统计）、搜索
+- 新建项目、创建示例板、导入 Gerber、我的（账户）、积分、设置
+- 主题：浅色（默认）/ 深色 / 跟随系统；窗口背景：纯色 / 半透明 / 玻璃
 
-### 原理图编辑器
-- 顶部标签切换「原理图 / PCB」，每个项目两者都有。
-- 符号库 13 种：电阻、电容、电感、二极管、LED、GND、VCC、IC-8、排针 2P/4P、按键、晶振、测试点。
-- 工具：选择、放置、导线（引脚/网格起线，正交拐角，拖动松手或点击逐点，右键/双击完成，Backspace 回退，Esc 退出）、网络标签。
-- 导线可拖关节/末端（末端拖动会按正交重排）。
-- **更新到 PCB**：把原理图元件按位号/封装映射成 PCB 元件，自动排布（已存在的位号跳过）。
+### PCB 编辑器（Canvas 2D 自绘）
+- 滚轮以鼠标为中心缩放（0.5 ~ 400 px/mm）、按住拖动平移、F 适应画布、顶部/左侧 mm 标尺、栅格吸附（可选栅格）
+- 工具：选择、放置元件、走线（45° / 直角 / 任意，拖动松手或逐点，右键/回车/双击结束，W 换层打过孔，Backspace 回退）、过孔、焊盘（矩形 / 圆形 / 椭圆，孔径 >0 为通孔）、板框（矩形 / 多边形）
+- 走线可拖顶点/关节；拖末端按拐角规则重布整条线；根节点锁定
+- 右键对象菜单（删除）；Delete、方向键微移、R 旋转、F 适应、Ctrl+Z/Y 撤销重做、Ctrl+S 保存；自动保存（防抖）
+- 多层板：2 ~ 32 层（顶 / 底 / inner1…），可切换当前工作层、单独开关每层显示
+- 属性面板：选中元件可改 位号 / 值 / X / Y / 旋转 / **简介**；选中导线可改 网络 / 层 / 线宽 / **简介**；另有板级规则（默认线宽、安全间距、过孔孔径/外径）
+- 画布悬停提示：鼠标停在元件 / 导线 / 过孔上显示「名称 + 简介」（简介未填时显示元件库资料或线宽/节点数）
+- 元件库：内置电阻/电容/电感/二极管/LED/IC/排针/按键/晶振/测试点等；**自定义元件**（画布式手绘：焊盘/直线/矩形/圆/多边形/折线，滚轮缩放，右键删除，同名校验），云端同步；支持导入/导出库
+- 导入 Gerber 对话框：自动识别图层映射、钻孔文件检测、文件多时列表可滚动
+
+### 原理图编辑器（顶栏「原理图 / PCB」切换）
+- 13 种符号：电阻、电容、电感、二极管、LED、GND、VCC、IC-8、排针 2P/4P、按键、晶振、测试点
+- 工具：选择、放置、导线（引脚/网格起线，正交拐角，拖动或逐点，右键/双击完成）、网络标签；导线可拖关节/末端
+- **更新到 PCB**：把原理图元件按位号/封装映射成 PCB 元件并自动排布（已存在的位号跳过）
 
 ### Gerber / 钻孔
-- 导入：ZIP 解包（主进程）、RS-274X 解析（光圈、D01/D02/D03、G01/G02/G03、G36/G37、LPD/LPC）、Excellon 钻孔解析、图层映射对话框、无钻孔文件时告警。
-- 导出：RS-274X（X1）与 Gerber X2 两种格式，输出 .GTL/.GBL/.GTO/.GKO + Excellon 钻孔 .TXT。
+- 导入：ZIP 解包、RS-274X 解析（光圈、D01/D02/D03、G01/G02/G03、G36/G37、LPD/LPC）、Excellon 钻孔解析、导入对话框（图层映射、无钻孔文件告警）
+- 导出：RS-274X（X1）与 Gerber X2 两种格式，按层输出铜层 `.GTL` / `.GBL` / 内层 `.G1` `.G2` … + 丝印 `.GTO` + 板框 `.GKO` + Excellon `.TXT`
+
+### 项目广场（推荐）
+- 列表 + 搜索；发布自己的项目（选项目、名称、说明、标签、可选 Gerber、是否允许下载；同用户同名发布 409）；删除、关注 / 取关、用户主页
+- 详情页：**板图预览**（与编辑器同一套 `canvasRenderer`，同配色/网格/标尺/层；点击进入**全屏查看**）
+  - 全屏：以鼠标为中心的滚轮缩放、按住拖动平移、双击或「适配窗口」复位；换层（全部 / 各铜层）、板框、钻孔开关
+  - 悬停：与编辑器同一套 `hoverInfo` 文案（元件 / 导线 / 过孔 / 铜皮 的名称 + 简介）
+- **原理图预览**：已发布项目带 `sch` 时显示，只读 SVG，点击全屏查看（元件/导线带悬停说明）
+- Gerber 文件：查看内容、单文件下载、下载全部 ZIP（`makeZip` store，UTF-8）；作者不允许下载时仅作者可下、其他人 403
 
 ### 内置 Agent（PCB 助手）
-- 编辑器右上角 ✦ 打开，停靠在窗口最右侧；聊天面板 + 工具调用卡片 + 设计检查结果。
-- **工具（18 个）**：`get_board_summary`、`list_components`（含焊盘世界坐标）、`list_traces`、`list_vias`、`list_nets`、`run_design_tests`、`search_library`、`place_component`、`move_component`、`rotate_component`、`add_trace`、`add_via`、`delete_objects`、`set_net_targets`、`auto_assign_nets`、`set_trace_point`、`set_trace_points`、`move_trace`、`zoom_to`。
-- **设计检查**：板框缺失、元件/走线出板框、线宽小于规则、走线端点悬空、同层走线间距、走线与焊盘间距、有网络未布线的焊盘；未标网络的焊盘/走线跳过间距检查并提示。
-- **模型接入**：面板 ⚙ 里填 OpenAI 兼容地址（`地址 + /chat/completions`）、模型名、API Key；带 `tools` 做多步 tool-calling（最多 8 步）。未配置时使用内置指令模式（测试 / 放元件 / 移动 / 旋转 / 删除 / 连线 / 过孔 / 自动分配网络 / 走线列表 等）。
-- 所有改动走编辑器 dispatch，可 Ctrl+Z 撤销；聊天记录按项目存 localStorage。
+- 编辑器顶栏 ✦ 打开，停靠右侧：流式回复、工具调用卡片（运行中 / 完成 / 失败）、设计检查（DRC）结果卡片
+- **每轮自动注入【当前 PCB 快照】**（板名、板框、铜层与当前层、网格、数量、规则、元件速览、网络、选中）→ 先看清再动手
+- **22 个工具**：`get_board_summary` `get_component` `list_components` `list_traces` `list_vias` `list_nets` `run_design_tests` `search_library` `zoom_to` `select_objects` `set_active_layer` `set_net_targets` `auto_assign_nets` `move_trace` `set_trace_points` `set_trace_point` `place_component` `move_component` `rotate_component` `add_trace` `add_via` `delete_objects`
+- 引擎：流式 `tool_calls`（SSE）、**最多 24 步**、结构化错误回执（`{ok:false,error}` 让模型自纠，坏 JSON / 未知工具 / 校验失败都会回给模型）、工具输出过长自动截断
+- **只读 / 计划模式**（📋）：禁止写工具，只分析给步骤；**停止**（AbortController）；**↩ 撤销本轮修改**（每轮开始快照，`host.checkpoint/rollback`）
+- 模型接入：设置里填 OpenAI 兼容地址 + 模型名 + API Key（填自己的 Key 可直接连 DeepSeek 等；留空用登录 token 调本服务器）；未配置时可用内置指令模式
+- 服务端 Agent：`POST /v1/agent/run`（SSE；pi-agent-core runtime + 内置 EDA 工具与 `skills/`，按 token 扣积分）；兼容旧版 `POST /v1/chat/completions`（OpenAI 兼容，支持 stream 透传）
 
-### 账户与设置
-- 本地离线账户：注册 / 登录，密码 scrypt + salt 哈希存 `users.json`，会话持久化自动登录（预留服务器登录替换位置）。
-- 更新检测：`src/main/updater.ts` 预留接口（后续接 electron-updater + GitHub Releases）。
-- Agent 占位与接口：`src/renderer/src/agent/`。
+### 更新源与发版
+- 服务器托管更新源：`GET /v1/app-update`（读 `releases/app-update.json` 并补全下载 URL）、nginx 静态 `/minihub-agent/releases/`、`POST /v1/admin/upload`（header `X-Upload-Token` = `.env` 的 `UPLOAD_TOKEN`，流式写盘）
+- 一键发版：双击 `发布更新.cmd` → `scripts/release.mjs`（手填版本号与说明 → 改版本号 → 构建 → 打包 → `tar.exe` 压便携 zip → 上传 exe/zip/清单 → 本地 git commit）
+- 只上传更新源：`node scripts/publish-update.mjs --version x.y.z --file "dist/…Setup x.y.z.exe" --portable "dist/….zip"`（上传口令读 `minihub-eda/.update-token`，已 gitignore）
+- 发布记录：GitHub Releases <https://github.com/bondli/Minihub-EDA/releases>
 
 ### 本版不做
-- 生产制造相关（无 DRC 制造检查/拼板/贴片坐标/钢网）；不做本地 LLM 推理，模型由服务器提供。
+- 制造文件（拼板、贴片坐标、钢网、DRC 制造级检查）；不做本地 LLM 推理，模型由上游 API 提供
 
-## 技术栈 / 目录
+## 目录结构
 
-- Electron 44 + React 18 + TypeScript 5 + electron-vite 2；打包 electron-builder（NSIS 安装包 + 便携 zip）。
-- `src/main/`：主进程（窗口、项目存储 IPC、Gerber 文件对话框 + ZIP、本地认证、数据目录、updater 缝）。
-- `src/preload/`：contextBridge 暴露 `window.minihub`。
-- `src/renderer/src/`：
-  - `home/` 项目管理首页；`auth/` 登录/我的；
-  - `editor/` PCB 编辑（EditorView/EditorCanvas/canvasRenderer/tools/面板/AgentPanel）；
-  - `sch/` 原理图（SchView/SchCanvas/symbols/schStore）；
-  - `agent/` Agent 接口、host、DRC、工具定义与执行、LLM 客户端/本地指令；
-  - `store/pcbStore.ts`、`types/`、`library/`、`gerber/`、`styles/`。
-- `build/`：图标、afterPack（rcedit 写入 exe 图标与版本信息）、rcedit 工具。
-
-## 运行与构建
-
-```bash
-npm install
-npm run dev          # 开发模式（electron-vite dev）
-npm run typecheck    # tsc --noEmit
-npm run build        # electron-vite build → out/
-npm run dist:win     # 构建 + 打 Windows 安装包/绿色包（dist/）
+```
+minihub-eda/
+├─ src/main/             Electron 主进程：窗口、项目 / 聊天 / 广场 / 元件库 / 积分 IPC、认证、更新检测、ZIP
+├─ src/preload/          contextBridge 暴露 window.minihub（API 类型在 api.ts）
+├─ src/renderer/src/
+│  ├─ home/              首页（项目列表、推荐广场 ExploreView、积分 PointsView）
+│  ├─ auth/              登录页、我的（Account）
+│  ├─ editor/            PCB 编辑：EditorView / EditorCanvas（指针交互）/ canvasRenderer（绘制）/ tools（命中测试）/
+│  │                     PropertiesPanel / LayersPanel / LibraryPanel / AgentPanel / BoardCanvasView（广场只读查看）/ hoverInfo
+│  ├─ sch/               原理图：SchView / SchCanvas / symbols / schStore
+│  ├─ agent/             Agent：types / host（IAgentHost + checkpoint/rollback）/ tools（22 个工具）/ llm（流式引擎）/ drc / suggestions / chatHistory
+│  ├─ gerber/            Gerber 274X 解析导出、Excellon、importGerber / ImportDialog
+│  ├─ store/             pcbStore（reducer + 全部 PcbAction）
+│  ├─ library/           内置元件库 catalog
+│  ├─ components/        shadcn 组件（button/card/input/dialog/select/tabs…）+ SettingsDialog
+│  ├─ types/             pcb / sch / library / layers / ipc
+│  ├─ styles/            app.css / editor.css / home.css / theme.css / tailwind.css
+│  ├─ lib/               几何工具 geo / utils
+│  └─ App.tsx            路由（登录门 → 首页 / 编辑器）、主题与背景
+├─ server/               服务端独立工程（见下）
+│  ├─ src/               index / app（Express 装配）/ config/env / db（pool、migrate）/ middleware / routes / services / domain / agent / cli
+│  ├─ migrations/        版本化 SQL 表结构（mh_users / mh_projects / mh_chats / mh_library / mh_pub_* / mh_points_* …）
+│  ├─ skills/            内置 EDA Skills（SKILL.md）
+│  ├─ tests/             vitest 测试
+│  ├─ .env.example       环境变量样例（DB_*、UPSTREAM_*、PORT、UPLOAD_TOKEN、UPDATE_DIR、PUBLIC_BASE_URL…）
+│  ├─ ecosystem.config.cjs   PM2 配置
+│  └─ README.md          服务端说明
+├─ scripts/              start-local.mjs（本地一键起服务端+桌面端）/ release.mjs（一键发版）/ publish-update.mjs（上传更新源）
+├─ build/                图标、afterPack（rcedit 写 exe 图标与版本）、rcedit
+├─ docs/                 AGENT.md / FILES.md / PRODUCT.md / SERVER_TS_DESIGN.md 等
+├─ 启动-已构建版.cmd     起本地服务端(8888) + 已构建的桌面端（scripts/start-local.mjs built）
+├─ 启动-开发模式.cmd     起本地服务端 + 桌面端开发模式（tsx watch + electron-vite dev）
+└─ 发布更新.cmd          一键发版（见上）
 ```
 
-Windows 下若 Electron 沙箱启动报错，可用 `electron . --no-sandbox`（仓库内 `启动-已构建版.cmd` / `启动-开发模式.cmd` 已带该参数）。
+## 快速开始
+
+### 环境
+- Node.js ≥ 20（推荐 22 / 24 LTS）与 npm
+- MySQL 8，库名 `minihub_eda`（表结构由 `server/migrations` 自动维护）
+- 可选：OpenAI 兼容上游（默认 DeepSeek `https://api.deepseek.com/v1`，`UPSTREAM_API_KEY`）
+
+### 服务端（`server/`）
+```bash
+cd server
+npm install
+cp .env.example .env     # 填 DB_HOST/DB_PORT/DB_USER/DB_PASSWORD/DB_NAME、UPSTREAM_API_KEY（或用自己的 key）、PORT=8888 等
+npm run migrate          # 建表 / 升级表结构（服务启动时也会自动迁移）
+npm run dev              # tsx watch src/index.ts → http://127.0.0.1:8888/health
+# 生产：npm run build && npm start（或 pm2 start ecosystem.config.cjs）
+```
+
+`.env` 关键项：`PORT`、`DB_*`（`mysql2` 连接池已开启 `allowPublicKeyRetrieval` 以支持 MySQL 8 的 `caching_sha2_password`）、`UPSTREAM_BASE_URL` / `UPSTREAM_API_KEY` / `UPSTREAM_MODEL`、`UPLOAD_TOKEN`（更新源上传口令）、`UPDATE_DIR`、`PUBLIC_BASE_URL`。
+
+### 桌面端（仓库根目录）
+```bash
+npm install
+npm run dev              # electron-vite dev
+npm run typecheck        # tsc --noEmit
+npm run build            # electron-vite build → out/
+npm run dist:win         # 打 Windows 安装包（dist/）；平时改代码只需 build，不必打包
+```
+- Windows 一键启动（自动起本地服务端 8888 + 桌面端，需要 Node 在 PATH）：`启动-开发模式.cmd` / `启动-已构建版.cmd`
+- 默认服务端地址：`https://davebella.top/minihub-agent`（可用环境变量 `MINIHUB_AUTH_BASE` 指向本地，例如 `http://127.0.0.1:8888`）；更新源默认同域 `/v1/app-update`（可用 `MINIHUB_UPDATE_BASE` 覆盖）
+- 本机数据目录：`data/`（可用 `MINIHUB_DATA_DIR` 指定）——`session.json` 登录态、下载兜底 `gerber-download/` 等
+
+## 发版流程（维护者）
+1. 改代码、确认 `tsc` 与构建通过
+2. 双击 `发布更新.cmd`（或 `node scripts/release.mjs --version 0.3.2 --notes "更新说明"`），手填版本号与说明；脚本自动：改版本号 → 构建 → electron-builder 打包 → 压便携 zip → 上传到服务器更新源（`app-update.json` 立即指向新版） → 本地 `git commit`
+3. `git push`；可选在 GitHub Releases 挂同名 tag 与安装包
+4. 客户端「检查更新」或启动时静默检查即可看到新版本（需 ≥0.2.2 的客户端）
+
+## 文档
+- [docs/AGENT.md](docs/AGENT.md)：内置 Agent 细节（工具、引擎、事件流、计划模式、撤销）
+- [docs/FILES.md](docs/FILES.md)：逐文件用途索引
+- [docs/PRODUCT.md](docs/PRODUCT.md)：产品说明与用户旅程
+- [docs/SERVER_TS_DESIGN.md](docs/SERVER_TS_DESIGN.md)：服务端（TS / Express / MySQL / pi-agent-core）设计
+- [server/README.md](server/README.md)：服务端本地开发、目录、环境变量、接口
+- [SERVER_OPS.md](SERVER_OPS.md)：服务器部署与运维（pm2 / nginx / 更新源）
 
 ## License
 
 MIT
-
-## 目录与文件说明
-
-- 逐文件用途：[docs/FILES.md](docs/FILES.md)（每个源码文件顶部也有一行 `// 用途：…` 注释）
-- 内置 Agent 说明：[docs/AGENT.md](docs/AGENT.md)
-
-### Agent 在哪里
-
-- 应用里：PCB 编辑器右上角 `✦` 按钮，面板停靠在窗口最右侧
-- 代码：`src/renderer/src/agent/`（types / host / drc / tools / llm）+ `src/renderer/src/editor/AgentPanel.tsx`
-- 支持两种模式：⚙ 填「服务地址 + 模型名」走 OpenAI 兼容 `/chat/completions`（带 tools 函数调用）；未配置时为内置中文指令模式
