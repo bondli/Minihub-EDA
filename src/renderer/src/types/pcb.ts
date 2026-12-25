@@ -47,6 +47,8 @@ export interface Footprint {
   rotation: number
   pads: Pad[]
   silkscreen: SilkscreenPoly[]
+  /** 元件简介（用户在属性面板填写；悬停画布时显示） */
+  desc?: string
 }
 
 export interface Trace {
@@ -55,6 +57,8 @@ export interface Trace {
   layer: CopperLayer
   width: number
   points: Point[]
+  /** 导线简介（属性面板可编辑；悬停画布时显示） */
+  desc?: string
 }
 
 export interface Via {

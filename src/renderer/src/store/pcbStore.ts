@@ -9,6 +9,8 @@ export type PcbAction =
   | { type: 'add-footprint'; fp: Footprint }
   | { type: 'move-footprint'; id: string; x: number; y: number }
   | { type: 'rotate-footprint'; id: string; delta: number }
+  | { type: 'update-footprint'; id: string; patch: Partial<Pick<Footprint, 'ref' | 'value' | 'x' | 'y' | 'rotation' | 'desc'>> }
+  | { type: 'update-trace'; id: string; patch: Partial<Pick<Trace, 'net' | 'layer' | 'width' | 'desc'>> }
   | { type: 'delete-ids'; ids: string[] }
   | { type: 'add-trace'; trace: Trace }
   | { type: 'add-trace-point'; id: string; point: Point }
@@ -53,6 +55,16 @@ export function pcbReducer(state: PcbDocument, action: PcbAction): PcbDocument {
         footprints: state.footprints.map((f) =>
           f.id === action.id ? { ...f, rotation: (f.rotation + action.delta + 360) % 360 } : f
         )
+      })
+    case 'update-footprint':
+      return touch({
+        ...state,
+        footprints: state.footprints.map((f) => (f.id === action.id ? { ...f, ...action.patch, id: f.id } : f))
+      })
+    case 'update-trace':
+      return touch({
+        ...state,
+        traces: state.traces.map((t) => (t.id === action.id ? { ...t, ...action.patch, id: t.id } : t))
       })
     case 'delete-ids': {
       const s = new Set(action.ids)

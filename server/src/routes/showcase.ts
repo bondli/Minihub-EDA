@@ -183,6 +183,16 @@ router.post('/', async (req, res, next) => {
       stxt = JSON.stringify(schv)
       if (charLen(stxt) > 2 * 1024 * 1024) throw new ApiError(413, '原理图数据超过 2MB')
     }
+    if (!stxt) {
+      // 兜底：老客户端发布时没带 sch —— 按同用户同名项目从 mh_projects 取原理图
+      try {
+        const pr = await query<RowDataPacket[]>('SELECT sch FROM mh_projects WHERE user_id = ? AND name = ? LIMIT 1', [uid, name])
+        const rawSch = pr[0]?.sch
+        if (typeof rawSch === 'string' && rawSch.trim()) stxt = rawSch
+      } catch {
+        /* 忽略兜底失败 */
+      }
+    }
     const previewVal = body.preview
     const pv = previewVal && typeof previewVal === 'object' && !Array.isArray(previewVal) ? JSON.stringify(previewVal) : null
     const allowDownload = body.allowDownload === undefined ? 1 : body.allowDownload ? 1 : 0

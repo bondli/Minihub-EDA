@@ -7,6 +7,8 @@ import { layersOf } from '@/types/layers'
 import { hitTest, findPadAt, bend45, nextNet } from './tools'
 import { snapPoint, uid, dist } from '@/lib/geo'
 import { instantiateFootprint, type PcbAction } from '@/store/pcbStore'
+import { findComponent } from '@/library/catalog'
+import { layerLabel } from '@/types/layers'
 import { Button } from '@/components/ui/button'
 import { Minus, Plus, Scan, Trash2, X } from 'lucide-react'
 
@@ -87,6 +89,30 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
   const panning = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null)
   const autoFitRef = useRef(true)
   const [zoomPct, setZoomPct] = useState(100)
+  const [tip, setTip] = useState<{ x: number; y: number; title: string; desc: string } | null>(null)
+  const tipKeyRef = useRef('')
+
+  // 根据命中的对象生成悬停提示：元件/导线的名称 + 简介（没填简介时用自动生成的说明）
+  const hoverTipFor = (doc: PcbDocument, kind: string, id: string): { title: string; desc: string } | null => {
+    if (kind === 'footprint') {
+      const f = doc.footprints.find((x) => x.id === id)
+      if (!f) return null
+      const lib = f.libraryId ? findComponent(f.libraryId) : undefined
+      const auto = lib ? lib.name + '（' + (lib.footprint.name || '封装') + '）· ' + f.pads.length + ' 个焊盘' + (Object.keys(lib.params).length ? ' · ' + Object.entries(lib.params).map(([k, v]) => k + ' ' + v).join(' / ') : '') : '未填写简介'
+      return { title: '元件 ' + f.ref + (f.value ? ' · ' + f.value : ''), desc: (f.desc || '').trim() || auto }
+    }
+    if (kind === 'trace') {
+      const t = doc.traces.find((x) => x.id === id)
+      if (!t) return null
+      return { title: '导线 ' + (t.net || '未命名网络') + ' · ' + layerLabel(t.layer), desc: (t.desc || '').trim() || ('线宽 ' + t.width + 'mm · ' + t.points.length + ' 个节点') }
+    }
+    if (kind === 'via') {
+      const v = doc.vias.find((x) => x.id === id)
+      if (!v) return null
+      return { title: '过孔 ' + (v.net || '未命名网络'), desc: '孔径 ' + v.drill + 'mm · 外径 ' + v.diameter + 'mm' }
+    }
+    return null
+  }
 
   const syncZoom = (): void => {
     setZoomPct(Math.round((view.current.scale / ZOOM_BASE) * 100))
@@ -520,6 +546,22 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
     const p = propsRef.current
     const w = toWorld(e.clientX, e.clientY)
     hover.current = w
+    // 悬停提示：选择工具且没在拖拽时，命中元件/导线/过孔就显示「名称 + 简介」
+    if (p.tool === 'select' && !drag.current && !pointDrag.current && !panning.current && !routeDrag.current && canvasRef.current) {
+      const hit = hitTest(p.doc, w, 8 / view.current.scale)
+      const info = hit ? hoverTipFor(p.doc, hit.kind, hit.id) : null
+      const rect = canvasRef.current.getBoundingClientRect()
+      const tx = Math.round((e.clientX - rect.left + 14) / 4) * 4
+      const ty = Math.round((e.clientY - rect.top + 14) / 4) * 4
+      const key = info ? hit!.kind + ':' + hit!.id + '|' + info.title + '|' + info.desc + '|' + tx + '|' + ty : ''
+      if (key !== tipKeyRef.current) {
+        tipKeyRef.current = key
+        setTip(info ? { x: tx, y: ty, title: info.title, desc: info.desc } : null)
+      }
+    } else if (tipKeyRef.current) {
+      tipKeyRef.current = ''
+      setTip(null)
+    }
     if (routeDrag.current && !routeDrag.current.moved) {
       if (Math.abs(e.clientX - routeDrag.current.sx) > 4 || Math.abs(e.clientY - routeDrag.current.sy) > 4) {
         routeDrag.current.moved = true
@@ -601,9 +643,19 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={onUp}
+        onPointerLeave={() => { if (tipKeyRef.current) { tipKeyRef.current = ''; setTip(null) } }}
         onDoubleClick={onDblClick}
         onContextMenu={(e) => e.preventDefault()}
       />
+      {tip && (
+        <div
+          className='pointer-events-none absolute z-20 max-w-[280px] rounded-md border border-border bg-[color:var(--bg-elev)] px-2.5 py-1.5 text-[11.5px] leading-snug text-foreground shadow-lg'
+          style={{ left: tip.x, top: tip.y }}
+        >
+          <div className='font-semibold'>{tip.title}</div>
+          {tip.desc && <div className='mt-0.5 whitespace-pre-wrap text-muted-foreground'>{tip.desc}</div>}
+        </div>
+      )}
       <div className='absolute bottom-3 right-3 z-10 flex items-center gap-0.5 rounded-lg border border-border bg-[color:var(--bg-elev)] p-1 shadow-md'>
         <Button variant='ghost' size='icon' className='h-7 w-7 p-0' title='缩小' aria-label='缩小' onClick={() => zoomBy(1 / 1.25)}>
           <Minus className='h-3.5 w-3.5' />
