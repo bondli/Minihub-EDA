@@ -731,7 +731,7 @@ function DetailView({
                   <Button size='sm' variant='ghost' className={toolBtnCls(false)} onClick={() => setViewFit((n) => n + 1)}>适配窗口</Button>
                   <span className='ml-1 hidden text-[11px] text-white/50 sm:inline'>滚轮缩放 · 按住拖动平移 · 双击适配</span>
                   </>)}
-                  {view3D && <span className='ml-1 text-[11px] text-white/55'>拖动旋转 · 滚轮缩放 · 双击复位 · 右上角可「翻到背面」</span>}
+                  {view3D && <span className='ml-1 text-[11px] text-white/55'>拖动 360° 旋转（上下转到背面）· 滚轮缩放 · 双击复位</span>}
                 </div>
                 <div className='min-h-0 flex-1'>{doc ? (view3D ? <Board3DView doc={doc} /> : <BoardCanvasView doc={doc} layer={viewLayer} showOutline={showOutline} showDrill={showDrill} fitSignal={viewFit} />) : null}</div>
               </div>
