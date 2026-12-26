@@ -5,7 +5,7 @@ import type { CollabInfo } from '@/types/ipc'
 import type { SchDocument } from '@/types/sch'
 import type { LibraryComponent } from '@/types/library'
 import SchView from '@/sch/SchView'
-import { pcbReducer, instantiateFootprint, type PcbAction } from '@/store/pcbStore'
+import { pcbReducer, instantiateFootprint, normalizeImportedDoc, type PcbAction } from '@/store/pcbStore'
 import { findAnyComponent } from '@/library/custom'
 import { schKindToPcbLibId } from '@/sch/symbols'
 import { extractNetlist } from '@/netlist/schNetlist'
@@ -93,7 +93,7 @@ function NumField({ value, onChange, step, min, className }: { value: number; on
 
 export default function EditorView({ projectId, initialDoc, initialSch, theme, onBack }: EditorViewProps): JSX.Element {
   const [mode, setMode] = useState<'pcb' | 'sch'>('pcb')
-  const [doc, rawDispatch] = useReducer(pcbReducer, initialDoc)
+  const [doc, rawDispatch] = useReducer(pcbReducer, initialDoc, normalizeImportedDoc)
   const [selection, setSelection] = useState<Set<string>>(new Set())
   const [tool, setTool] = useState<Tool>('select')
   const [outlineShape, setOutlineShape] = useState<'rect' | 'poly'>('rect')
@@ -116,7 +116,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
   const [rev, setRev] = useState(0)
   const revRef = useRef(0)
   const savedRevRef = useRef(0)
-  const savedDocRef = useRef<PcbDocument>(initialDoc)
+  const savedDocRef = useRef<PcbDocument>(doc)
   const pcbModifiedRef = useRef(false)
   const schDirtyRef = useRef(false)
   const schSaverRef = useRef<(() => Promise<void>) | null>(null)

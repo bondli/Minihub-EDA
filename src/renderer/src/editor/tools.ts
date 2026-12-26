@@ -63,7 +63,8 @@ export function hitTest(doc: PcbDocument, world: Point, tol: number, opts?: HitT
   const copperOn = (l: string): boolean => !layers || layers.copper?.[l] !== false
   const anyCopper = !layers || Object.values(layers.copper ?? {}).some((v) => v !== false)
   let best: { hit: HitResult; score: number } | null = null
-  // 优先级：当前层走线(0) → 当前层铜区(1) → 过孔(2) → 当前层元件(3) → 其它层对象(10+) → 板框(15)
+  // 优先级：当前层焊盘(0) → 当前层走线(1) → 过孔(2) → 当前层铜区(3) → 当前层元件本体(4) → 其它层对象(10+) → 板框(5)
+  // 焊盘优先于走线/铜区：Gerber 导入的导线本来就和焊盘压在一起，否则点焊盘永远只选中下面的铜
   const offer = (hit: HitResult, onActive: boolean, rank: number): void => {
     const score = (onActive ? 0 : 10) + rank
     if (!best || score < best.score) best = { hit, score }
@@ -89,13 +90,14 @@ export function hitTest(doc: PcbDocument, world: Point, tol: number, opts?: HitT
   for (const fp of doc.footprints) {
     if (!layersAllowFootprint(fp, layers)) continue
     const local = fpLocalPoint(fp, world)
-    let hit = false
+    let padHit = false
     for (const pad of fp.pads) {
       if (padLocalHit(pad, local, tol)) {
-        hit = true
+        padHit = true
         break
       }
     }
+    let hit = padHit
     if (!hit) {
       // 整个元件本体（焊盘 + 丝印的外接框）也算命中：悬停/点选元件中间也能命中
       let bx1 = Infinity, by1 = Infinity, bx2 = -Infinity, by2 = -Infinity
@@ -111,7 +113,7 @@ export function hitTest(doc: PcbDocument, world: Point, tol: number, opts?: HitT
       }
       if (isFinite(bx1) && local.x >= bx1 - tol && local.x <= bx2 + tol && local.y >= by1 - tol && local.y <= by2 + tol) hit = true
     }
-    if (hit) offer({ kind: 'footprint', id: fp.id }, footprintSide(fp) === active, 3)
+    if (hit) offer({ kind: 'footprint', id: fp.id }, footprintSide(fp) === active, padHit ? 0 : 4)
   }
   for (const layer of Object.keys(doc.copper)) {
     if (!copperOn(layer)) continue

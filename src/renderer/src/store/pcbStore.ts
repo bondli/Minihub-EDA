@@ -1,5 +1,6 @@
 // 用途：PCB reducer：所有文档动作（元件/走线/过孔/铜区/板框/规则/网络/布线点/折线）、newDocument、instantiateFootprint。
 import type { PcbDocument, Footprint, Trace, Via, CopperRegion, Point, Drill, PcbRules } from '@/types/pcb'
+import type { CopperLayer } from '@/types/pcb'
 import type { LibraryComponent } from '@/types/library'
 import { uid } from '@/lib/geo'
 
@@ -218,6 +219,37 @@ export function newDocument(name: string): PcbDocument {
       defaultViaDiameter: 0.8
     }
   }
+}
+
+/**
+ * 旧版 Gerber 导入把铜层的线/弧存成了铜区（shape 'trace'），既不能拖动端点和拖拽整条线，还会抢在焊盘之前被点中。
+ * 打开项目时把这些「走线铜区」还原成真正的导线（Trace），没有需要转换的就原样返回同一个对象。
+ */
+export function normalizeImportedDoc(doc: PcbDocument): PcbDocument {
+  if (!doc?.copper) return doc
+  const legacy: Trace[] = []
+  const copper: Record<string, CopperRegion[]> = {}
+  let changed = false
+  for (const [layer, arr] of Object.entries(doc.copper)) {
+    const keep: CopperRegion[] = []
+    for (const r of arr ?? []) {
+      if (r.shape === 'trace' && r.points.length >= 2) {
+        legacy.push({
+          id: uid('t-'),
+          net: r.net ?? '',
+          layer: (r.layer ?? layer) as CopperLayer,
+          width: r.width ?? r.w ?? 0.2,
+          points: r.points
+        })
+        changed = true
+      } else {
+        keep.push(r)
+      }
+    }
+    copper[layer] = keep
+  }
+  if (!changed) return doc
+  return { ...doc, copper, traces: [...(doc.traces ?? []), ...legacy] }
 }
 
 export function instantiateFootprint(

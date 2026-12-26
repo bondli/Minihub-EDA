@@ -274,7 +274,14 @@ export function buildPcbFromGerber(name: string, files: ImportedFile[]): GerberI
       silk[silkSideOf(f.name)].push(...gerberSilkStrokes(g))
     } else {
       rawPads.push(...collectRawPads(g, f.role))
-      doc.copper[f.role].push(...gerberToRegions(g, f.role))
+      for (const r of gerberToRegions(g, f.role)) {
+        // 铜层的线/弧链是导线，不是铺铜：直接进 doc.traces，导入后可以拖端点、改线宽/网络、整条拖动或删除
+        if (r.shape === 'trace' && r.points.length >= 2) {
+          doc.traces.push({ id: uid('t-'), net: '', layer: f.role, width: r.width ?? 0.2, points: r.points })
+        } else {
+          doc.copper[f.role].push(r)
+        }
+      }
     }
   }
   doc.outline = outline
