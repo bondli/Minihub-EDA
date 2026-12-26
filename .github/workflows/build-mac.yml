@@ -25,8 +25,16 @@ jobs:
         run: npx tsc --noEmit
       - name: Build out/
         run: npx electron-vite build
-      - name: Package macOS DMG + zip (x64 + arm64, unsigned)
-        run: npx electron-builder --mac --x64 --arm64 --publish never
+      - name: Package macOS arm64 (Apple Silicon)
+        run: npx electron-builder --mac --arm64 --publish never
+      - name: Fetch Electron darwin-x64 dist
+        run: |
+          curl -fsSL -o electron-x64.zip https://github.com/electron/electron/releases/download/v44.7.0/electron-v44.7.0-darwin-x64.zip
+          mkdir -p .electron-dist-x64
+          unzip -q -o electron-x64.zip -d .electron-dist-x64
+          rm electron-x64.zip
+      - name: Package macOS x64 (Intel)
+        run: npx electron-builder --mac --x64 --publish never -c.electronDist="$PWD/.electron-dist-x64"
       - name: List dist
         run: ls -la dist
       - name: Upload workflow artifacts
