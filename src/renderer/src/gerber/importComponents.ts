@@ -1,5 +1,5 @@
 // 用途：Gerber 导入的元件反推：把铜层 flash 焊盘 + Excellon 钻孔 + 丝印几何按位置分组，生成封装（自定义库条目）与引脚编号。
-// 说明：Gerber 不含位号/网表，这里只能按几何猜：先按丝印外框（含 0.45mm 容差）圈成元件，没有丝印的再按焊盘阵列（两行对齐=IC、均匀单排=排针）与两两相邻配对，剩下的单独算一个焊盘元件。
+// 说明：Gerber 不含位号/网表，这里只能按几何猜：只按焊盘几何聚类（四边/双排 IC、SOT、排针、两两配对=电阻电容、单焊盘=测试点），再把丝印挂到最近的元件上。
 import type { Drill, PadShape, Point } from '@/types/pcb'
 import type { LibraryComponent, LibraryPadSpec } from '@/types/library'
 
@@ -127,87 +127,237 @@ function silkIslands(strokes: SilkStroke[]): SilkIsland[] {
   }))
 }
 
-function uniformPitch(xs: number[]): number | null {
-  if (xs.length < 2) return null
-  const sorted = [...xs].sort((a, b) => a - b)
+/** 等距判定：返回平均间距；间距过小或不均匀返回 null。 */
+function uniformPitch(vals: number[]): number | null {
+  if (vals.length < 2) return null
+  const sorted = [...vals].sort((a, b) => a - b)
   const gaps: number[] = []
   for (let i = 1; i < sorted.length; i++) gaps.push(sorted[i] - sorted[i - 1])
   const min = Math.min(...gaps)
   const max = Math.max(...gaps)
-  if (min < 0.4) return null
-  if (max > min * 1.1 + 0.02) return null
+  if (min < 0.35) return null
+  if (max > min * 1.12 + 0.03) return null
   return gaps.reduce((s, g) => s + g, 0) / gaps.length
 }
 
-/** 没有丝印的焊盘按阵列/相邻配对聚类，返回 RawPad 下标分组。 */
-function clusterUnclaimed(plist: RawPad[], idx: number[]): number[][] {
-  const used = new Set<number>()
-  const out: number[][] = []
-  interface Row {
-    y: number
-    items: number[]
-  }
-  const rows: Row[] = []
+type Line = { pos: number; items: number[] }
+
+/** 把焊盘按直线聚类：axis 'y' 得到横排（行内按 x 排序），axis 'x' 得到竖列（列内按 y 排序）。 */
+function clusterLines(plist: RawPad[], axis: 'x' | 'y'): Line[] {
+  const lines: Line[] = []
   for (let i = 0; i < plist.length; i++) {
-    const row = rows.find((r) => Math.abs(r.y - plist[i].y) <= 0.45)
-    if (row) row.items.push(i)
-    else rows.push({ y: plist[i].y, items: [i] })
+    const v = axis === 'x' ? plist[i].x : plist[i].y
+    const ln = lines.find((l) => Math.abs(l.pos - v) <= 0.25)
+    if (ln) ln.items.push(i)
+    else lines.push({ pos: v, items: [i] })
   }
-  for (const r of rows) r.items.sort((a, b) => plist[a].x - plist[b].x)
-  rows.sort((a, b) => a.y - b.y)
-  // 两行等数且 x 对齐（≥3 个一排）→ 芯片
-  for (let a = 0; a < rows.length; a++) {
-    for (let b = a + 1; b < rows.length; b++) {
-      const A = rows[a].items.filter((i) => !used.has(i))
-      const B = rows[b].items.filter((i) => !used.has(i))
-      if (A.length < 3 || A.length !== B.length) continue
-      if (!A.every((ia, k) => Math.abs(plist[ia].x - plist[B[k]].x) <= 0.3)) continue
-      if (uniformPitch(A.map((i) => plist[i].x)) === null) continue
-      for (const i of [...A, ...B]) used.add(i)
-      out.push([...B, ...A].map((i) => idx[i]))
-    }
-  }
-  // 均匀单排 → 排针 / 阵列
-  for (const r of rows) {
-    const rest = r.items.filter((i) => !used.has(i))
-    if (rest.length < 2) continue
-    const pitch = uniformPitch(rest.map((i) => plist[i].x))
-    if (pitch === null || pitch < 1.0 || pitch > 6.0) continue
-    if (rest.length === 2 && pitch < 1.8) continue
-    for (const i of rest) used.add(i)
-    out.push(rest.map((i) => idx[i]))
-  }
-  // 相邻两个焊盘配对（电阻/电容等）
-  const rem = plist.map((_, i) => i)
-  for (const i of rem) {
-    if (used.has(i)) continue
-    const p = plist[i]
-    let best = -1
-    let bestD = Infinity
-    for (const j of rem) {
-      if (j === i || used.has(j)) continue
-      const q = plist[j]
-      if (Math.abs(p.y - q.y) > 0.45 && Math.abs(p.x - q.x) > 0.45) continue
-      const d = Math.hypot(p.x - q.x, p.y - q.y)
-      if (d < 1.0 || d > 6.5) continue
-      if (d < bestD) {
-        bestD = d
-        best = j
-      }
-    }
-    if (best >= 0) {
-      used.add(i)
-      used.add(best)
-      out.push([idx[i], idx[best]])
-    }
-  }
-  // 单个焊盘 → 单引脚元件
-  for (let i = 0; i < plist.length; i++) {
-    if (!used.has(i)) out.push([idx[i]])
-  }
-  return out
+  for (const l of lines) l.items.sort((a, b) => (axis === 'x' ? plist[a].y - plist[b].y : plist[a].x - plist[b].x))
+  lines.sort((a, b) => a.pos - b.pos)
+  return lines
 }
 
+function samePad(a: RawPad, b: RawPad): boolean {
+  if (a.shape !== b.shape) return false
+  return Math.abs(a.w - b.w) <= Math.max(a.w, b.w) * 0.2 + 0.08 && Math.abs(a.h - b.h) <= Math.max(a.h, b.h) * 0.2 + 0.08
+}
+
+function boxGap(a: Box, b: Box): number {
+  const dx = Math.max(a.x0 - b.x1, b.x0 - a.x1, 0)
+  const dy = Math.max(a.y0 - b.y1, b.y0 - a.y1, 0)
+  return Math.hypot(dx, dy)
+}
+
+/**
+ * 只按焊盘几何聚类，不依赖丝印（真实 Gerber 的电阻丝印常被拆成左右两个括号，每个只靠近一个焊盘，拿丝印圈组会把一颗电阻拆成两半）。
+ * 顺序：四边引脚封装 → 双排 IC / 排针 → SOT（3+2、2+1）→ 均匀单排排针 → 两两配对（电阻/电容/电感/二极管/晶振）→ 单焊盘测试点。
+ */
+function clusterPads(plist: RawPad[], drilled: boolean[], islands: SilkIsland[]): number[][] {
+  const used = new Set<number>()
+  const out: number[][] = []
+  const take = (ids: number[]): void => {
+    for (const i of ids) used.add(i)
+    out.push(ids)
+  }
+  const X = (i: number): number => plist[i].x
+  const Y = (i: number): number => plist[i].y
+  const rows = clusterLines(plist, 'y')
+  const cols = clusterLines(plist, 'x')
+  const free = (items: number[]): number[] => items.filter((i) => !used.has(i))
+
+  // 1) 四边引脚封装（QFP/QFN）：先找左右两列等数、等距、对齐的引脚排，再看两列之间上下各有一整排等距引脚（支持板上同时有其它元件）
+  for (let ci = 0; ci < cols.length; ci++) {
+    for (let cj = ci + 1; cj < cols.length; cj++) {
+      const L = cols[ci]
+      const R = cols[cj]
+      const N = L.items.length
+      if (N < 3 || R.items.length !== N) continue
+      if (!L.items.every((i) => !used.has(i)) || !R.items.every((i) => !used.has(i))) continue
+      const ysL = L.items.map(Y)
+      const ysR = R.items.map(Y)
+      if (!ysL.every((v, k) => Math.abs(v - ysR[k]) <= 0.25)) continue
+      const pSide = uniformPitch(ysL)
+      if (pSide === null) continue
+      const gap = R.pos - L.pos
+      if (gap < pSide * (N - 1) + 0.5) continue
+      const insideLines: Line[] = []
+      for (let i = 0; i < plist.length; i++) {
+        if (used.has(i)) continue
+        if (X(i) <= L.pos + 0.25 || X(i) >= R.pos - 0.25) continue
+        const ln = insideLines.find((l) => Math.abs(l.pos - Y(i)) <= 0.25)
+        if (ln) ln.items.push(i)
+        else insideLines.push({ pos: Y(i), items: [i] })
+      }
+      insideLines.sort((a, b) => a.pos - b.pos)
+      const topRow = insideLines.find((l) => l.pos < ysL[0] - 0.3 && l.items.length === N)
+      const botRow = [...insideLines].reverse().find((l) => l.pos > ysL[N - 1] + 0.3 && l.items.length === N)
+      if (!topRow || !botRow) continue
+      const xsT = topRow.items.map(X).sort((a, b) => a - b)
+      const xsB = botRow.items.map(X).sort((a, b) => a - b)
+      const pT = uniformPitch(xsT)
+      const pB = uniformPitch(xsB)
+      if (pT === null || pB === null) continue
+      if (Math.abs(pT - pSide) > Math.max(pT, pSide) * 0.12 + 0.03) continue
+      if (Math.abs(pB - pSide) > Math.max(pB, pSide) * 0.12 + 0.03) continue
+      if (!xsT.every((v, k) => Math.abs(v - xsB[k]) <= 0.25)) continue
+      if (xsT[0] < L.pos - 0.25 || xsT[N - 1] > R.pos + 0.25) continue
+      const idxs = [...L.items, ...R.items, ...topRow.items, ...botRow.items].sort((a, b) => a - b)
+      take(idxs)
+    }
+  }
+
+  // 2) 双排同数、x 对齐、等距 → SOIC/SOP/TSSOP/SOT-23-6/2×N 排针
+  for (let a = 0; a < rows.length; a++) {
+    for (let b = a + 1; b < rows.length; b++) {
+      const A = free(rows[a].items)
+      const B = free(rows[b].items)
+      if (A.length < 2 || A.length !== B.length) continue
+      if (!A.every((ia, k) => Math.abs(X(ia) - X(B[k])) <= 0.3)) continue
+      const pA = uniformPitch(A.map(X))
+      const pB = uniformPitch(B.map(X))
+      if (pA === null || pB === null || Math.abs(pA - pB) > Math.max(pA, pB) * 0.12 + 0.03) continue
+      if (pA < 0.35 || pA > 6.0) continue
+      if (A.length === 2 && pA > 1.5) continue // 两个焊盘的“排”交给配对（电阻等）
+      const dy = rows[b].pos - rows[a].pos
+      if (dy < 0.6 || dy > 30) continue
+      if (!A.every((i) => samePad(plist[i], plist[B[A.indexOf(i)]]))) continue
+      take([...B, ...A])
+    }
+  }
+
+  // 3) SOT-23-5 类：一排比另一排多一个、交错半个间距（3+2 / 5+4…）
+  for (let a = 0; a < rows.length; a++) {
+    for (let b = 0; b < rows.length; b++) {
+      if (a === b) continue
+      const A = free(rows[a].items)
+      const B = free(rows[b].items)
+      if (B.length < 2 || A.length !== B.length + 1) continue
+      const pA = uniformPitch(A.map(X))
+      const pB = uniformPitch(B.map(X))
+      if (pA === null || pB === null) continue
+      if (pA < 0.35 || pA > 1.5) continue
+      // 少一个的那排间距更大：SOT-23-5 是 3 个 @0.95 + 2 个 @1.9（对齐外侧两脚）；也接受落在相邻两脚中点的情况
+      const expectB = (pA * (A.length - 1)) / (B.length - 1)
+      if (Math.abs(pB - expectB) > expectB * 0.18 + 0.03) continue
+      const dy = Math.abs(rows[b].pos - rows[a].pos)
+      if (dy < 1.0 || dy > 4.0) continue
+      const onGrid = (ib: number): boolean =>
+        A.some(
+          (ia, k) =>
+            Math.abs(X(ib) - X(ia)) <= 0.25 ||
+            (k + 1 < A.length && Math.abs(X(ib) - (X(A[k]) + X(A[k + 1])) / 2) <= 0.25)
+        )
+      const alignedRow = B.every(onGrid)
+      const sized = A.every((ia) => samePad(plist[ia], plist[B[0]]))
+      if (!alignedRow || !sized) continue
+      take([...A, ...B])
+    }
+  }
+
+  // 4) SOT-23 / SOT-323 类：同排 2 个等大焊盘 + 对面正中 1 个焊盘 → 三极管
+  // 这个形状单靠焊盘和「一个横放电阻 + 一个竖放电阻」分不开，要求有丝印同时覆盖其中至少两个焊盘（三极管外框）才合并，否则留给配对
+  const inIsland = (isl: SilkIsland, t: number): boolean => {
+    const p = plist[t]
+    const e = 0.35
+    return p.x >= isl.box.x0 - e && p.x <= isl.box.x1 + e && p.y >= isl.box.y0 - e && p.y <= isl.box.y1 + e
+  }
+  for (let i = 0; i < plist.length; i++) {
+    if (used.has(i)) continue
+    for (let j = i + 1; j < plist.length; j++) {
+      if (used.has(j)) continue
+      const p = plist[i]
+      const q = plist[j]
+      if (Math.abs(p.y - q.y) > 0.25 || !samePad(p, q)) continue
+      const d = Math.abs(p.x - q.x)
+      if (d < 1.4 || d > 2.4) continue
+      const mx = (p.x + q.x) / 2
+      const my = (p.y + q.y) / 2
+      let k = -1
+      for (let t = 0; t < plist.length; t++) {
+        if (t === i || t === j || used.has(t)) continue
+        const r = plist[t]
+        if (!samePad(r, p)) continue
+        if (Math.abs(r.x - mx) > 0.3) continue
+        if (Math.abs(r.y - my) < 1.0 || Math.abs(r.y - my) > 3.4) continue
+        k = t
+        break
+      }
+      if (k >= 0) {
+        const framed = islands.some((isl) => [i, j, k].filter((t) => inIsland(isl, t)).length >= 2)
+        if (!framed) continue
+        take([i, j, k])
+        break
+      }
+    }
+  }
+
+  // 5) 均匀单排（≥3 个）：有钻孔（排针 / 直插）或间距 ≥2.2mm（排针）才当排针；SMD 小间距的一排留给配对（一排 0603/0805 电阻）
+  const linesAndAxes: { line: Line; vertical: boolean }[] = [
+    ...rows.map((line) => ({ line, vertical: false })),
+    ...cols.map((line) => ({ line, vertical: true }))
+  ]
+  for (const { line, vertical } of linesAndAxes) {
+    const rest = free(line.items)
+    if (rest.length < 3) continue
+    const pitch = uniformPitch(rest.map((i) => (vertical ? Y(i) : X(i))))
+    if (pitch === null || pitch < 1.0 || pitch > 6.0) continue
+    const tht = rest.every((i) => drilled[i])
+    if (!tht && pitch < 2.2) continue
+    take(rest)
+  }
+
+  // 6) 两两配对：同排/同列、等大、间距 0.55~7mm（0603 约 1.8、0805 约 2.0、1206 约 3.2）
+  interface PairCand {
+    i: number
+    j: number
+    score: number
+  }
+  const cand: PairCand[] = []
+  for (let i = 0; i < plist.length; i++) {
+    if (used.has(i)) continue
+    for (let j = i + 1; j < plist.length; j++) {
+      if (used.has(j)) continue
+      const p = plist[i]
+      const q = plist[j]
+      if (!samePad(p, q)) continue
+      const horiz = Math.abs(p.y - q.y) <= 0.25
+      const vert = Math.abs(p.x - q.x) <= 0.25
+      if (!horiz && !vert) continue
+      const d = Math.hypot(p.x - q.x, p.y - q.y)
+      if (d < 0.55 || d > 7.0) continue
+      const sizeDiff = Math.abs(p.w - q.w) + Math.abs(p.h - q.h)
+      cand.push({ i, j, score: d + sizeDiff * 2 })
+    }
+  }
+  cand.sort((a, b) => a.score - b.score)
+  for (const c of cand) {
+    if (used.has(c.i) || used.has(c.j)) continue
+    take([c.i, c.j])
+  }
+
+  // 7) 剩余单焊盘 → 测试点 / 单引脚元件
+  for (let i = 0; i < plist.length; i++) if (!used.has(i)) take([i])
+  return out
+}
 /** 引脚编号顺序：按行（y）从上到下，行内 x 升序；偶数行反向（两排芯片逆时针蛇形编号）。 */
 function orderPins(pts: Point[]): number[] {
   const idx = pts.map((_, i) => i)
@@ -315,44 +465,59 @@ export function inferGerberParts(input: {
     alive.push(i)
   }
 
-  // 3) 分组：先按丝印岛（最小外框优先），剩下的按焊盘阵列/相邻配对
+  // 3) 分组：只按焊盘几何（不看丝印——真实 Gerber 的电阻丝印常拆成左右两个括号，每个只靠近一个焊盘，拿丝印分组会把一颗电阻拆成两半）；再按位置把丝印岛挂到最接近的元件上
   interface Group {
     side: 'top' | 'bottom'
     idx: number[]
     strokes: SilkStroke[]
+    box: Box
   }
   const groups: Group[] = []
-  const claimed = new Set<number>()
   for (const side of ['top', 'bottom'] as const) {
     const sideIdx = alive.filter((i) => pads[i].side === side)
     if (sideIdx.length === 0) continue
-    const islands = silkIslands(input.silk[side] ?? [])
-    const byIsland: number[][] = islands.map(() => [])
-    for (const pi of sideIdx) {
-      const p = pads[pi]
+    const restPads = sideIdx.map((i) => pads[i])
+    const sideIslands = silkIslands(input.silk[side] ?? [])
+    for (const g of clusterPads(restPads, sideIdx.map((i) => (padDrill.get(i) ?? 0) > 0), sideIslands)) {
+      const idx = g.map((k) => sideIdx[k])
+      const corners: Point[] = []
+      for (const i of idx) {
+        const b = padBox(pads[i])
+        corners.push({ x: b.x0, y: b.y0 }, { x: b.x1, y: b.y1 })
+      }
+      groups.push({ side, idx, strokes: [], box: pointsBox(corners) })
+    }
+  }
+  // 3b) 丝印归属：每个丝印岛整体挂到外框最接近的元件（同一元件可由多个不相连的岛组成，比如电阻两端的括号、排针的整圈外框）
+  for (const side of ['top', 'bottom'] as const) {
+    const sideGroups = groups.filter((g) => g.side === side)
+    if (sideGroups.length === 0) continue
+    for (const isl of silkIslands(input.silk[side] ?? [])) {
+      const ib = isl.box
+      if (Math.max(ib.x1 - ib.x0, ib.y1 - ib.y0) > 30) continue
+      const icx = (ib.x0 + ib.x1) / 2
+      const icy = (ib.y0 + ib.y1) / 2
       let best = -1
-      let bestArea = Infinity
-      islands.forEach((isl, k) => {
-        const e = 0.45
-        if (p.x < isl.box.x0 - e || p.x > isl.box.x1 + e || p.y < isl.box.y0 - e || p.y > isl.box.y1 + e) return
-        const area = (isl.box.x1 - isl.box.x0) * (isl.box.y1 - isl.box.y0)
-        if (area < bestArea) {
-          bestArea = area
+      let bestScore = Infinity
+      let close = 0
+      sideGroups.forEach((g, k) => {
+        const gap = boxGap(ib, g.box)
+        if (gap <= 0.2) close++
+        const gcx = (g.box.x0 + g.box.x1) / 2
+        const gcy = (g.box.y0 + g.box.y1) / 2
+        const score = gap + 0.01 * Math.hypot(icx - gcx, icy - gcy)
+        if (score < bestScore) {
+          bestScore = score
           best = k
         }
       })
-      if (best >= 0) byIsland[best].push(pi)
-    }
-    islands.forEach((isl, k) => {
-      if (byIsland[k].length === 0) return
-      for (const pi of byIsland[k]) claimed.add(pi)
-      groups.push({ side, idx: byIsland[k], strokes: isl.strokes })
-    })
-    const rest = sideIdx.filter((i) => !claimed.has(i))
-    const restPads = rest.map((i) => pads[i])
-    for (const g of clusterUnclaimed(restPads, rest)) {
-      for (const i of g) claimed.add(i)
-      groups.push({ side, idx: g, strokes: [] })
+      // 跨过很多元件外框的丝印（板名、logo、定位线）不属于某个元件
+      if (best < 0 || bestScore > 0.6 || close > 4) continue
+      const g = sideGroups[best]
+      const b = g.box
+      const inside = ib.x0 >= b.x0 - 2.5 && ib.x1 <= b.x1 + 2.5 && ib.y0 >= b.y0 - 2.5 && ib.y1 <= b.y1 + 2.5
+      if (!inside) continue
+      g.strokes.push(...isl.strokes)
     }
   }
 
@@ -427,7 +592,17 @@ export function inferGerberParts(input: {
     let lib = partKeyToLib.get(key)
     if (!lib) {
       const id = 'gerber-' + hashStr(key)
-      const baseName = 'Gerber 导入 ' + nPins + 'P ' + wmm + '×' + hmm + 'mm'
+      // 两个等大矩形焊盘的贴片件：按焊盘中心距粗略认一下常见阻容封装，只用于命名好认
+      let chip = ''
+      if (nPins === 2) {
+        const a = pads[g.idx[0]]
+        const b = pads[g.idx[1]]
+        if (a.shape === 'rect' && !((padDrill.get(g.idx[0]) ?? 0) > 0)) {
+          const d = Math.hypot(a.x - b.x, a.y - b.y)
+          chip = d < 1.15 ? '0402' : d < 1.95 ? '0603' : d < 2.6 ? '0805' : d < 3.6 ? '1206' : ''
+        }
+      }
+      const baseName = 'Gerber 导入 ' + nPins + 'P' + (chip ? ' ' + chip : '') + ' ' + wmm + '×' + hmm + 'mm'
       let name = baseName
       const owner = nameOwners.get(baseName)
       if (owner && owner !== id) {
@@ -443,6 +618,7 @@ export function inferGerberParts(input: {
         来源: 'Gerber 导入'
       }
       if (isFinite(pitch)) params['焊盘间距'] = R3(pitch) + 'mm'
+      if (chip) params['封装推测'] = chip + '（仅按焊盘间距推测，R/C/L/D 请确认）'
       lib = {
         id,
         category: 'custom',
