@@ -61,13 +61,18 @@ const PAD_ICON = (
   <svg viewBox="0 0 16 16" width="14" height="14"><rect x="2.5" y="4" width="11" height="8" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1.5" /><circle cx="8" cy="8" r="1.8" fill="currentColor" /></svg>
 )
 
-const PRIMARY_TOOLS: { id: Tool | 'outline'; label: string; key: string; icon: JSX.Element }[] = [
+const POUR_ICON = (
+  <svg viewBox="0 0 16 16" width="14" height="14"><path d="M2.5 10.5l4-7 7 2-2 7-7-.5z" fill="currentColor" fillOpacity="0.3" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /><path d="M6 9.5l3.5-3.5" stroke="currentColor" strokeWidth="1" strokeLinecap="round" /></svg>
+)
+
+const PRIMARY_TOOLS: { id: Tool | 'outline' | 'pour'; label: string; key: string; icon: JSX.Element }[] = [
   { id: 'select', label: '选择', key: '1', icon: CURSOR_ICON },
   { id: 'place', label: '放置', key: '2', icon: PLACE_ICON },
   { id: 'route', label: '走线', key: '3', icon: ROUTE_ICON },
   { id: 'via', label: '过孔', key: '4', icon: VIA_ICON },
   { id: 'outline', label: '板框', key: '5', icon: OUTLINE_ICON },
-  { id: 'pad', label: '焊盘', key: '6', icon: PAD_ICON }
+  { id: 'pad', label: '焊盘', key: '6', icon: PAD_ICON },
+  { id: 'pour', label: '铺铜', key: '7', icon: POUR_ICON }
 ]
 
 function NumField({ value, onChange, step, min, className }: { value: number; onChange: (v: number) => void; step?: number; min?: number; className?: string }): JSX.Element {
@@ -92,6 +97,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
   const [selection, setSelection] = useState<Set<string>>(new Set())
   const [tool, setTool] = useState<Tool>('select')
   const [outlineShape, setOutlineShape] = useState<'rect' | 'poly'>('rect')
+  const [pourShape, setPourShape] = useState<'rect' | 'poly'>('rect')
   const [routeMode, setRouteMode] = useState<RouteMode>('45')
   const [padShape, setPadShape] = useState<'rect' | 'circle' | 'oval'>('rect')
   const [padW, setPadW] = useState(1.5)
@@ -100,6 +106,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
   const [grid, setGrid] = useState(0.5)
   const [layers, setLayers] = useState<LayerVis>({ copper: { top: true, bottom: true }, silkscreen: true, outline: true, drill: true })
   const [routeLayer, setRouteLayer] = useState<string>('top')
+  const [pourNet, setPourNet] = useState<string>('GND')
   const docLayers = layersOf(doc)
   const [placeComponent, setPlaceComponent] = useState<LibraryComponent | null>(null)
   const [agentOpen, setAgentOpen] = useState(false)
@@ -190,6 +197,8 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
     if (t !== 'place') setPlaceComponent(null)
     if (t === 'outlineRect') setOutlineShape('rect')
     if (t === 'outlinePoly') setOutlineShape('poly')
+    if (t === 'pourRect') setPourShape('rect')
+    if (t === 'pourPoly') setPourShape('poly')
   }, [])
 
   const refCounters = useRef<Map<string, number> | null>(null)
@@ -470,6 +479,10 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
         changeTool('pad')
         return
       }
+      if (e.key === '7') {
+        changeTool(pourShape === 'rect' ? 'pourRect' : 'pourPoly')
+        return
+      }
       if (key === 'f') {
         setFitSignal((v) => v + 1)
         return
@@ -493,7 +506,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [selection, tool, grid, outlineShape, saveNow, applyDispatch, undo, redo, changeTool])
+  }, [selection, tool, grid, outlineShape, pourShape, saveNow, applyDispatch, undo, redo, changeTool])
 
   const pickComponent = (c: LibraryComponent): void => {
     setPlaceComponent(c)
@@ -591,8 +604,10 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
   )
 
   const isOutline = tool === 'outlineRect' || tool === 'outlinePoly'
+  const isPour = tool === 'pourRect' || tool === 'pourPoly'
   const conn = getPcbConnectivity(doc)
-  const counts = '元件 ' + doc.footprints.length + ' · 走线 ' + doc.traces.length + ' · 过孔 ' + doc.vias.length + ' · 网络 ' + conn.nets.length + ' · 飞线 ' + conn.ratlines.length
+  const copperCount = Object.values(doc.copper).reduce((n, arr) => n + (Array.isArray(arr) ? arr.length : 0), 0)
+  const counts = '元件 ' + doc.footprints.length + ' · 走线 ' + doc.traces.length + ' · 过孔 ' + doc.vias.length + ' · 铜皮 ' + copperCount + ' · 网络 ' + conn.nets.length + ' · 飞线 ' + conn.ratlines.length
 
   return (
     <div className="editor">
@@ -613,7 +628,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
         <>
         <div className='flex items-center gap-0.5 rounded-lg border border-border bg-card p-0.5'>
           {PRIMARY_TOOLS.map((t) => {
-            const active = tool === t.id || (t.id === 'outline' && isOutline)
+            const active = tool === t.id || (t.id === 'outline' && isOutline) || (t.id === 'pour' && isPour)
             return (
               <Button
                 key={t.id}
@@ -621,7 +636,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
                 variant={active ? 'default' : 'ghost'}
                 className='h-7 gap-1.5 px-2.5 text-xs [&_svg]:h-3.5 [&_svg]:w-3.5'
                 title={t.label + ' (' + t.key + ')'}
-                onClick={() => (t.id === 'outline' ? changeTool(outlineShape === 'rect' ? 'outlineRect' : 'outlinePoly') : changeTool(t.id as Tool))}
+                onClick={() => (t.id === 'outline' ? changeTool(outlineShape === 'rect' ? 'outlineRect' : 'outlinePoly') : t.id === 'pour' ? changeTool(pourShape === 'rect' ? 'pourRect' : 'pourPoly') : changeTool(t.id as Tool))}
               >
                 {t.icon}
                 <span>{t.label}</span>
@@ -822,6 +837,39 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
             <span className="opt-hint">左键放置焊盘</span>
           </>
         )}
+        {isPour && (
+          <>
+            <span className="opt-label">铺铜层</span>
+            <Tabs value={routeLayer} onValueChange={setRouteLayer}>
+              <TabsList className='h-7 p-0.5'>
+                {docLayers.map((l) => (
+                  <TabsTrigger key={l} value={l} className='h-6 px-2.5 text-xs'>{layerLabel(l)}</TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+            <span className="opt-label">网络</span>
+            <Input
+              value={pourNet}
+              onChange={(e) => setPourNet(e.target.value)}
+              list='pour-net-options'
+              placeholder='如 GND'
+              title='铺铜所属网络：同网络焊盘/走线落在铜皮内会被视为连通'
+              className='h-7 w-[110px] px-2 text-xs'
+            />
+            <datalist id='pour-net-options'>
+              {conn.nets.map((n) => (<option key={n.name} value={n.name} />))}
+            </datalist>
+            <span className="opt-label">形状</span>
+            <Tabs value={tool} onValueChange={(v) => changeTool(v as Tool)}>
+              <TabsList className='h-7 p-0.5'>
+                <TabsTrigger value='pourRect' className='h-6 px-2.5 text-xs'>矩形</TabsTrigger>
+                <TabsTrigger value='pourPoly' className='h-6 px-2.5 text-xs'>多边形</TabsTrigger>
+              </TabsList>
+            </Tabs>
+            <span className="opt-sep" />
+            <span className="opt-hint">{tool === 'pourRect' ? '左键按住拖拽画矩形铜皮，松开完成 · 右键取消 · 同网络焊盘在铜皮内即连通' : '左键沿板框加点 · 右键 / 回车 / 双击 闭合完成 · Esc 取消 · 同网络焊盘在铜皮内即连通'}</span>
+          </>
+        )}
         {isOutline && (
           <>
             <span className="opt-label">形状</span>
@@ -891,6 +939,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
             fitSignal={fitSignal}
             zoomRequest={zoomRequest}
             showRatlines={showRatlines}
+            pourNet={pourNet}
           />
           )}
         </div>

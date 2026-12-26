@@ -22,6 +22,7 @@ export type PcbAction =
   | { type: 'translate-ids'; ids: string[]; dx: number; dy: number }
   | { type: 'set-outline'; polys: Point[][] }
   | { type: 'add-copper'; region: CopperRegion }
+  | { type: 'update-copper'; id: string; patch: Partial<Pick<CopperRegion, 'layer' | 'net'>> }
   | { type: 'set-layers'; layers: string[] }
   | { type: 'set-drills'; drills: Drill[] }
   | { type: 'set-rule'; key: keyof PcbRules; value: number }
@@ -157,6 +158,24 @@ export function pcbReducer(state: PcbDocument, action: PcbAction): PcbDocument {
     case 'add-copper': {
       const layer = action.region.layer
       return touch({ ...state, copper: { ...state.copper, [layer]: [...(state.copper[layer] ?? []), action.region] } })
+    }
+    case 'update-copper': {
+      const curLayer = Object.keys(state.copper).find((l) => state.copper[l].some((r) => r.id === action.id))
+      if (!curLayer) return state
+      const cur = state.copper[curLayer].find((r) => r.id === action.id) as CopperRegion
+      const next: CopperRegion = { ...cur, ...action.patch, id: cur.id }
+      if (next.layer === curLayer) {
+        return touch({
+          ...state,
+          copper: { ...state.copper, [curLayer]: state.copper[curLayer].map((r) => (r.id === cur.id ? next : r)) }
+        })
+      }
+      const copper: Record<string, CopperRegion[]> = {
+        ...state.copper,
+        [curLayer]: state.copper[curLayer].filter((r) => r.id !== cur.id)
+      }
+      copper[next.layer] = [...(copper[next.layer] ?? []), next]
+      return touch({ ...state, copper })
     }
     case 'set-layers': {
       const next = action.layers

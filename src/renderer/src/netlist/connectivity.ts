@@ -1,6 +1,6 @@
 // 用途：PCB 连通性分析：按焊盘/走线/过孔的几何接触 + 同一网络分组，生成未连通网络的飞线并汇总网络状态。
 import type { PcbDocument, Point } from '@/types/pcb'
-import { dist, fpPoint, footprintSide, pointToSegDist } from '@/lib/geo'
+import { dist, fpPoint, footprintSide, pointToSegDist, pointTouchesPolygon, polylineTouchesPolygon, polygonsTouch } from '@/lib/geo'
 import { layersOf } from '@/types/layers'
 
 export interface Ratline {
@@ -48,7 +48,9 @@ class DSU {
 interface PadItem { kind: 'pad'; id: string; net: string; layers: Set<string>; center: Point; r: number; label: string }
 interface TraceItem { kind: 'trace'; id: string; net: string; layers: Set<string>; width: number; pts: Point[] }
 interface ViaItem { kind: 'via'; id: string; net: string; layers: Set<string>; center: Point; r: number }
-type Item = PadItem | TraceItem | ViaItem
+/** 铺铜多边形（实心铜）：与同网络、同层的焊盘/走线/过孔/另一块铜皮几何重叠即视为连通。 */
+interface RegionItem { kind: 'region'; id: string; net: string; layers: Set<string>; pts: Point[] }
+type Item = PadItem | TraceItem | ViaItem | RegionItem
 
 function polylineDistance(p: Point[], q: Point[]): number {
   let best = Infinity
@@ -78,6 +80,13 @@ function shareLayer(a: Set<string>, b: Set<string>): boolean {
 
 function touches(a: Item, b: Item): boolean {
   if (!shareLayer(a.layers, b.layers)) return false
+  if (a.kind === 'region' || b.kind === 'region') {
+    const reg = a.kind === 'region' ? a : (b as RegionItem)
+    const other = a.kind === 'region' ? b : a
+    if (other.kind === 'region') return polygonsTouch(reg.pts, other.pts)
+    if (other.kind === 'trace') return polylineTouchesPolygon(other.pts, other.width / 2, reg.pts)
+    return pointTouchesPolygon(other.center, other.r, reg.pts)
+  }
   if (a.kind === 'trace' && b.kind === 'trace') {
     const wa = a.width / 2
     const wb = b.width / 2
@@ -144,6 +153,15 @@ export function getPcbConnectivity(doc: PcbDocument): PcbConnectivity {
       continue
     }
     add(net, { kind: 'via', id: 'v:' + via.id, net, layers: allLayers, center: { x: via.x, y: via.y }, r: via.diameter / 2 })
+  }
+
+  // 铺铜多边形：带网络且有效（≥3 点）的才参与连通性
+  for (const layer of Object.keys(doc.copper)) {
+    for (const r of doc.copper[layer] ?? []) {
+      const net = String(r.net ?? '').trim()
+      if (!net || r.shape !== 'polygon' || r.points.length < 3) continue
+      add(net, { kind: 'region', id: 'c:' + r.id, net, layers: new Set<string>([layer]), pts: r.points })
+    }
   }
 
   const ratlines: Ratline[] = []

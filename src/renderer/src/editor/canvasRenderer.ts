@@ -27,6 +27,8 @@ export interface RenderOpts {
   previewWidth?: number
   draftOutline: Point[] | null
   draftClosed?: boolean
+  /** 构图中的草稿层（给出时用该铜层颜色画预览：铺铜） */
+  draftLayer?: string
   routeStart: Point | null
   /** 是否绘制未连通网络的飞线（默认不画） */
   showRatlines?: boolean
@@ -245,14 +247,16 @@ function drawOutline(ctx: CanvasRenderingContext2D, doc: PcbDocument, sx: (n: nu
     ctx.stroke()
   }
   if (opts.draftOutline && opts.draftOutline.length > 0) {
+    const draftColor = opts.draftLayer ? (opts.draftLayer === 'top' ? pal.top : opts.draftLayer === 'bottom' ? pal.bottom : layerColor(opts.draftLayer)) : pal.outline
+    ctx.strokeStyle = draftColor
     ctx.setLineDash([6, 4])
     ctx.beginPath()
     ctx.moveTo(sx(opts.draftOutline[0].x), sy(opts.draftOutline[0].y))
     for (let i = 1; i < opts.draftOutline.length; i++) ctx.lineTo(sx(opts.draftOutline[i].x), sy(opts.draftOutline[i].y))
     if (opts.draftClosed) {
       ctx.closePath()
-      ctx.globalAlpha = 0.08
-      ctx.fillStyle = pal.outline
+      ctx.globalAlpha = 0.22
+      ctx.fillStyle = draftColor
       ctx.fill()
       ctx.globalAlpha = 1
     } else if (opts.hover) {

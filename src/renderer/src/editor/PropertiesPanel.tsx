@@ -4,6 +4,7 @@ import type { PcbDocument } from '@/types/pcb'
 import type { PcbAction } from '@/store/pcbStore'
 import { findComponent } from '@/library/catalog'
 import { layersOf, layerLabel } from '@/types/layers'
+import { polygonArea } from '@/lib/geo'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -60,6 +61,7 @@ export default function PropertiesPanel({ doc, selection, dispatch, onCollapse }
   const fp = selId ? doc.footprints.find((f) => f.id === selId) : null
   const tr = selId && !fp ? doc.traces.find((t) => t.id === selId) : null
   const via = selId && !fp && !tr ? doc.vias.find((v) => v.id === selId) : null
+  const cu = selId && !fp && !tr && !via ? Object.values(doc.copper).flat().find((c) => c.id === selId) ?? null : null
   const lib = fp?.libraryId ? findComponent(fp.libraryId) : undefined
   const layers = layersOf(doc)
 
@@ -185,14 +187,41 @@ export default function PropertiesPanel({ doc, selection, dispatch, onCollapse }
         </div>
       )}
 
-      {!fp && !tr && !via && selection.size > 1 && (
+      {cu && (() => {
+        const area = cu.shape === 'polygon' ? polygonArea(cu.points) : (cu.w ?? 0) * (cu.h ?? 0)
+        return (
+          <div className='space-y-1.5 p-3'>
+            {editRow('网络', <CommitInput value={cu.net ?? ''} placeholder='如 GND（留空为无网络）' title='铺铜所属网络：同网络焊盘/走线落在铜皮内会被视为连通' onCommit={(v) => dispatch({ type: 'update-copper', id: cu.id, patch: { net: v.trim() || undefined } })} />)}
+            <div className='flex items-center gap-2 text-xs'>
+              <span className='w-[60px] shrink-0 text-muted-foreground'>层</span>
+              <select
+                className='h-7 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 text-xs'
+                value={cu.layer}
+                title='铺铜所在铜层'
+                onChange={(e) => dispatch({ type: 'update-copper', id: cu.id, patch: { layer: e.target.value } })}
+              >
+                {layers.map((l) => (<option key={l} value={l}>{layerLabel(l)}</option>))}
+              </select>
+            </div>
+            <div className='h-px bg-border' />
+            {infoRow('层', layerLabel(cu.layer))}
+            {infoRow('面积', area.toFixed(2) + ' mm²')}
+            {infoRow('节点数', cu.points.length)}
+            <div className='flex gap-2 pt-1.5'>
+              <Button size='sm' variant='destructive' className='flex-1' onClick={() => dispatch({ type: 'delete-ids', ids: [cu.id] })}><Trash2 />删除铜皮</Button>
+            </div>
+          </div>
+        )
+      })()}
+
+      {!fp && !tr && !via && !cu && selection.size > 1 && (
         <div className='space-y-2 p-3'>
           <div className='text-xs text-muted-foreground'>已选中 {selection.size} 个对象</div>
           <Button size='sm' variant='destructive' className='w-full' onClick={() => dispatch({ type: 'delete-ids', ids: [...selection] })}><Trash2 />删除选中</Button>
         </div>
       )}
-      {!fp && !tr && !via && selection.size <= 1 && (
-        <div className='px-3 py-4 text-xs leading-relaxed text-muted-foreground'>选中元件或导线后在此编辑属性（位号、值、坐标、旋转、网络、层、线宽、简介）。</div>
+      {!fp && !tr && !via && !cu && selection.size <= 1 && (
+        <div className='px-3 py-4 text-xs leading-relaxed text-muted-foreground'>选中元件、导线、过孔或铜皮后在此编辑属性（位号、值、坐标、旋转、网络、层、线宽、简介）。</div>
       )}
 
       <div className='space-y-1.5 border-t border-border p-3'>

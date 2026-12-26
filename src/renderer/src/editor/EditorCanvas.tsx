@@ -12,7 +12,7 @@ import { hoverInfoFor } from './hoverInfo'
 import { Button } from '@/components/ui/button'
 import { Minus, Plus, Scan, Trash2, X } from 'lucide-react'
 
-export type Tool = 'select' | 'place' | 'route' | 'via' | 'pad' | 'outlineRect' | 'outlinePoly'
+export type Tool = 'select' | 'place' | 'route' | 'via' | 'pad' | 'outlineRect' | 'outlinePoly' | 'pourRect' | 'pourPoly'
 export type RouteMode = '45' | '90' | 'any'
 
 const ZOOM_MIN = 2
@@ -70,6 +70,8 @@ interface EditorCanvasProps {
   zoomRequest?: { points: Point[]; key: number } | null
   /** 是否显示未连通网络的飞线 */
   showRatlines?: boolean
+  /** 铺铜所属网络（新建铺铜时使用） */
+  pourNet?: string
 }
 
 export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
@@ -204,6 +206,15 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
     resetRoute()
   }
 
+  const commitPour = (pts: Point[]): void => {
+    const p = propsRef.current
+    if (pts.length < 3) return
+    p.dispatch({
+      type: 'add-copper',
+      region: { id: uid('cu-'), layer: p.routeLayer, shape: 'polygon', points: pts, net: (p.pourNet ?? '').trim() || undefined }
+    })
+  }
+
   const commitOutlinePoly = (): void => {
     const p = propsRef.current
     if (draft.current && draft.current.length >= 3) {
@@ -220,6 +231,13 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
       commitOutlinePoly()
       if (p.tool === 'outlinePoly') p.onToolChange('select')
     } else if (p.tool === 'outlineRect') {
+      rectStart.current = null
+      draft.current = null
+    } else if (p.tool === 'pourPoly') {
+      if (draft.current && draft.current.length >= 3) commitPour(draft.current)
+      draft.current = null
+      p.onToolChange('select')
+    } else if (p.tool === 'pourRect') {
       rectStart.current = null
       draft.current = null
     } else if (p.tool === 'place') {
@@ -282,7 +300,8 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
         preview,
         previewWidth: p.doc.rules.defaultTraceWidth,
         draftOutline: draft.current,
-        draftClosed: rectStart.current !== null,
+        draftClosed: rectStart.current !== null || p.tool === 'pourPoly',
+        draftLayer: p.tool === 'pourPoly' || p.tool === 'pourRect' ? p.routeLayer : undefined,
         routeStart: null,
         showRatlines: p.showRatlines
       })
@@ -547,6 +566,19 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
         }
         break
       }
+      case 'pourRect': {
+        rectStart.current = sp
+        draft.current = rectPoly(sp, sp)
+        break
+      }
+      case 'pourPoly': {
+        if (!draft.current) draft.current = []
+        const last = draft.current[draft.current.length - 1]
+        if (!last || last.x !== sp.x || last.y !== sp.y) {
+          draft.current = [...draft.current, sp]
+        }
+        break
+      }
     }
   }
 
@@ -594,7 +626,7 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
     } else if (p.tool !== 'place') {
       ghost.current = null
     }
-    if (p.tool === 'outlineRect' && rectStart.current) {
+    if ((p.tool === 'outlineRect' || p.tool === 'pourRect') && rectStart.current) {
       draft.current = rectPoly(rectStart.current, sp)
     }
     if (p.tool === 'select' && pointDrag.current) {
@@ -633,6 +665,18 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
       rectStart.current = null
       draft.current = null
     }
+    if (p.tool === 'pourRect' && rectStart.current) {
+      const sp = snapPoint(toWorld(e.clientX, e.clientY), p.grid)
+      const poly = rectPoly(rectStart.current, sp)
+      const w = poly[1].x - poly[0].x
+      const h = poly[2].y - poly[0].y
+      if (w > 1e-6 && h > 1e-6) {
+        commitPour(poly)
+        p.onToolChange('select')
+      }
+      rectStart.current = null
+      draft.current = null
+    }
     drag.current = null
     pointDrag.current = null
     panning.current = null
@@ -641,7 +685,7 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
 
   const onDblClick = (): void => {
     const p = propsRef.current
-    if (p.tool === 'route' || p.tool === 'outlinePoly') finish()
+    if (p.tool === 'route' || p.tool === 'outlinePoly' || p.tool === 'pourPoly') finish()
   }
 
   return (

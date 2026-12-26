@@ -1,7 +1,8 @@
 // 用途：设计检查（DRC）：板框缺失、元件/走线出板框、线宽、悬空端点、同层线间距、线到焊盘间距、未布线网络（网络未知则跳过并提示）。
 import type { PcbDocument, Point } from '@/types/pcb'
 import type { AgentTestFinding, AgentTestReport } from './types'
-import { pointInPolygon, pointToSegDist, dist } from '@/lib/geo'
+import { pointInPolygon, pointToSegDist, dist, footprintSide, pointTouchesPolygon, polylineTouchesPolygon, polygonsTouch } from '@/lib/geo'
+import { layerLabel } from '@/types/layers'
 import { padWorldPosition } from '@/editor/tools'
 import { getPcbConnectivity } from '@/netlist/connectivity'
 
@@ -168,6 +169,59 @@ export function runDrc(doc: PcbDocument): AgentTestReport {
         severity: 'warn',
         message: '网络 ' + n.name + ' 未连通：' + n.pinCount + ' 个焊盘分成多块，还差 ' + n.ratlineCount + ' 条连接（飞线）',
         ids: []
+      })
+    }
+  }
+
+  // 铺铜短路检查：带网络的铺铜多边形与不同网络的焊盘 / 走线 / 过孔 / 另一块铜皮重叠 → error
+  const pours: { id: string; layer: string; net: string; pts: Point[] }[] = []
+  for (const layer of Object.keys(doc.copper)) {
+    for (const r of doc.copper[layer] ?? []) {
+      const net = String(r.net ?? '').trim()
+      if (net && r.shape === 'polygon' && r.points.length >= 3) pours.push({ id: r.id, layer, net, pts: r.points })
+    }
+  }
+  for (const c of pours) {
+    let clash = ''
+    for (const fp of doc.footprints) {
+      const side = footprintSide(fp)
+      for (const pad of fp.pads) {
+        const net = String(pad.net ?? '').trim()
+        if (!net || net === c.net) continue
+        const through = !!(pad.drill && pad.drill > 0)
+        if (!through && side !== c.layer) continue
+        const center = padWorldPosition(fp, pad)
+        const r = pad.shape === 'circle' ? pad.w / 2 : Math.hypot(pad.w, pad.h) / 2
+        if (pointTouchesPolygon(center, r, c.pts)) { clash = '焊盘 ' + fp.ref + '.' + (pad.pin ?? '') + '（' + net + '）'; break }
+      }
+      if (clash) break
+    }
+    if (!clash) {
+      for (const tr of doc.traces) {
+        if (tr.layer !== c.layer) continue
+        const net = String(tr.net ?? '').trim()
+        if (!net || net === c.net) continue
+        if (polylineTouchesPolygon(tr.points, tr.width / 2, c.pts)) { clash = '走线（' + net + '）'; break }
+      }
+    }
+    if (!clash) {
+      for (const via of doc.vias) {
+        const net = String(via.net ?? '').trim()
+        if (!net || net === c.net) continue
+        if (pointTouchesPolygon({ x: via.x, y: via.y }, via.diameter / 2, c.pts)) { clash = '过孔（' + net + '）'; break }
+      }
+    }
+    if (!clash) {
+      for (const o of pours) {
+        if (o.id === c.id || o.layer !== c.layer || o.net === c.net) continue
+        if (polygonsTouch(c.pts, o.pts)) { clash = '铜皮（' + o.net + '）'; break }
+      }
+    }
+    if (clash) {
+      findings.push({
+        severity: 'error',
+        message: '铺铜「' + c.net + '」（' + layerLabel(c.layer) + '）与不同网络的' + clash + ' 重叠，会短路：缩小铺铜或修改网络',
+        ids: [c.id]
       })
     }
   }
