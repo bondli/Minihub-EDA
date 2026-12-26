@@ -109,6 +109,7 @@ export interface MinihubAPI {
     followingList(): Promise<{ users: ShowcaseAuthor[] }>
     userProfile(userId: number): Promise<ShowcaseUserProfile>
     mine(): Promise<ShowcaseListResult>
+    refresh(id: number): Promise<{ ok: boolean; id: number; sourceName: string; updatedAt: number }>
   }
   library: {
     get(): Promise<unknown[]>
@@ -259,6 +260,8 @@ export interface ShowcaseDetail {
 }
 
 export interface ShowcasePublishPayload {
+  /** 源云端项目 id（用于「更新到目前项目」定位原项目） */
+  projectId?: string
   name: string
   description: string
   tags: string

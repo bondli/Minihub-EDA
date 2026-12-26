@@ -67,6 +67,36 @@ function authorOut(r: RowDataPacket, uid: number): Record<string, unknown> {
   }
 }
 
+// 从板图 doc 生成广场预览（板框轮廓 + 元件中心点），坐标保留两位小数
+function buildPreviewFromDoc(doc: Record<string, unknown>): { outline: number[][][]; parts: number[][] } {
+  const round = (v: number): number => Math.round(v * 100) / 100
+  const outline: number[][][] = []
+  const rawOutline = Array.isArray(doc.outline) ? doc.outline : []
+  for (const poly of rawOutline.slice(0, 20)) {
+    if (!Array.isArray(poly)) continue
+    const pts: number[][] = []
+    for (const p of poly.slice(0, 400)) {
+      if (!p || typeof p !== 'object') continue
+      const q = p as Record<string, unknown>
+      const x = Number(q.x)
+      const y = Number(q.y)
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue
+      pts.push([round(x), round(y)])
+    }
+    if (pts.length) outline.push(pts)
+  }
+  const parts: number[][] = []
+  const fps = Array.isArray(doc.footprints) ? doc.footprints : []
+  for (const f of fps.slice(0, 2000)) {
+    if (!f || typeof f !== 'object') continue
+    const q = f as Record<string, unknown>
+    const x = Number(q.x)
+    const y = Number(q.y)
+    if (Number.isFinite(x) && Number.isFinite(y)) parts.push([round(x), round(y)])
+  }
+  return { outline, parts }
+}
+
 async function followersCount(userId: number): Promise<number> {
   const rows = await query<RowDataPacket[]>('SELECT COUNT(*) AS n FROM mh_pub_follows WHERE followee_id = ?', [userId])
   return Number(rows[0]?.n || 0)
@@ -263,6 +293,16 @@ router.post('/', async (req, res, next) => {
       clean.push([gn, gc])
     }
     if (total > 8 * 1024 * 1024) throw new ApiError(413, 'Gerber 总大小超过 8MB')
+    const sourcePidRaw = String(body.projectId || body.pid || '').trim()
+    let sourcePid: string | null = null
+    if (sourcePidRaw && charLen(sourcePidRaw) <= 64) {
+      try {
+        const own = await query<RowDataPacket[]>('SELECT 1 FROM mh_projects WHERE user_id = ? AND pid = ? LIMIT 1', [uid, sourcePidRaw])
+        if (own[0]) sourcePid = sourcePidRaw
+      } catch {
+        /* 记录源项目失败不影响发布 */
+      }
+    }
     const now = nowUtcSql()
     const result = await withTransaction(async (conn) => {
       const dup = await connQuery<RowDataPacket[]>(
@@ -276,8 +316,8 @@ router.post('/', async (req, res, next) => {
       let pid: number
       try {
         const r = await conn.query(
-          'INSERT INTO mh_pub_projects (user_id, author, name, description, tags, doc, preview, allow_download, created_at, updated_at, sch) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-          [uid, author, name, desc, tags, dtxt, pv, allowDownload, now, now, stxt]
+          'INSERT INTO mh_pub_projects (user_id, author, name, description, tags, doc, preview, allow_download, created_at, updated_at, sch, source_pid) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+          [uid, author, name, desc, tags, dtxt, pv, allowDownload, now, now, stxt, sourcePid]
         )
         pid = Number((r[0] as { insertId: number }).insertId)
       } catch (e) {
@@ -295,6 +335,57 @@ router.post('/', async (req, res, next) => {
       return { id: pid, createdAt: sqlDateToMs(now) }
     })
     res.json(result)
+  } catch (e) {
+    next(e)
+  }
+})
+
+// 更新到目前项目：把广场发布的内容（板图 / 原理图 / 预览）刷新为该用户云端项目的最新版本。
+// 发布记录记录了源项目 id 时按 id 找；旧发布没有记录时按同用户同名项目匹配。找不到原项目 → 404（客户端弹失败提示）。
+router.post('/:itemId/refresh', async (req, res, next) => {
+  try {
+    const uid = uidOf(req)
+    const itemId = parseId(req.params.itemId)
+    const rows = await query<RowDataPacket[]>('SELECT id, user_id, name, source_pid FROM mh_pub_projects WHERE id = ? LIMIT 1', [itemId])
+    const pub = rows[0]
+    if (!pub) throw new ApiError(404, '发布项目不存在')
+    if (Number(pub.user_id) !== uid) throw new ApiError(403, '只能更新自己发布的项目')
+    const sourcePid = pub.source_pid ? String(pub.source_pid) : ''
+    let proj: RowDataPacket | undefined
+    if (sourcePid) {
+      const pr = await query<RowDataPacket[]>('SELECT name, board, sch FROM mh_projects WHERE user_id = ? AND pid = ? LIMIT 1', [uid, sourcePid])
+      proj = pr[0]
+      if (!proj) throw new ApiError(404, '原项目已不存在（可能已被删除），无法更新')
+    } else {
+      const pr = await query<RowDataPacket[]>('SELECT name, board, sch FROM mh_projects WHERE user_id = ? AND name = ? LIMIT 1', [uid, String(pub.name)])
+      proj = pr[0]
+      if (!proj) throw new ApiError(404, `找不到原项目「${String(pub.name)}」（可能已被删除或改名），无法更新`)
+    }
+    const dtxt = typeof proj.board === 'string' ? proj.board : ''
+    if (!dtxt.trim()) throw new ApiError(400, '原项目内容为空，无法更新')
+    if (charLen(dtxt) > 1024 * 1024) throw new ApiError(413, '原项目数据超过 1MB，无法更新')
+    let doc: Record<string, unknown>
+    try {
+      const v = JSON.parse(dtxt) as unknown
+      if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('bad')
+      doc = v as Record<string, unknown>
+    } catch {
+      throw new ApiError(400, '原项目数据已损坏，无法更新')
+    }
+    let stxt: string | null = null
+    if (typeof proj.sch === 'string' && proj.sch.trim()) {
+      try {
+        const sv = JSON.parse(proj.sch) as unknown
+        if (sv && typeof sv === 'object' && !Array.isArray(sv)) stxt = JSON.stringify(sv)
+      } catch {
+        stxt = null
+      }
+    }
+    if (stxt && charLen(stxt) > 2 * 1024 * 1024) throw new ApiError(413, '原理图数据超过 2MB，无法更新')
+    const pv = JSON.stringify(buildPreviewFromDoc(doc))
+    const now = nowUtcSql()
+    await execute('UPDATE mh_pub_projects SET doc = ?, sch = ?, preview = ?, updated_at = ? WHERE id = ? AND user_id = ?', [dtxt, stxt, pv, now, itemId, uid])
+    res.json({ ok: true, id: itemId, sourceName: String(proj.name || ''), updatedAt: sqlDateToMs(now) })
   } catch (e) {
     next(e)
   }

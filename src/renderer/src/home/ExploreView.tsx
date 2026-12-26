@@ -19,7 +19,7 @@ import { Alert } from '@/components/ui/alert'
 import ConfirmDialog from '@/components/ui/confirm-dialog'
 import ParticleBurst from '@/components/ParticleBurst'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Compass, Plus, Search, ArrowLeft, Upload, FileText, Trash2, X, Eye, CircleUser, Lock, Download, AlertTriangle, UserPlus, UserCheck, Users, Heart, Gift, Box, FolderKanban, TrendingUp } from 'lucide-react'
+import { Compass, Plus, Search, ArrowLeft, Upload, FileText, Trash2, X, Eye, CircleUser, Lock, Download, AlertTriangle, UserPlus, UserCheck, Users, Heart, Gift, Box, FolderKanban, TrendingUp, RefreshCw, CircleCheck, LoaderCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 function fmtDate(ts: number): string {
@@ -366,7 +366,7 @@ function PublishDialog({ onClose, onPublished }: { onClose: () => void; onPublis
         outline: (doc.outline ?? []).map((poly) => poly.map((p) => [round(p.x), round(p.y)])),
         parts: (doc.footprints ?? []).map((f) => [round(f.x), round(f.y)])
       }
-      const r = await window.minihub.showcase.publish({ name: n, description: desc.trim(), tags: tags.trim(), doc, sch: hasSch ? sch : undefined, preview, gerbers, allowDownload })
+      const r = await window.minihub.showcase.publish({ projectId: pid, name: n, description: desc.trim(), tags: tags.trim(), doc, sch: hasSch ? sch : undefined, preview, gerbers, allowDownload })
       onPublished(r.id)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -896,6 +896,9 @@ function MyProjectsView({ onBack, onOpenProject }: { onBack: () => void; onOpenP
   const [err, setErr] = useState('')
   const [delTarget, setDelTarget] = useState<ShowcaseItem | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [updatingId, setUpdatingId] = useState<number | null>(null)
+  const [updateOk, setUpdateOk] = useState('')
+  const [updateFail, setUpdateFail] = useState<{ title: string; message: string } | null>(null)
 
   const load = useCallback(async (): Promise<void> => {
     setLoading(true)
@@ -928,6 +931,23 @@ function MyProjectsView({ onBack, onOpenProject }: { onBack: () => void; onOpenP
     [projects]
   )
 
+  // 更新到目前项目：把广场发布的内容刷新为云端里这个项目的最新版本；原项目不在（已删除/改名）时弹失败提示
+  const refreshFromProject = async (p: ShowcaseItem): Promise<void> => {
+    if (updatingId !== null) return
+    setUpdatingId(p.id)
+    setUpdateOk('')
+    setErr('')
+    try {
+      const r = await window.minihub.showcase.refresh(p.id)
+      setProjects((prev) => prev.map((it) => (it.id === p.id ? { ...it, updatedAt: r.updatedAt || it.updatedAt } : it)))
+      setUpdateOk('已把「' + p.name + '」更新为云端项目' + (r.sourceName ? '「' + r.sourceName + '」' : '') + '的最新内容')
+    } catch (e) {
+      setUpdateFail({ title: '更新失败', message: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setUpdatingId(null)
+    }
+  }
+
   const removeProject = async (): Promise<void> => {
     const target = delTarget
     setDelTarget(null)
@@ -952,6 +972,7 @@ function MyProjectsView({ onBack, onOpenProject }: { onBack: () => void; onOpenP
         <div className='mt-0.5 text-[12px] text-muted-foreground'>你发布到广场的全部项目（{projects.length} 个）· 浏览数只统计其他用户打开详情，同一用户每天对同一项目计 1 次</div>
       </div>
       {err && <Alert variant='destructive' className='mb-3 cursor-pointer' onClick={() => setErr('')}><AlertTriangle /><span>{err}</span></Alert>}
+      {updateOk && <Alert variant='success' className='mb-3 cursor-pointer' onClick={() => setUpdateOk('')}><CircleCheck /><span>{updateOk}</span></Alert>}
       <div className='mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4'>
         <StatBlock icon={<Eye className='h-3.5 w-3.5' />} label='总浏览数' value={totals.views} />
         <StatBlock icon={<Heart className='h-3.5 w-3.5' />} label='总点赞数' value={totals.likes} />
@@ -990,6 +1011,9 @@ function MyProjectsView({ onBack, onOpenProject }: { onBack: () => void; onOpenP
                 </div>
                 <div className='flex shrink-0 flex-col items-end gap-2'>
                   <Button size='sm' variant='outline' className='h-7 px-2.5 text-xs' onClick={() => onOpenProject(p.id)}><Eye className='h-3.5 w-3.5' />查看</Button>
+                  <Button size='sm' variant='outline' className='h-7 px-2.5 text-xs text-primary' disabled={updatingId !== null} title='把广场上的内容更新为云端里这个项目的最新版本' onClick={() => void refreshFromProject(p)}>
+                    {updatingId === p.id ? <LoaderCircle className='h-3.5 w-3.5 animate-spin' /> : <RefreshCw className='h-3.5 w-3.5' />}更新到目前项目
+                  </Button>
                   <Button size='sm' variant='outline' className='h-7 px-2.5 text-xs text-destructive' disabled={deleting} onClick={() => setDelTarget(p)}><Trash2 className='h-3.5 w-3.5' />删除</Button>
                 </div>
               </div>
@@ -997,6 +1021,17 @@ function MyProjectsView({ onBack, onOpenProject }: { onBack: () => void; onOpenP
           ))}
         </div>
       )}
+      <Dialog open={!!updateFail} onOpenChange={(o) => { if (!o) setUpdateFail(null) }}>
+        <DialogContent className='sm:max-w-md'>
+          <DialogHeader>
+            <DialogTitle className='flex items-center gap-2 text-destructive'><AlertTriangle className='h-4 w-4' />{updateFail?.title || '更新失败'}</DialogTitle>
+          </DialogHeader>
+          <div className='text-[13px] leading-relaxed text-muted-foreground'>{updateFail?.message}</div>
+          <DialogFooter>
+            <Button onClick={() => setUpdateFail(null)}>知道了</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <ConfirmDialog
         open={!!delTarget}
         onOpenChange={(o) => { if (!o) setDelTarget(null) }}

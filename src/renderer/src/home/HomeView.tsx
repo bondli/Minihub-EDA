@@ -8,13 +8,13 @@ import ExploreView from './ExploreView'
 import PointsView from './PointsView'
 import logo from '@/assets/logo.png'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Alert } from '@/components/ui/alert'
 import ConfirmDialog from '@/components/ui/confirm-dialog'
-import { Plus, Upload, Pencil, Trash2, Layers, Replace, Bot, FolderOpen, Compass, Settings, CircleUser, Download, AlertTriangle, Coins, Search, Users, UserPlus } from 'lucide-react'
+import { Plus, Upload, Pencil, Trash2, Layers, FolderOpen, Compass, Settings, CircleUser, Download, AlertTriangle, Coins, Search, Users, UserPlus } from 'lucide-react'
 import SettingsDialog from '@/components/SettingsDialog'
 import AccountDialog from '@/auth/AccountDialog'
 import '@/styles/home.css'
@@ -62,14 +62,22 @@ function BoardPreview({ preview }: { preview: ProjectSummary['preview'] }): JSX.
   for (const p of preview.parts) pts.push(p)
   if (pts.length === 0) {
     return (
-      <div className="card-preview card-preview-empty">
-        <div className="pv-empty-box">
-          <svg width="34" height="34" viewBox="0 0 34 34" fill="none">
-            <rect x="4" y="7" width="26" height="20" rx="4" stroke="currentColor" strokeWidth="1.4" strokeDasharray="3 3" />
-            <path d="M12 17h10M17 12v10" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-          </svg>
-          <span>空板 · 还没有元件</span>
-        </div>
+      <div className='card-preview card-preview-empty'>
+        <svg viewBox='0 0 240 140' preserveAspectRatio='xMidYMid meet' aria-hidden='true'>
+          <defs>
+            <linearGradient id={'eb-' + uid} x1='0' y1='0' x2='1' y2='1'>
+              <stop offset='0' stopColor='rgba(126,168,214,0.16)' />
+              <stop offset='1' stopColor='rgba(126,168,214,0.03)' />
+            </linearGradient>
+          </defs>
+          <rect x='66' y='26' width='108' height='66' rx='9' fill={'url(#eb-' + uid + ')'} stroke='rgba(160,196,236,0.42)' strokeWidth='1.4' strokeDasharray='5 4' />
+          <circle cx='78' cy='38' r='2.4' fill='none' stroke='rgba(160,196,236,0.36)' strokeWidth='1.2' />
+          <circle cx='162' cy='80' r='2.4' fill='none' stroke='rgba(160,196,236,0.36)' strokeWidth='1.2' />
+          <g stroke='rgba(170,202,238,0.55)' strokeWidth='1.6' strokeLinecap='round'>
+            <path d='M120 52v14M113 59h14' />
+          </g>
+          <text x='120' y='115' textAnchor='middle' fontSize='10.5' fill='rgba(190,210,235,0.55)'>空板 · 还没有元件</text>
+        </svg>
       </div>
     )
   }
@@ -86,77 +94,57 @@ function BoardPreview({ preview }: { preview: ProjectSummary['preview'] }): JSX.
   const bw = Math.max(maxX - minX, 1)
   const bh = Math.max(maxY - minY, 1)
   const maxDim = Math.max(bw, bh)
-  const pad = maxDim * 0.13 + 0.5
+  const pad = maxDim * 0.16 + 0.5
   const vw = bw + pad * 2
   const vh = bh + pad * 2
   const vb = minX - pad + ' ' + (minY - pad) + ' ' + vw + ' ' + vh
-  const chip = maxDim * 0.054
+  const chip = maxDim * 0.07
   const first = preview.outline.find((poly) => poly.length >= 3)
   const isRect = !!first && first.length === 4
   const board = first ? (
     isRect ? (
-      <rect x={minX} y={minY} width={bw} height={bh} rx={maxDim * 0.03} fill={'url(#bd-' + uid + ')'} stroke="#9db2d0" strokeOpacity={0.55} strokeWidth={1.2} vectorEffect="non-scaling-stroke" />
+      <rect x={minX} y={minY} width={bw} height={bh} rx={maxDim * 0.035} fill={'url(#bd-' + uid + ')'} stroke='#8fb3dc' strokeOpacity={0.5} strokeWidth={1.2} vectorEffect='non-scaling-stroke' />
     ) : (
-      <polygon points={first.map((p) => p[0] + ',' + p[1]).join(' ')} fill={'url(#bd-' + uid + ')'} stroke="#9db2d0" strokeOpacity={0.55} strokeWidth={1.2} vectorEffect="non-scaling-stroke" />
+      <polygon points={first.map((p) => p[0] + ',' + p[1]).join(' ')} fill={'url(#bd-' + uid + ')'} stroke='#8fb3dc' strokeOpacity={0.5} strokeWidth={1.2} vectorEffect='non-scaling-stroke' />
     )
   ) : null
-  const routes: string[] = []
-  const seen = new Set<string>()
-  for (let i = 0; i < preview.parts.length; i++) {
-    let best = -1
-    let bd = Infinity
-    for (let j = 0; j < preview.parts.length; j++) {
-      if (j === i) continue
-      const dx = preview.parts[j][0] - preview.parts[i][0]
-      const dy = preview.parts[j][1] - preview.parts[i][1]
-      const d = dx * dx + dy * dy
-      if (d < bd) {
-        bd = d
-        best = j
-      }
-    }
-    if (best < 0) continue
-    const key = Math.min(i, best) + '-' + Math.max(i, best)
-    if (seen.has(key)) continue
-    seen.add(key)
-    const a = preview.parts[i]
-    const b = preview.parts[best]
-    const dx = b[0] - a[0]
-    const dy = b[1] - a[1]
-    const dg = Math.min(Math.abs(dx), Math.abs(dy))
-    const sx = Math.sign(dx)
-    routes.push('M ' + a[0] + ' ' + a[1] + ' L ' + (b[0] - sx * dg) + ' ' + a[1] + ' L ' + b[0] + ' ' + b[1])
-  }
+  const pins = [-0.4, -0.07, 0.26]
   return (
-    <div className="card-preview">
-      <svg viewBox={vb} preserveAspectRatio="xMidYMid meet">
+    <div className='card-preview'>
+      <svg viewBox={vb} preserveAspectRatio='xMidYMid meet'>
         <defs>
-          <linearGradient id={'bd-' + uid} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#1a3950" />
-            <stop offset="1" stopColor="#0d2133" />
+          <linearGradient id={'bd-' + uid} x1='0' y1='0' x2='1' y2='1'>
+            <stop offset='0' stopColor='#17344c' />
+            <stop offset='1' stopColor='#0a1a2b' />
           </linearGradient>
-          <linearGradient id={'cu-' + uid} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0" stopColor="#e88a5f" />
-            <stop offset="1" stopColor="#f3b57e" />
+          <linearGradient id={'cu-' + uid} x1='0' y1='0' x2='1' y2='0'>
+            <stop offset='0' stopColor='#d98a5c' />
+            <stop offset='1' stopColor='#f0b987' />
           </linearGradient>
         </defs>
         {board}
         {first && isRect && (
-          <rect x={minX + maxDim * 0.022} y={minY + maxDim * 0.022} width={bw - maxDim * 0.044} height={bh - maxDim * 0.044} rx={maxDim * 0.022} fill="none" stroke="#7fb0e0" strokeOpacity={0.14} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+          <>
+            <rect x={minX + maxDim * 0.03} y={minY + maxDim * 0.03} width={bw - maxDim * 0.06} height={bh - maxDim * 0.06} rx={maxDim * 0.02} fill='none' stroke='#7fb0e0' strokeOpacity={0.12} strokeWidth={1} vectorEffect='non-scaling-stroke' />
+            <circle cx={minX + maxDim * 0.07} cy={minY + maxDim * 0.07} r={maxDim * 0.022} fill='#081320' stroke='#8fb3dc' strokeOpacity={0.4} strokeWidth={1} vectorEffect='non-scaling-stroke' />
+            <circle cx={maxX - maxDim * 0.07} cy={minY + maxDim * 0.07} r={maxDim * 0.022} fill='#081320' stroke='#8fb3dc' strokeOpacity={0.4} strokeWidth={1} vectorEffect='non-scaling-stroke' />
+            <circle cx={minX + maxDim * 0.07} cy={maxY - maxDim * 0.07} r={maxDim * 0.022} fill='#081320' stroke='#8fb3dc' strokeOpacity={0.4} strokeWidth={1} vectorEffect='non-scaling-stroke' />
+            <circle cx={maxX - maxDim * 0.07} cy={maxY - maxDim * 0.07} r={maxDim * 0.022} fill='#081320' stroke='#8fb3dc' strokeOpacity={0.4} strokeWidth={1} vectorEffect='non-scaling-stroke' />
+          </>
         )}
-        {routes.map((d, i) => (
-          <path key={'r' + i} d={d} fill="none" stroke="#e08a63" strokeOpacity={0.6} strokeWidth={1.2} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-        ))}
         {preview.outline.slice(1).map((poly, i) => (
-          <polyline key={'o' + i} points={poly.map((p) => p[0] + ',' + p[1]).join(' ')} fill="none" stroke="#9db2d0" strokeOpacity={0.5} strokeWidth={1.2} vectorEffect="non-scaling-stroke" />
+          <polyline key={'o' + i} points={poly.map((p) => p[0] + ',' + p[1]).join(' ')} fill='none' stroke='#8fb3dc' strokeOpacity={0.45} strokeWidth={1.2} vectorEffect='non-scaling-stroke' />
         ))}
         {preview.parts.map((p, i) => (
           <g key={'p' + i}>
-            <rect x={p[0] - chip * 0.62} y={p[1] - chip * 0.42} width={chip * 1.24} height={chip * 0.84} rx={chip * 0.2} fill="#0c1522" stroke="#a8b8cc" strokeOpacity={0.6} strokeWidth={1.1} vectorEffect="non-scaling-stroke" />
-            <rect x={p[0] - chip * 0.84} y={p[1] - chip * 0.27} width={chip * 0.26} height={chip * 0.17} rx={chip * 0.06} fill={'url(#cu-' + uid + ')'} />
-            <rect x={p[0] + chip * 0.58} y={p[1] - chip * 0.27} width={chip * 0.26} height={chip * 0.17} rx={chip * 0.06} fill={'url(#cu-' + uid + ')'} />
-            <rect x={p[0] - chip * 0.84} y={p[1] + chip * 0.1} width={chip * 0.26} height={chip * 0.17} rx={chip * 0.06} fill={'url(#cu-' + uid + ')'} />
-            <rect x={p[0] + chip * 0.58} y={p[1] + chip * 0.1} width={chip * 0.26} height={chip * 0.17} rx={chip * 0.06} fill={'url(#cu-' + uid + ')'} />
+            {pins.map((dy, k) => (
+              <g key={k}>
+                <rect x={p[0] - chip * 0.92} y={p[1] + dy * chip} width={chip * 0.3} height={chip * 0.14} rx={chip * 0.04} fill={'url(#cu-' + uid + ')'} />
+                <rect x={p[0] + chip * 0.62} y={p[1] + dy * chip} width={chip * 0.3} height={chip * 0.14} rx={chip * 0.04} fill={'url(#cu-' + uid + ')'} />
+              </g>
+            ))}
+            <rect x={p[0] - chip * 0.72} y={p[1] - chip * 0.62} width={chip * 1.44} height={chip * 1.24} rx={chip * 0.16} fill='#0c1726' stroke='#9ab8d8' strokeOpacity={0.55} strokeWidth={1.1} vectorEffect='non-scaling-stroke' />
+            <circle cx={p[0] - chip * 0.42} cy={p[1] - chip * 0.34} r={chip * 0.085} fill='#d5e3f4' fillOpacity={0.6} />
           </g>
         ))}
       </svg>
@@ -402,10 +390,10 @@ export default function HomeView({ theme, onThemeChange, bgStyle, onBgStyle, onO
               ['走线', String(totalTraces)],
               ['最近更新', latest ? fmtDate(latest).slice(5, 16) : '—']
             ] as [string, string][]).map(([label, value]) => (
-              <Card key={label} className='stat flex flex-col justify-center gap-1 rounded-xl border-border bg-[var(--bg-panel)] px-4 py-3'>
-                <b>{value}</b>
+              <div key={label} className='stat'>
+                <b className={label === '最近更新' ? 'stat-text' : undefined}>{value}</b>
                 <span>{label}</span>
-              </Card>
+              </div>
             ))}
           </div>
         </Card>
@@ -449,20 +437,38 @@ export default function HomeView({ theme, onThemeChange, bgStyle, onBgStyle, onO
         ) : (
           <div className='card-grid'>
             {filtered.map((p) => (
-              <Card key={p.id} className='group relative flex cursor-pointer flex-col overflow-hidden p-0 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary hover:shadow-xl' onClick={() => void openProject(p.id)}>
-                <BoardPreview preview={p.preview} />
-                <div className='flex flex-1 flex-col px-4 pb-2 pt-3.5'>
+              <Card key={p.id} className='group relative flex cursor-pointer flex-col overflow-hidden p-0 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-lg' onClick={() => void openProject(p.id)}>
+                <div className='relative'>
+                  <BoardPreview preview={p.preview} />
+                  {(p.role ?? 'owner') === 'owner' && (
+                    <div
+                      className='pointer-events-none absolute right-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100'
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <Button size='sm' variant='secondary' title='重命名' aria-label='重命名' className='h-7 w-7 border-white/10 bg-black/45 p-0 text-white/85 backdrop-blur hover:bg-black/65 hover:text-white' onClick={() => setRenameTarget(p)}><Pencil className='h-3.5 w-3.5' /></Button>
+                      <Button size='sm' variant='secondary' title='删除' aria-label='删除' className='h-7 w-7 border-white/10 bg-black/45 p-0 text-white/85 backdrop-blur hover:bg-black/65 hover:text-rose-300' onClick={() => setDeleteTarget(p)}>
+                        <Trash2 className='h-3.5 w-3.5' />
+                      </Button>
+                    </div>
+                  )}
+                </div>
+                <div className='flex flex-1 flex-col px-4 pb-3.5 pt-3'>
                   <div className='flex items-center justify-between gap-2'>
-                    <CardTitle className='truncate text-sm'>{p.name}</CardTitle>
-                    {p.collab ? (
-                      <Badge variant='secondary' className='shrink-0 gap-1 font-normal text-primary' title={p.ownerName ? '所有者：' + p.ownerName : undefined}><Users className='h-3 w-3' />合作 · {p.memberCount ?? 1} 人</Badge>
-                    ) : (
-                      <Badge variant='secondary' className='shrink-0 font-normal text-muted-foreground'>个人</Badge>
+                    <CardTitle className='truncate text-[14.5px] font-semibold leading-5'>{p.name}</CardTitle>
+                    {p.collab && (
+                      <Badge variant='secondary' className='shrink-0 gap-1 px-2 py-0 text-[10.5px] font-normal text-primary' title={p.ownerName ? '所有者：' + p.ownerName : undefined}><Users className='h-3 w-3' />合作 · {p.memberCount ?? 1} 人</Badge>
                     )}
                   </div>
-                  <div className='mt-1 text-[11.5px] text-muted-foreground'>更新于 {fmtDate(p.updatedAt)}</div>
+                  <div className='mt-2.5 flex items-center gap-1.5 whitespace-nowrap text-[11.5px] text-muted-foreground'>
+                    <span className='tabular-nums text-foreground/75'>{p.stats.footprints} 元件</span>
+                    <span className='opacity-40'>·</span>
+                    <span className='tabular-nums text-foreground/75'>{p.stats.traces} 走线</span>
+                    <span className='opacity-40'>·</span>
+                    <span className='tabular-nums text-foreground/75'>{p.stats.copper} 铜区</span>
+                    <span className='ml-auto text-[11px] tabular-nums opacity-80'>更新 {fmtDate(p.updatedAt).slice(5)}</span>
+                  </div>
                   {p.collab && (
-                    <div className='mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px] text-muted-foreground'>
+                    <div className='mt-2 flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2 text-[11px] text-muted-foreground'>
                       {p.ownerName && <span>所有者 {p.ownerName}</span>}
                       {p.teamCode && <span>团队码 <b className='font-mono tracking-wider text-foreground'>{p.teamCode}</b></span>}
                       {p.role === 'read' ? (
@@ -472,43 +478,12 @@ export default function HomeView({ theme, onThemeChange, bgStyle, onBgStyle, onO
                       ) : null}
                     </div>
                   )}
-                  <div className='mt-2.5 flex flex-wrap gap-1.5'>
-                    <Badge variant='secondary' className='font-normal'>{p.stats.footprints} 元件</Badge>
-                    <Badge variant='secondary' className='font-normal'>{p.stats.traces} 走线</Badge>
-                    <Badge variant='secondary' className='font-normal'>{p.stats.copper} 铜区</Badge>
-                  </div>
                 </div>
-                {(p.role ?? 'owner') === 'owner' && (
-                <div
-                  className='pointer-events-none absolute bottom-2 right-2 flex gap-1 opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100'
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <Button size='sm' variant='secondary' title='重命名' aria-label='重命名' className='h-7 w-7 p-0 text-muted-foreground shadow-sm hover:text-primary' onClick={() => setRenameTarget(p)}><Pencil className='h-3.5 w-3.5' /></Button>
-                  <Button size='sm' variant='secondary' title='删除' aria-label='删除' className='h-7 w-7 p-0 text-muted-foreground shadow-sm hover:text-destructive' onClick={() => setDeleteTarget(p)}>
-                    <Trash2 className='h-3.5 w-3.5' />
-                  </Button>
-                </div>
-                )}
               </Card>
             ))}
           </div>
         )}
 
-        <div className='mt-7 grid gap-3.5 md:grid-cols-3'>
-          {[
-            { icon: Layers, title: '元件库 · 自定义', desc: '17 个内置封装（0603 / 0805 / SOIC-8 / SOT-23 / 排针…），支持搜索与分类；也可以画自己的焊盘做自定义元件。' },
-            { icon: Replace, title: 'Gerber 导入 / 导出', desc: '支持 ZIP 导入与钻孔表检测；导出 RS-274X 与 Gerber X2，含 Excellon 钻孔。' },
-            { icon: Bot, title: '内置 Agent', desc: '22 个工具：读板、设计检查、走线、放元件、改网络；可接 OpenAI 兼容模型，亦可离线指令模式。' }
-          ].map((f) => (
-            <Card key={f.title} className='p-0 shadow-none'>
-              <CardHeader className='flex-row items-center gap-3 space-y-0 px-4 pb-2 pt-4'>
-                <div className='grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[color:var(--accent-soft)] text-primary'><f.icon className='h-[18px] w-[18px]' /></div>
-                <CardTitle className='text-[13.5px]'>{f.title}</CardTitle>
-              </CardHeader>
-              <CardContent className='px-4 pb-4 pt-0 text-xs leading-relaxed text-muted-foreground'>{f.desc}</CardContent>
-            </Card>
-          ))}
-        </div>
         </>
         ) : (
           <ExploreView />

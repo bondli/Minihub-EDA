@@ -14,6 +14,6 @@
 
 .spacer { flex: 1; }
 
-.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; }
+.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(256px, 1fr)); gap: 18px; }
 
 .brand-logo { width: 24px; height: 24px; border-radius: 6px; object-fit: cover; display: inline-block; }

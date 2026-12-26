@@ -141,6 +141,9 @@ export function registerShowcaseIpc(): void {
   ipcMain.handle('showcase:mine', async (): Promise<unknown> => {
     return await showApi('GET', '/v1/showcase/mine')
   })
+  ipcMain.handle('showcase:refresh', async (_e, id: number): Promise<unknown> => {
+    return await showApi('POST', '/v1/showcase/' + encodeURIComponent(String(id)) + '/refresh')
+  })
   ipcMain.handle('showcase:gerber', async (_e, id: number, gid: number): Promise<unknown> => {
     return await showApi('GET', '/v1/showcase/' + encodeURIComponent(String(id)) + '/gerbers/' + encodeURIComponent(String(gid)))
   })
