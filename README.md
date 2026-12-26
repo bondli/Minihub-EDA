@@ -47,8 +47,18 @@
 ### 原理图编辑器（顶栏「原理图 / PCB」切换）
 - 13 种符号：电阻、电容、电感、二极管、LED、GND、VCC、IC-8、排针 2P/4P、按键、晶振、测试点
 - 工具：选择、放置、导线（引脚/网格起线，正交拐角，拖动或逐点，右键/双击完成）、网络标签；导线可拖关节/末端
-- **更新到 PCB**：把原理图元件按位号/封装映射成 PCB 元件并自动排布（已存在的位号跳过）
+- **网表**：按「引脚 / 导线 / 网络标签 / 电源符号（GND、VCC 等）」自动提取网络（几何连通：导线端点落在另一段导线上算 T 型连接，交叉不算连接；同名标签/电源符号合并为同一网络；未命名的多引脚网络自动命名 N1、N2…），顶栏「网表」弹窗查看每个网络的引脚列表与告警
+- **更新到 PCB**：把原理图元件按位号/封装映射成 PCB 元件并自动排布（已存在的位号跳过），同时把网表按「位号 + 引脚号」写入对应焊盘的 `net`（已有元件只更新焊盘网络）
 
+
+### 网表 / 飞线 / 连通性检查（PCB）
+- **网表**（顶栏按钮）：按焊盘 `net` 分组，检查焊盘 / 走线 / 过孔是否真实连通（同网络、同层、几何接触：走线-走线、走线-焊盘、过孔/通孔焊盘跨层）；弹窗列出每个网络的引脚、是否已连通、还差几条飞线
+- **飞线**（顶栏开关，默认开）：未连通块之间画琥珀色虚线（每网络按最近连通块合并，逐条消除），开关可隐藏
+- 状态栏显示 `网络 N · 飞线 M`；**DRC / 制造前检查**对未连通网络给出警告（不阻塞导出）
+- 制造文件包新增 `-NETLIST.csv`（Net,Reference,Pin,Footprint,Side，按网络/位号/引脚排序）
+
+
+### Gerber / 钻孔
 ### Gerber / 钻孔
 - 导入：ZIP 解包、RS-274X 解析（光圈、D01/D02/D03、G01/G02/G03、G36/G37、LPD/LPC）、Excellon 钻孔解析、导入对话框（图层映射、无钻孔文件告警）
 - 导出（顶栏「导出制造文件」）：支持 **完整制造文件包（推荐，可打样）** 或仅 Gerber + 钻孔；RS-274X（X1）与 Gerber X2 两种格式都可打完整包：
@@ -56,7 +66,7 @@
   - 阻焊 `.GTS` / `.GBS`（焊盘单边外扩 0.05mm，通孔两面开窗，过孔盖油）、钢网 `.GTP` / `.GBP`（仅 SMD 非通孔焊盘）
   - 丝印 `.GTO` / `.GBO`（按元件所在面拆分）、板框 `.GKO`
   - Excellon 钻孔 `.TXT`（金属化 PTH）+ `-NPTH.TXT`（非金属化，有才输出，KiCad 风格小数格式）
-  - 贴装文件：`-BOM.csv`（Reference,Value,Footprint,Side,Description）、`-CPL.csv`（Designator,Val,Package,Mid X,Mid Y,Rotation,Layer，Y 与 Gerber 同向翻转）与 `README.txt` 文件清单/工艺约定
+  - 贴装文件：`-BOM.csv`（Reference,Value,Footprint,Side,Description）、`-CPL.csv`（Designator,Val,Package,Mid X,Mid Y,Rotation,Layer，Y 与 Gerber 同向翻转）、`-NETLIST.csv`（Net,Reference,Pin,Footprint,Side，由 PCB 焊盘网络标注导出）与 `README.txt` 文件清单/工艺约定
   - **制造前检查**：导出前自动跑板框/焊盘/钻孔/线宽/位号检查 + DRC，问题按错误/警告列出，可「返回修改」或「仍然导出」
 
 ### 项目广场（推荐）
@@ -114,7 +124,8 @@ minihub-eda/
 │  │                     PropertiesPanel / LayersPanel / LibraryPanel / AgentPanel / BoardCanvasView（广场只读查看）/ hoverInfo
 │  ├─ sch/               原理图：SchView / SchCanvas / symbols / schStore
 │  ├─ agent/             Agent：types / host（IAgentHost + checkpoint/rollback）/ tools（22 个工具）/ llm（流式引擎）/ drc / suggestions / chatHistory
-│  ├─ gerber/            Gerber 274X 解析导出、完整制造文件包（铜/阻焊/钢网/丝印/钻孔/BOM/CPL/README）、制造前检查 presubmit、Excellon、importGerber / ImportDialog
+│  ├─ gerber/            Gerber 274X 解析导出、完整制造文件包（铜/阻焊/钢网/丝印/钻孔/BOM/CPL/NETLIST/README）、制造前检查 presubmit、Excellon、importGerber / ImportDialog
+│  ├─ netlist/           schNetlist（原理图按几何/标签/电源符号提取网表）、connectivity（PCB 焊盘/走线/过孔连通判定 + 飞线生成）
 │  ├─ store/             pcbStore（reducer + 全部 PcbAction）
 │  ├─ library/           内置元件库 catalog
 │  ├─ components/        shadcn 组件（button/card/input/dialog/select/tabs…）+ SettingsDialog

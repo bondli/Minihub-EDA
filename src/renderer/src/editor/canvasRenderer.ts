@@ -2,6 +2,7 @@
 import type { PcbDocument, Point, Footprint, CopperRegion } from '@/types/pcb'
 import { fpPoint, footprintSide } from '@/lib/geo'
 import { layersOf, layerColor } from '@/types/layers'
+import { getPcbConnectivity } from '@/netlist/connectivity'
 
 export interface ViewState {
   scale: number
@@ -27,6 +28,8 @@ export interface RenderOpts {
   draftOutline: Point[] | null
   draftClosed?: boolean
   routeStart: Point | null
+  /** 是否绘制未连通网络的飞线（默认不画） */
+  showRatlines?: boolean
 }
 
 const PALETTE = {
@@ -41,7 +44,8 @@ const PALETTE = {
     gridStrong: '#222935',
     axis: '#39414f',
     select: '#40f0d0',
-    hover: '#ffffff'
+    hover: '#ffffff',
+    ratline: '#e6b566'
   },
   light: {
     top: '#d4653f',
@@ -54,7 +58,8 @@ const PALETTE = {
     gridStrong: '#d6dbe2',
     axis: '#c2c9d4',
     select: '#0e7f73',
-    hover: '#111418'
+    hover: '#111418',
+    ratline: '#c9821f'
   }
 }
 
@@ -108,6 +113,7 @@ export function renderPcb(
   }
   drawVias(ctx, doc, sx, sy, pal, opts)
   drawFootprints(ctx, doc, sx, sy, view, pal, opts, layers)
+  if (opts.showRatlines) drawRatlines(ctx, doc, sx, sy, pal)
 
   drawGhost(ctx, opts.ghost, opts.hover, sx, sy, view, pal)
   drawPreview(ctx, opts, sx, sy, pal)
@@ -115,6 +121,23 @@ export function renderPcb(
   drawRulers(ctx, view, W, H, opts.theme)
 }
 
+
+function drawRatlines(ctx: CanvasRenderingContext2D, doc: PcbDocument, sx: (n: number) => number, sy: (n: number) => number, pal: Record<string, string>): void {
+  const conn = getPcbConnectivity(doc)
+  if (conn.ratlines.length === 0) return
+  ctx.save()
+  ctx.strokeStyle = pal.ratline
+  ctx.lineWidth = 1
+  ctx.setLineDash([5, 4])
+  ctx.globalAlpha = 0.9
+  ctx.beginPath()
+  for (const r of conn.ratlines) {
+    ctx.moveTo(sx(r.a.x), sy(r.a.y))
+    ctx.lineTo(sx(r.b.x), sy(r.b.y))
+  }
+  ctx.stroke()
+  ctx.restore()
+}
 
 export function drawRulers(ctx: CanvasRenderingContext2D, view: ViewState, W: number, H: number, theme: 'dark' | 'light'): void {
   const top = 18

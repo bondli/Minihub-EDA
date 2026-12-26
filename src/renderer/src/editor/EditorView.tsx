@@ -1,6 +1,6 @@
 // 用途：PCB 编辑器外壳：工具/选择/图层/规则/栅格状态，撤销重做，快捷键，自动保存，Agent host 接线，顶部 原理图/PCB 切换。
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
-import type { PcbDocument, Point } from '@/types/pcb'
+import type { Footprint, PcbDocument, Point } from '@/types/pcb'
 import type { CollabInfo } from '@/types/ipc'
 import type { SchDocument } from '@/types/sch'
 import type { LibraryComponent } from '@/types/library'
@@ -8,7 +8,9 @@ import SchView from '@/sch/SchView'
 import { pcbReducer, instantiateFootprint, type PcbAction } from '@/store/pcbStore'
 import { findComponent } from '@/library/catalog'
 import { schKindToPcbLibId } from '@/sch/symbols'
-import type { SchComponent } from '@/types/sch'
+import { extractNetlist } from '@/netlist/schNetlist'
+import { getPcbConnectivity } from '@/netlist/connectivity'
+import NetlistDialog from '@/components/NetlistDialog'
 import { createAgentHost } from '@/agent/host'
 import { exportGerber, exportManufacturing } from '@/gerber/exportGerber'
 import { manufacturingPreflight, type PreflightIssue } from '@/gerber/presubmit'
@@ -118,6 +120,8 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
   const [routing, setRouting] = useState(false)
   const [fitSignal, setFitSignal] = useState(0)
   const [view3D, setView3D] = useState(false)
+  const [showRatlines, setShowRatlines] = useState(true)
+  const [netlistOpen, setNetlistOpen] = useState(false)
   const [collab, setCollab] = useState<CollabInfo | null>(null)
   const [collabOpen, setCollabOpen] = useState(false)
   const [collabBusy, setCollabBusy] = useState(false)
@@ -496,13 +500,37 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
     setTool('place')
   }
 
-  const syncSchToPcb = useCallback((comps: SchComponent[]): void => {
-    const existing = new Set(docRef.current.footprints.map((f) => f.ref))
+  const syncSchToPcb = useCallback((sch: SchDocument): void => {
+    const netlist = extractNetlist(sch)
+    const netByPin = new Map<string, string>()
+    for (const n of netlist.nets) for (const p of n.pins) netByPin.set(p.ref + '.' + p.pin, n.name)
+    const existing = new Map(docRef.current.footprints.map((f) => [f.ref, f]))
+    const withNets = (pads: Footprint['pads'], ref: string): Footprint['pads'] =>
+      pads.map((p) => {
+        if (!p.pin) return p
+        const net = netByPin.get(ref + '.' + p.pin)
+        if ((p.net ?? '') === (net ?? '')) return p
+        const next = { ...p }
+        if (net) next.net = net
+        else delete next.net
+        return next
+      })
     let added = 0
+    let updated = 0
     let idx = 0
-    for (const c of comps) {
+    let assigned = 0
+    for (const c of sch.components) {
       const libId = schKindToPcbLibId(c.kind)
-      if (!libId || existing.has(c.ref)) continue
+      if (!libId) continue
+      const old = existing.get(c.ref)
+      if (old) {
+        const pads = withNets(old.pads, c.ref)
+        if (pads.some((p, i) => p !== old.pads[i])) {
+          applyDispatch({ type: 'update-footprint', id: old.id, patch: { pads } })
+          updated++
+        }
+        continue
+      }
       const lib = findComponent(libId)
       if (!lib) continue
       const x = 24 + (idx % 6) * 18
@@ -510,12 +538,15 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
       idx++
       const fp = instantiateFootprint(lib, x, y, 0, c.ref)
       fp.value = c.value
+      const pads = withNets(fp.pads, c.ref)
+      assigned += pads.filter((p) => p.net).length
+      fp.pads = pads
       applyDispatch({ type: 'add-footprint', fp })
-      existing.add(c.ref)
+      existing.set(c.ref, fp)
       added++
     }
     setMode('pcb')
-    setStatus('已从原理图更新 ' + added + ' 个元件到 PCB')
+    setStatus('已从原理图更新 ' + added + ' 个元件、' + updated + ' 个元件网络 · 网表 ' + netlist.nets.length + ' 个网络 / ' + assigned + ' 个新焊盘已标注网络')
   }, [applyDispatch])
 
   const doExport = async (format: 'x1' | 'x2', kind: 'package' | 'gerber'): Promise<void> => {
@@ -560,7 +591,8 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
   )
 
   const isOutline = tool === 'outlineRect' || tool === 'outlinePoly'
-  const counts = '元件 ' + doc.footprints.length + ' · 走线 ' + doc.traces.length + ' · 过孔 ' + doc.vias.length
+  const conn = getPcbConnectivity(doc)
+  const counts = '元件 ' + doc.footprints.length + ' · 走线 ' + doc.traces.length + ' · 过孔 ' + doc.vias.length + ' · 网络 ' + conn.nets.length + ' · 飞线 ' + conn.ratlines.length
 
   return (
     <div className="editor">
@@ -600,6 +632,8 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
         <div className="flex-1" />
         <Button variant='ghost' size='icon' title='撤销 (Ctrl+Z)' onClick={undo}><Undo2 /></Button>
         <Button variant='ghost' size='icon' title='重做 (Ctrl+Y)' onClick={redo}><Redo2 /></Button>
+        <Button variant={showRatlines ? 'default' : 'outline'} size='sm' className='h-7 px-2.5 text-xs' title='显示 / 隐藏未连通网络的飞线' onClick={() => setShowRatlines((v) => !v)}>飞线</Button>
+        <Button variant='outline' size='sm' className='h-7 px-2.5 text-xs' title='查看网表与连通状态' onClick={() => setNetlistOpen(true)}>网表</Button>
         <Button variant={view3D ? 'default' : 'outline'} size='sm' className='h-7 gap-1.5 px-2.5 text-xs [&_svg]:h-3.5 [&_svg]:w-3.5' title={view3D ? '返回 2D 编辑器' : '3D 视图（立体预览，只读）'} onClick={() => setView3D((v) => !v)}><Box />{view3D ? '2D 编辑' : '3D 视图'}</Button>
         <Button variant='outline' size='sm' onClick={() => setExportOpen(true)}><Download />导出制造文件<ChevronDown className='h-3.5 w-3.5 opacity-60' /></Button>
         <Button variant='ghost' size='sm' onClick={() => void saveNow()}><Save />保存</Button>
@@ -856,6 +890,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
             onToolChange={changeTool}
             fitSignal={fitSignal}
             zoomRequest={zoomRequest}
+            showRatlines={showRatlines}
           />
           )}
         </div>
@@ -912,12 +947,12 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
         <DialogContent className='sm:max-w-[500px]'>
           <DialogHeader>
             <DialogTitle>导出制造文件</DialogTitle>
-            <DialogDescription>可直接交板厂打样的文件包：Gerber + Excellon 钻孔 + BOM + 贴片坐标；导出前先做制造前检查。</DialogDescription>
+            <DialogDescription>可直接交板厂打样的文件包：Gerber + Excellon 钻孔 + 网表 + BOM + 贴片坐标；导出前先做制造前检查。</DialogDescription>
           </DialogHeader>
           <div className='grid gap-2'>
             <Button variant='outline' className='h-auto flex-col items-start gap-1 whitespace-normal p-3 text-left' onClick={() => beginExport('x2', 'package')}>
               <span className='flex items-center gap-1.5 text-[13px] font-medium'><PackageCheck className='h-3.5 w-3.5' />完整制造文件包（Gerber X2 · 推荐）</span>
-              <span className='text-xs font-normal text-muted-foreground'>铜层 / 阻焊 GTS·GBS / 钢网 GTP·GBP / 丝印 GTO·GBO / 板框 GKO / 钻孔 / BOM / 贴片坐标 / README</span>
+              <span className='text-xs font-normal text-muted-foreground'>铜层 / 阻焊 GTS·GBS / 钢网 GTP·GBP / 丝印 GTO·GBO / 板框 GKO / 钻孔 / 网表 NETLIST / BOM / 贴片坐标 / README</span>
             </Button>
             <Button variant='outline' className='h-auto flex-col items-start gap-1 whitespace-normal p-3 text-left' onClick={() => beginExport('x1', 'package')}>
               <span className='text-[13px] font-medium'>完整制造文件包（Gerber X1 兼容）</span>
@@ -956,6 +991,18 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <NetlistDialog
+        open={netlistOpen}
+        onClose={() => setNetlistOpen(false)}
+        title='网表 · PCB 连通状态'
+        description='按焊盘网络分组，检查焊盘 / 走线 / 过孔是否真实连通；未连通的块之间会生成飞线（画布上的琥珀色虚线）。'
+        nets={conn.nets.map((n) => ({ name: n.name, pins: n.pins, connected: n.connected, ratlineCount: n.ratlineCount }))}
+        warnings={[
+          ...(conn.openNets > 0 ? ['还有 ' + conn.openNets + ' 个网络未连通，共 ' + conn.ratlines.length + ' 条飞线：在画布顶部用「飞线」开关显示。'] : []),
+          ...(conn.noNetPads > 0 ? ['还有 ' + conn.noNetPads + ' 个焊盘没有网络：可从原理图点「更新到 PCB」同步网表，或在属性面板里手动填写。'] : [])
+        ]}
+      />
 
       <Dialog open={leaveOpen} onOpenChange={setLeaveOpen}>
         <DialogContent className='sm:max-w-[440px]'>

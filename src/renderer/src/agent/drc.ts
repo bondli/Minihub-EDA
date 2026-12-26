@@ -3,6 +3,7 @@ import type { PcbDocument, Point } from '@/types/pcb'
 import type { AgentTestFinding, AgentTestReport } from './types'
 import { pointInPolygon, pointToSegDist, dist } from '@/lib/geo'
 import { padWorldPosition } from '@/editor/tools'
+import { getPcbConnectivity } from '@/netlist/connectivity'
 
 function segSegDist(a: Point, b: Point, c: Point, d: Point): number {
   const crosses = (p1: Point, p2: Point, p3: Point, p4: Point): boolean => {
@@ -157,6 +158,18 @@ export function runDrc(doc: PcbDocument): AgentTestReport {
   }
   for (const [net, n] of padNets) {
     findings.push({ severity: 'info', message: '网络 ' + net + ' 有 ' + n + ' 个焊盘但还没有走线', ids: [] })
+  }
+
+  // 网络连通性：同一网络的焊盘 / 走线 / 过孔没有全部连起来
+  const conn = getPcbConnectivity(doc)
+  for (const n of conn.nets) {
+    if (!n.connected) {
+      findings.push({
+        severity: 'warn',
+        message: '网络 ' + n.name + ' 未连通：' + n.pinCount + ' 个焊盘分成多块，还差 ' + n.ratlineCount + ' 条连接（飞线）',
+        ids: []
+      })
+    }
   }
 
   const tracesNoNet = doc.traces.filter((t) => !t.net).length

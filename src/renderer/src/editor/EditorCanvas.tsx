@@ -68,6 +68,8 @@ interface EditorCanvasProps {
   onToolChange: (t: Tool) => void
   fitSignal?: number
   zoomRequest?: { points: Point[]; key: number } | null
+  /** 是否显示未连通网络的飞线 */
+  showRatlines?: boolean
 }
 
 export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
@@ -281,7 +283,8 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
         previewWidth: p.doc.rules.defaultTraceWidth,
         draftOutline: draft.current,
         draftClosed: rectStart.current !== null,
-        routeStart: null
+        routeStart: null,
+        showRatlines: p.showRatlines
       })
       raf = requestAnimationFrame(loop)
     }

@@ -1,5 +1,5 @@
 // 用途：原理图工作区：工具栏/选项栏、符号库面板、属性面板、撤销重做、自动保存、更新到 PCB。
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import type { SchDocument, SchKind } from '@/types/sch'
 import { schReducer, type SchAction } from './schStore'
 import { SCH_SYMBOLS } from './symbols'
@@ -11,13 +11,15 @@ import { Card } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Undo2, Redo2, Scan, RotateCcw, Trash2, CheckCircle2, CircleDot } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { extractNetlist } from '@/netlist/schNetlist'
+import NetlistDialog from '@/components/NetlistDialog'
 import '@/styles/editor.css'
 
 interface SchViewProps {
   projectId: string
   initialDoc: SchDocument
   theme: 'dark' | 'light'
-  onSyncToPcb: (comps: SchDocument['components']) => void
+  onSyncToPcb: (doc: SchDocument) => void
   onDirtyChange?: (dirty: boolean) => void
   registerSaver?: (fn: () => Promise<void>) => void
   /** 只读成员：可看可缩放，不能改原理图 */
@@ -43,6 +45,7 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
   const [fitSignal, setFitSignal] = useState(0)
   const [status, setStatus] = useState('就绪')
   const [saveState, setSaveState] = useState<'saved' | 'dirty'>('saved')
+  const [netlistOpen, setNetlistOpen] = useState(false)
 
   const docRef = useRef(doc)
   docRef.current = doc
@@ -169,9 +172,10 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
     setTool('place')
   }
 
+  const netlist = useMemo(() => extractNetlist(doc), [doc])
   const selId = selection.size === 1 ? [...selection][0] : null
   const selComp = selId ? doc.components.find((c) => c.id === selId) : undefined
-  const counts = '元件 ' + doc.components.length + ' · 导线 ' + doc.wires.length + ' · 标签 ' + doc.labels.length
+  const counts = '元件 ' + doc.components.length + ' · 导线 ' + doc.wires.length + ' · 标签 ' + doc.labels.length + ' · 网络 ' + netlist.nets.length
 
   const SCH_TOOLS: { id: SchTool; label: string }[] = [
     { id: 'select', label: '选择' },
@@ -208,7 +212,8 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
         )}
         <span className='text-xs text-muted-foreground'>{HINT[tool]}</span>
         <span className="flex-1" />
-        <Button size='sm' title="把原理图里的元件放到 PCB 上" disabled={readOnly} onClick={() => onSyncToPcb(doc.components)}>更新到 PCB</Button>
+        <Button size='sm' variant='outline' title="查看从原理图提取的网表" onClick={() => setNetlistOpen(true)}>网表</Button>
+        <Button size='sm' title="把原理图里的元件与网络同步到 PCB" disabled={readOnly} onClick={() => onSyncToPcb(doc)}>更新到 PCB</Button>
         <span className="opt-label">栅格</span>
         <Select value={String(grid)} onValueChange={(v) => setGrid(parseFloat(v))}>
           <SelectTrigger className='h-7 w-[84px] text-xs'><SelectValue /></SelectTrigger>
@@ -314,6 +319,14 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
           {saveState === 'saved' ? '已保存' : '保存中…'}
         </Badge>
       </div>
+      <NetlistDialog
+        open={netlistOpen}
+        onClose={() => setNetlistOpen(false)}
+        title='网表 · 原理图'
+        description='按引脚 / 导线 / 网络标签 / 电源符号提取的网络分组；点「更新到 PCB」会把网络写到对应焊盘。'
+        nets={netlist.nets.map((n) => ({ name: n.name, auto: n.auto, pins: n.pins.map((p) => p.ref + '.' + p.pin) }))}
+        warnings={netlist.warnings}
+      />
     </>
   )
 }

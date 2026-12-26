@@ -457,6 +457,31 @@ export function exportCpl(doc: PcbDocument): string {
   return rows.join('\r\n') + '\r\n'
 }
 
+export function exportNetlist(doc: PcbDocument): string {
+  const rows = ['Net,Reference,Pin,Footprint,Side']
+  const list: { net: string; ref: string; pin: string; fp: string; side: string }[] = []
+  for (const fp of doc.footprints) {
+    for (const pad of fp.pads) {
+      const net = String(pad.net ?? '').trim()
+      if (!net) continue
+      list.push({ net, ref: fp.ref, pin: pad.pin ?? '', fp: fp.libraryId ?? '', side: footprintSide(fp) === 'bottom' ? 'Bottom' : 'Top' })
+    }
+  }
+  list.sort((a, b) => {
+    if (a.net !== b.net) return a.net < b.net ? -1 : 1
+    const ka = refSortKey(a.ref)
+    const kb = refSortKey(b.ref)
+    if (ka[0] !== kb[0]) return ka[0] < kb[0] ? -1 : 1
+    if (ka[1] !== kb[1]) return ka[1] - kb[1]
+    const pa = parseInt(a.pin, 10)
+    const pb = parseInt(b.pin, 10)
+    if (!Number.isNaN(pa) && !Number.isNaN(pb) && pa !== pb) return pa - pb
+    return a.pin < b.pin ? -1 : a.pin > b.pin ? 1 : 0
+  })
+  for (const r of list) rows.push([r.net, r.ref, r.pin, r.fp, r.side].map(csvCell).join(','))
+  return rows.join('\r\n') + '\r\n'
+}
+
 function buildReadme(doc: PcbDocument, format: 'x1' | 'x2'): string {
   const base = sanitizeName(doc.name)
   const stack = layersOf(doc)
@@ -475,6 +500,7 @@ function buildReadme(doc: PcbDocument, format: 'x1' | 'x2'): string {
     '  ' + base + '.GBP 底层钢网（仅非通孔贴片焊盘，1:1 开孔）',
     '  ' + base + '.GTO 顶层丝印 / ' + base + '.GBO 底层丝印',
     '  ' + base + '.TXT 金属化钻孔（PTH）+ 若存在非金属化孔则另有 ' + base + '-NPTH.TXT（NPTH）',
+    '  ' + base + '-NETLIST.csv 网表（Net,Reference,Pin,Footprint,Side；由 PCB 焊盘的网络标注导出）',
     '  ' + base + '-BOM.csv 物料清单（Reference,Value,Footprint,Side,Description）',
     '  ' + base + '-CPL.csv 贴片坐标（Designator,Val,Package,Mid X,Mid Y,Rotation,Layer；Y 与 Gerber 同向）',
     '',
@@ -515,6 +541,7 @@ export function exportManufacturing(doc: PcbDocument, format: 'x1' | 'x2'): Expo
   const base = sanitizeName(doc.name)
   return [
     ...exportGerber(doc, format),
+    { name: base + '-NETLIST.csv', content: exportNetlist(doc) },
     { name: base + '-BOM.csv', content: exportBom(doc) },
     { name: base + '-CPL.csv', content: exportCpl(doc) },
     { name: 'README.txt', content: buildReadme(doc, format) }
