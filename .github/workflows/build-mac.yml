@@ -27,16 +27,16 @@ jobs:
         run: npx tsc --noEmit
       - name: Build out/
         run: npx electron-vite build
-      - name: Package macOS arm64 (Apple Silicon)
-        run: npx electron-builder --mac --arm64 --publish never
-      - name: Fetch Electron darwin-x64 dist
+      - name: Fetch Electron darwin zips (arm64 + x64)
         run: |
-          curl -fsSL -o electron-x64.zip https://github.com/electron/electron/releases/download/v44.7.0/electron-v44.7.0-darwin-x64.zip
-          mkdir -p .electron-dist-x64
-          unzip -q -o electron-x64.zip -d .electron-dist-x64
-          rm electron-x64.zip
+          mkdir -p .electron-cache
+          curl -fsSL -o .electron-cache/electron-v44.7.0-darwin-arm64.zip https://github.com/electron/electron/releases/download/v44.7.0/electron-v44.7.0-darwin-arm64.zip
+          curl -fsSL -o .electron-cache/electron-v44.7.0-darwin-x64.zip https://github.com/electron/electron/releases/download/v44.7.0/electron-v44.7.0-darwin-x64.zip
+          ls -la .electron-cache
+      - name: Package macOS arm64 (Apple Silicon)
+        run: npx electron-builder --mac --arm64 --publish never --config.electronDist="$PWD/.electron-cache/electron-v44.7.0-darwin-arm64.zip"
       - name: Package macOS x64 (Intel)
-        run: npx electron-builder --mac --x64 --publish never --config.electronDist="$PWD/.electron-dist-x64"
+        run: npx electron-builder --mac --x64 --publish never --config.electronDist="$PWD/.electron-cache/electron-v44.7.0-darwin-x64.zip"
       - name: List dist
         run: ls -la dist
       - name: Upload workflow artifacts
