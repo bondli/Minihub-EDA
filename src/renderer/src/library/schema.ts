@@ -17,5 +17,6 @@ export const CATEGORIES: LibraryCategory[] = [
 ]
 
 export function categoryName(id: string): string {
+  if (id === 'custom') return '自定义'
   return CATEGORIES.find((c) => c.id === id)?.name ?? id
 }

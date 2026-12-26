@@ -1,6 +1,6 @@
 // 用途：悬停提示文案（编辑器画布与广场查看器共用）：按命中对象生成「名称 + 简介」。
 import type { PcbDocument } from '@/types/pcb'
-import { findComponent } from '@/library/catalog'
+import { findAnyComponent } from '@/library/custom'
 import { layerLabel } from '@/types/layers'
 
 export interface HoverTipInfo {
@@ -12,7 +12,7 @@ export function hoverInfoFor(doc: PcbDocument, kind: string, id: string): HoverT
   if (kind === 'footprint') {
     const f = doc.footprints.find((x) => x.id === id)
     if (!f) return null
-    const lib = f.libraryId ? findComponent(f.libraryId) : undefined
+    const lib = f.libraryId ? findAnyComponent(f.libraryId) : undefined
     const auto = lib
       ? lib.name + '（' + (lib.footprint.name || '封装') + '）· ' + f.pads.length + ' 个焊盘' + (Object.keys(lib.params).length ? ' · ' + Object.entries(lib.params).map(([k, v]) => k + ' ' + v).join(' / ') : '')
       : '未填写简介'

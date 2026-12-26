@@ -1,6 +1,7 @@
 // 用途：元件库面板：搜索、分类、封装缩略 SVG；自定义元件编辑器（画布上自己画封装：放焊盘 / 拖拽 / 画丝印 / 数值微调）。
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { LIBRARY } from '@/library/catalog'
+import { addCustomComponents, getCustomComponents, refreshCustomComponents, subscribeCustomComponents } from '@/library/custom'
 import { CATEGORIES, categoryName } from '@/library/schema'
 import type { LibraryComponent, LibraryPadSpec } from '@/types/library'
 import type { Point } from '@/types/pcb'
@@ -21,21 +22,6 @@ interface LibraryPanelProps {
   onCollapse?: () => void
 }
 
-const STORE_KEY = 'minihub.custom.components'
-
-function loadCustom(): LibraryComponent[] {
-  try {
-    const raw = localStorage.getItem(STORE_KEY)
-    const arr = raw ? (JSON.parse(raw) as LibraryComponent[]) : []
-    return Array.isArray(arr) ? arr : []
-  } catch {
-    return []
-  }
-}
-
-function saveCustom(list: LibraryComponent[]): void {
-  localStorage.setItem(STORE_KEY, JSON.stringify(list))
-}
 
 function ComponentIcon({ comp }: { comp: LibraryComponent }): JSX.Element {
   const { pads, silkscreen } = comp.footprint
@@ -518,14 +504,11 @@ function CustomModal({ onSave, onClose, existingNames }: { onSave: (c: LibraryCo
 export default function LibraryPanel({ onPick, activeId, onCollapse }: LibraryPanelProps): JSX.Element {
   const [query, setQuery] = useState('')
   const [cat, setCat] = useState('all')
-  const [customs, setCustoms] = useState<LibraryComponent[]>(() => loadCustom())
+  const customs = useSyncExternalStore(subscribeCustomComponents, getCustomComponents)
   const [modal, setModal] = useState(false)
 
   useEffect(() => {
-    window.minihub.library
-      .get()
-      .then((list) => { if (Array.isArray(list)) { setCustoms(list as LibraryComponent[]); saveCustom(list as LibraryComponent[]) } })
-      .catch(() => { /* 离线：先用本机缓存 */ })
+    void refreshCustomComponents()
   }, [])
 
   const all = useMemo(() => [...LIBRARY, ...customs], [customs])
@@ -546,10 +529,7 @@ export default function LibraryPanel({ onPick, activeId, onCollapse }: LibraryPa
   }, [query, cat, all])
 
   const addCustom = (c: LibraryComponent): void => {
-    const next = [...customs, c]
-    setCustoms(next)
-    saveCustom(next)
-    window.minihub.library.save(next).catch(() => { /* 云端失败时本机缓存仍在 */ })
+    void addCustomComponents([c])
     setModal(false)
   }
 

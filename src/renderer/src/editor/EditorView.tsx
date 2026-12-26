@@ -6,7 +6,7 @@ import type { SchDocument } from '@/types/sch'
 import type { LibraryComponent } from '@/types/library'
 import SchView from '@/sch/SchView'
 import { pcbReducer, instantiateFootprint, type PcbAction } from '@/store/pcbStore'
-import { findComponent } from '@/library/catalog'
+import { findAnyComponent } from '@/library/custom'
 import { schKindToPcbLibId } from '@/sch/symbols'
 import { extractNetlist } from '@/netlist/schNetlist'
 import { getPcbConnectivity } from '@/netlist/connectivity'
@@ -544,7 +544,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
         }
         continue
       }
-      const lib = findComponent(libId)
+      const lib = findAnyComponent(libId)
       if (!lib) continue
       const x = 24 + (idx % 6) * 18
       const y = 20 + Math.floor(idx / 6) * 16

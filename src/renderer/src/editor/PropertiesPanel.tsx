@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import type { PcbDocument } from '@/types/pcb'
 import type { PcbAction } from '@/store/pcbStore'
-import { findComponent } from '@/library/catalog'
+import { findAnyComponent } from '@/library/custom'
 import { layersOf, layerLabel } from '@/types/layers'
 import { polygonArea } from '@/lib/geo'
 import { Card } from '@/components/ui/card'
@@ -62,7 +62,7 @@ export default function PropertiesPanel({ doc, selection, dispatch, onCollapse }
   const tr = selId && !fp ? doc.traces.find((t) => t.id === selId) : null
   const via = selId && !fp && !tr ? doc.vias.find((v) => v.id === selId) : null
   const cu = selId && !fp && !tr && !via ? Object.values(doc.copper).flat().find((c) => c.id === selId) ?? null : null
-  const lib = fp?.libraryId ? findComponent(fp.libraryId) : undefined
+  const lib = fp?.libraryId ? findAnyComponent(fp.libraryId) : undefined
   const layers = layersOf(doc)
 
   const ruleRow = (label: string, key: 'defaultTraceWidth' | 'defaultClearance' | 'defaultViaDrill' | 'defaultViaDiameter', step: number): JSX.Element => (

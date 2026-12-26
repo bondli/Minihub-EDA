@@ -4,7 +4,7 @@ import type { LibraryComponent } from '@/types/library'
 import type { IAgentHost, AgentContext, AgentAction, AgentTestReport, AgentActionResult, AgentUiState } from './types'
 import { uid, pointInPolygon, dist } from '@/lib/geo'
 import { instantiateFootprint, type PcbAction } from '@/store/pcbStore'
-import { findComponent, LIBRARY } from '@/library/catalog'
+import { findAnyComponent, listAllComponents } from '@/library/custom'
 import { nextNet, padWorldPosition } from '@/editor/tools'
 import { runDrc } from './drc'
 
@@ -67,7 +67,7 @@ export function createAgentHost(
             break
           }
           case 'place-footprint': {
-            const lib = findComponent(a.libraryId)
+            const lib = findAnyComponent(a.libraryId)
             if (!lib) { errors.push('元件库中找不到 ' + a.libraryId); break }
             const ref = a.ref && a.ref.trim() ? a.ref.trim() : (opts.requestRef ? opts.requestRef(lib.refPrefix) : lib.refPrefix + (doc.footprints.length + 1))
             const fp = instantiateFootprint(lib, a.x, a.y, a.rotation ?? 0, ref)
@@ -158,7 +158,7 @@ export function createAgentHost(
     },
 
     listLibrary(): LibraryComponent[] {
-      return LIBRARY
+      return listAllComponents()
     },
 
     checkpoint(): void {

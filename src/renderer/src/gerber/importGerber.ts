@@ -1,9 +1,11 @@
-// 用途：Gerber 导入：文件分类、按文件名猜图层、转成 PCB 铜区/钻孔/板框/焊盘。
-import type { PcbDocument, Point, CopperRegion } from '@/types/pcb'
+// 用途：Gerber 导入：文件分类、按文件名猜图层、转成 PCB 铜区/钻孔/板框；并从焊盘/钻孔/丝印反推元件（Footprint）与自定义库封装。
+import type { PcbDocument, Point, CopperRegion, PadShape } from '@/types/pcb'
+import type { LibraryComponent } from '@/types/library'
 import type { OpenedFile } from '@/types/ipc'
-import { newDocument } from '@/store/pcbStore'
+import { newDocument, instantiateFootprint } from '@/store/pcbStore'
 import { uid } from '@/lib/geo'
 import { parseGerber274X, parseExcellon, looksLikeDrill, looksLikeGerber, type ParsedGerber, type GerberAperture } from './parse'
+import { inferGerberParts, type RawPad, type SilkStroke } from './importComponents'
 
 export type GerberLayerRole = 'top' | 'bottom' | 'silkscreen' | 'outline' | 'ignore'
 
@@ -14,15 +16,54 @@ export interface ImportedFile {
   role: GerberLayerRole
 }
 
+export interface GerberImportResult {
+  doc: PcbDocument
+  drillFileCount: number
+  drillCount: number
+  silkscreenSkipped: boolean
+  /** 反推得到的封装（去重，可直接写入个人自定义元件库） */
+  components: LibraryComponent[]
+  /** 放到板上的元件数 */
+  footprintCount: number
+  /** 识别为过孔的数量 */
+  viaCount: number
+}
+
 const EPS = 0.002
+
+/** 应用内部 Y 轴向下，Gerber 的 Y 轴向上：边界处统一取反。 */
+function flip(p: Point): Point {
+  return { x: p.x, y: -p.y }
+}
+
+const EXT_ROLE: Record<string, GerberLayerRole> = {
+  gtl: 'top',
+  gbl: 'bottom',
+  gts: 'ignore',
+  gbs: 'ignore',
+  gtp: 'ignore',
+  gbp: 'ignore',
+  gto: 'silkscreen',
+  gbo: 'silkscreen',
+  gko: 'outline'
+}
 
 export function guessRole(name: string): GerberLayerRole {
   const n = name.toLowerCase()
+  const dot = n.lastIndexOf('.')
+  const ext = dot >= 0 ? n.slice(dot + 1) : ''
+  if (ext && EXT_ROLE[ext]) return EXT_ROLE[ext]
   if (/(gko|outline|edge|profile|oln)/.test(n)) return 'outline'
-  if (/(gts|gbs|mask|paste)/.test(n)) return 'ignore'
-  if (/(gto|sst|silk)/.test(n)) return 'silkscreen'
+  if (/(gts|gbs|gtp|gbp|mask|paste|stencil|cream)/.test(n)) return 'ignore'
+  if (/(gto|gbo|sst|ssb|silk)/.test(n)) return 'silkscreen'
   if (/(gbl|bottom|bot|b_cu)/.test(n)) return 'bottom'
   if (/(gtl|top|t_cu|cmp)/.test(n)) return 'top'
+  return 'top'
+}
+
+function silkSideOf(name: string): 'top' | 'bottom' {
+  const n = name.toLowerCase()
+  if (/(gbo|ssb|bottom|bot)/.test(n)) return 'bottom'
   return 'top'
 }
 
@@ -57,9 +98,24 @@ function arcToPoints(from: Point, to: Point, center: Point, cw: boolean): Point[
   return out
 }
 
-export function gerberToRegions(g: ParsedGerber, layer: 'top' | 'bottom'): CopperRegion[] {
+function circlePts(c: Point, r: number, seg = 24): Point[] {
+  const out: Point[] = []
+  for (let i = 0; i < seg; i++) {
+    const a = (Math.PI * 2 * i) / seg
+    out.push({ x: c.x + r * Math.cos(a), y: c.y + r * Math.sin(a) })
+  }
+  return out
+}
+
+function apertureMap(g: ParsedGerber): Map<number, GerberAperture> {
   const apMap = new Map<number, GerberAperture>()
   for (const ap of g.apertures) apMap.set(ap.code, ap)
+  return apMap
+}
+
+/** 把 Gerber 坐标（Y 向上）换算成内部坐标（Y 向下）的铜区；flash 变成 circle/rect/oval 区域（points[0] 为中心）。 */
+export function gerberToRegions(g: ParsedGerber, layer: 'top' | 'bottom'): CopperRegion[] {
+  const apMap = apertureMap(g)
   const widthOf = (code: number): number => {
     const ap = apMap.get(code)
     return ap ? Math.min(ap.w, ap.h) : 0.2
@@ -89,10 +145,10 @@ export function gerberToRegions(g: ParsedGerber, layer: 'top' | 'bottom'): Coppe
   for (const pr of g.primitives) {
     if (pr.polarity !== 'dark') continue
     if (pr.kind === 'line') {
-      pushChain(pr.aperture, pr.from, pr.to)
+      pushChain(pr.aperture, flip(pr.from), flip(pr.to))
     } else if (pr.kind === 'arc') {
-      const pts = arcToPoints(pr.from, pr.to, pr.center, pr.cw)
-      let prev = pr.from
+      const pts = arcToPoints(pr.from, pr.to, pr.center, pr.cw).map(flip)
+      let prev = flip(pr.from)
       for (const p of pts) {
         pushChain(pr.aperture, prev, p)
         prev = p
@@ -100,15 +156,16 @@ export function gerberToRegions(g: ParsedGerber, layer: 'top' | 'bottom'): Coppe
     } else if (pr.kind === 'flash') {
       const ap = apMap.get(pr.aperture)
       if (!ap) continue
+      const at = flip(pr.at)
       if (ap.type === 'rect') {
-        regions.push({ id: uid('g-'), layer, shape: 'rect', points: [pr.at], w: ap.w, h: ap.h })
+        regions.push({ id: uid('g-'), layer, shape: 'rect', points: [at], w: ap.w, h: ap.h })
       } else if (ap.type === 'oval') {
-        regions.push({ id: uid('g-'), layer, shape: 'oval', points: [pr.at], w: ap.w, h: ap.h })
+        regions.push({ id: uid('g-'), layer, shape: 'oval', points: [at], w: ap.w, h: ap.h })
       } else {
-        regions.push({ id: uid('g-'), layer, shape: 'circle', points: [pr.at], w: ap.w })
+        regions.push({ id: uid('g-'), layer, shape: 'circle', points: [at], w: ap.w })
       }
     } else if (pr.kind === 'region') {
-      regions.push({ id: uid('g-'), layer, shape: 'polygon', points: pr.points })
+      regions.push({ id: uid('g-'), layer, shape: 'polygon', points: pr.points.map(flip) })
     }
   }
 
@@ -120,15 +177,81 @@ export function gerberToRegions(g: ParsedGerber, layer: 'top' | 'bottom'): Coppe
   return regions
 }
 
-export function buildPcbFromGerber(
-  name: string,
-  files: ImportedFile[]
-): { doc: PcbDocument; drillFileCount: number; drillCount: number; silkscreenSkipped: boolean } {
+/** 丝印层的折线笔画（线/弧/区域/焊盘字），坐标已翻成内部 Y 向下。 */
+export function gerberSilkStrokes(g: ParsedGerber): SilkStroke[] {
+  const apMap = apertureMap(g)
+  const widthOf = (code: number): number => {
+    const ap = apMap.get(code)
+    if (!ap) return 0.15
+    const w = Math.min(ap.w, ap.h)
+    return w > 0.03 ? w : 0.15
+  }
+  const out: SilkStroke[] = []
+  for (const pr of g.primitives) {
+    if (pr.polarity !== 'dark') continue
+    if (pr.kind === 'line') {
+      out.push({ pts: [flip(pr.from), flip(pr.to)], width: widthOf(pr.aperture) })
+    } else if (pr.kind === 'arc') {
+      const pts = [flip(pr.from), ...arcToPoints(pr.from, pr.to, pr.center, pr.cw).map(flip)]
+      out.push({ pts, width: widthOf(pr.aperture) })
+    } else if (pr.kind === 'region') {
+      out.push({ pts: pr.points.map(flip), width: 0.15 })
+    } else if (pr.kind === 'flash') {
+      const ap = apMap.get(pr.aperture)
+      if (!ap) continue
+      const c = flip(pr.at)
+      if (ap.type === 'rect') {
+        const hs = ap.w / 2
+        const vs = ap.h / 2
+        out.push({
+          pts: [
+            { x: c.x - hs, y: c.y - vs },
+            { x: c.x + hs, y: c.y - vs },
+            { x: c.x + hs, y: c.y + vs },
+            { x: c.x - hs, y: c.y + vs }
+          ],
+          width: 0.15
+        })
+      } else {
+        out.push({ pts: circlePts(c, Math.max(ap.w, ap.h) / 2), width: 0.15 })
+      }
+    }
+  }
+  return out
+}
+
+/** 铜层的 flash 焊盘（矩形/椭圆/圆形光圈）。 */
+function collectRawPads(g: ParsedGerber, side: 'top' | 'bottom'): RawPad[] {
+  const apMap = apertureMap(g)
+  const pads: RawPad[] = []
+  for (const pr of g.primitives) {
+    if (pr.kind !== 'flash' || pr.polarity !== 'dark') continue
+    const ap = apMap.get(pr.aperture)
+    if (!ap) continue
+    const at = flip(pr.at)
+    let shape: PadShape = 'circle'
+    let h = ap.w
+    if (ap.type === 'rect') {
+      shape = 'rect'
+      h = ap.h
+    } else if (ap.type === 'oval') {
+      shape = 'oval'
+      h = ap.h
+    }
+    const pad: RawPad = { side, x: at.x, y: at.y, w: ap.w, h, shape }
+    if (ap.hole && ap.hole > 0) pad.drill = ap.hole
+    pads.push(pad)
+  }
+  return pads
+}
+
+export function buildPcbFromGerber(name: string, files: ImportedFile[]): GerberImportResult {
   const doc = newDocument(name)
   const outline: Point[][] = []
   let drillFileCount = 0
   let drillCount = 0
-  let silkscreenSkipped = false
+  const rawPads: RawPad[] = []
+  const silk: Record<'top' | 'bottom', SilkStroke[]> = { top: [], bottom: [] }
 
   for (const f of files) {
     if (f.kind === 'drill') {
@@ -148,11 +271,71 @@ export function buildPcbFromGerber(
         }
       }
     } else if (f.role === 'silkscreen') {
-      silkscreenSkipped = true
+      silk[silkSideOf(f.name)].push(...gerberSilkStrokes(g))
     } else {
+      rawPads.push(...collectRawPads(g, f.role))
       doc.copper[f.role].push(...gerberToRegions(g, f.role))
     }
   }
   doc.outline = outline
-  return { doc, drillFileCount, drillCount, silkscreenSkipped }
+
+  // 反推元件：焊盘 + 钻孔 + 丝印 → 封装；识别不了的焊盘保留为原来的铜区
+  const inf = inferGerberParts({ pads: rawPads, silk, drills: doc.drills })
+  const counters = new Map<string, number>()
+  for (const part of inf.parts) {
+    const prefix = part.lib.refPrefix || 'U'
+    const next = (counters.get(prefix) ?? 0) + 1
+    counters.set(prefix, next)
+    const fp = instantiateFootprint(part.lib, part.origin.x, part.origin.y, 0, prefix + next)
+    if (part.side === 'bottom') fp.side = 'bottom'
+    doc.footprints.push(fp)
+  }
+  for (const v of inf.vias) {
+    doc.vias.push({ id: uid('v-'), net: '', x: v.x, y: v.y, drill: v.drill, diameter: v.diameter })
+  }
+
+  // 把已经变成焊盘（或过孔）的铜区从铜层移除，避免同一位置画两遍
+  const consumed = new Set(inf.consumedPads)
+  if (consumed.size > 0) {
+    for (const side of ['top', 'bottom'] as const) {
+      const arr = doc.copper[side]
+      if (!arr || arr.length === 0) continue
+      const keep: CopperRegion[] = []
+      for (const r of arr) {
+        if (r.points.length === 1 && (r.shape === 'circle' || r.shape === 'rect' || r.shape === 'oval')) {
+          const c = r.points[0]
+          const rw = r.w ?? 0
+          const rh = r.h ?? r.w ?? 0
+          let hit = false
+          for (const i of consumed) {
+            const p = rawPads[i]
+            if (p.side !== side || p.shape !== r.shape) continue
+            if (Math.abs(p.x - c.x) <= 0.02 && Math.abs(p.y - c.y) <= 0.02 && Math.abs(p.w - rw) <= 0.03 && Math.abs(p.h - rh) <= 0.03) {
+              hit = true
+              break
+            }
+          }
+          if (hit) continue
+        }
+        keep.push(r)
+      }
+      doc.copper[side] = keep
+    }
+  }
+
+  // 已配到焊盘/过孔的钻孔从 doc.drills 移除（孔会随元件的焊盘/过孔一起导出）
+  if (inf.consumedDrills.length > 0) {
+    const dead = new Set(inf.consumedDrills)
+    doc.drills = doc.drills.filter((_, i) => !dead.has(i))
+  }
+
+  return {
+    doc,
+    drillFileCount,
+    drillCount,
+    silkscreenSkipped: false,
+    components: inf.components,
+    footprintCount: doc.footprints.length,
+    viaCount: inf.vias.length
+  }
 }

@@ -41,8 +41,8 @@
 - 属性面板：选中元件可改 位号 / 值 / X / Y / 旋转 / **所在面（顶层正面 / 底层背面镜像）** / **简介**；选中导线可改 网络 / 层 / 线宽 / **简介**；选中铺铜可改 网络 / 层、查看层/面积/节点数、删除；另有板级规则（默认线宽、安全间距、过孔孔径/外径）
 - 画布悬停提示：鼠标停在元件 / 导线 / 过孔 / 铜皮上显示「名称 + 简介」（简介未填时显示元件库资料或线宽/节点数）
 - **3D 视图**（顶栏「3D 视图」按钮切换，只读预览）：Canvas 2D 自写轨道相机——板子厚度与侧壁、元件立体盒 + 位号、焊盘、丝印、当前面的走线/铜区、过孔/钻孔；鼠标拖动 **360° 环绕旋转**（水平无限转，上下可越过板边直达到背面）、滚轮缩放、双击复位。**正面 = 顶层（元件在这一面，显示元件盒/丝印/顶层走线/焊盘）**；**背面 = 底层（不画元件，显示底层走线/铜区/过孔/钻孔）**；左上角标注当前是正面还是背面，板面印 TOP/BOTTOM，右下角有 XYZ 坐标轴；再点顶栏按钮（此时显示「2D 编辑」）回到编辑器
-- 元件库：内置电阻/电容/电感/二极管/LED/IC/排针/按键/晶振/测试点等；**自定义元件**（画布式手绘：焊盘/直线/矩形/圆/多边形/折线，滚轮缩放，右键删除，同名校验），云端同步；支持导入/导出库
-- 导入 Gerber 对话框：自动识别图层映射、钻孔文件检测、文件多时列表可滚动
+- 元件库：内置电阻/电容/电感/二极管/LED/IC/排针/按键/晶振/测试点等；**自定义元件**（画布式手绘：焊盘/直线/矩形/圆/多边形/折线，滚轮缩放，右键删除，同名校验），云端同步；支持导入/导出库。个人自定义元件与内置库统一查询：属性面板简介、画布悬停、3D 视图、Agent「放置元件」都能识别自定义库（含 Gerber 自动入库的封装）
+- 导入 Gerber 对话框：自动识别图层映射（按扩展名优先：`.GTL/.GBL/.GTO/.GBO/.GKO/.GTS/.GBS/.GTP/.GBP`）、钻孔文件检测、文件多时列表可滚动；**导入时从焊盘 / 钻孔 / 丝印反推元件**（见下方 Gerber 章节）
 
 ### 原理图编辑器（顶栏「原理图 / PCB」切换）
 - 13 种符号：电阻、电容、电感、二极管、LED、GND、VCC、IC-8、排针 2P/4P、按键、晶振、测试点
@@ -61,8 +61,10 @@
 
 
 ### Gerber / 钻孔
-### Gerber / 钻孔
-- 导入：ZIP 解包、RS-274X 解析（光圈、D01/D02/D03、G01/G02/G03、G36/G37、LPD/LPC）、Excellon 钻孔解析、导入对话框（图层映射、无钻孔文件告警）
+- 导入：ZIP 解包、RS-274X 解析（光圈、D01/D02/D03、G01/G02/G03、G36/G37、LPD/LPC）、Excellon 钻孔解析、导入对话框（图层映射、无钻孔文件告警）；导入的 Gerber 坐标与钻孔一样做 Y 翻转，与内部坐标系对齐（导出→导入可还原位置）
+- **导入反推元件（importComponents.ts）**：把铜层 D03 闪绘焊盘（rect/circle/oval）、钻孔、丝印笔画按几何关系分组推测成元件封装——丝印框内的焊盘归为一组（一个丝印岛），芯片两排等距焊盘、排针单排均匀焊盘、相邻两焊盘（0603/0805 等）、单焊盘测试点；引脚带孔则从钻孔文件配对钻孔；小圆形带孔盘（≤1.35mm、孔≤0.75mm）识别为过孔，底层与顶层通孔重合只保留一份
+- 反推得到的封装按镜像无关的规范键去重，写入**当前账号的个人自定义元件库**（`PUT /v1/library`，本机 localStorage 缓存兜底；读不到云端时只存本机、不覆盖云端），并在板上按推测位号（R / Q / U / J / TP）实例化、设好所在面；原焊盘铜区与匹配钻孔从铜层/钻孔表移除（转由元件焊盘承载），丝印升级为元件丝印；导入结果对话框显示识别到的元件/封装数量与同步状态
+- 局限：Gerber 不含位号、器件值、引脚定义，所以位号前缀、封装名（`Gerber 导入 nP 宽×高mm`）、引脚号（按行排序，双排蛇形）都是推测，可在编辑器属性面板改名
 - 导出（顶栏「导出制造文件」）：支持 **完整制造文件包（推荐，可打样）** 或仅 Gerber + 钻孔；RS-274X（X1）与 Gerber X2 两种格式都可打完整包：
   - 铜层 `.GTL` / `.GBL` / 内层 `.G1` `.G2` …（按元件所在面分顶/底层，底层焊盘/丝印镜像输出）
   - 阻焊 `.GTS` / `.GBS`（焊盘单边外扩 0.05mm，通孔两面开窗，过孔盖油）、钢网 `.GTP` / `.GBP`（仅 SMD 非通孔焊盘）
@@ -126,13 +128,13 @@ minihub-eda/
 │  │                     PropertiesPanel / LayersPanel / LibraryPanel / AgentPanel / BoardCanvasView（广场只读查看）/ hoverInfo
 │  ├─ sch/               原理图：SchView / SchCanvas / symbols / schStore
 │  ├─ agent/             Agent：types / host（IAgentHost + checkpoint/rollback）/ tools（22 个工具）/ llm（流式引擎）/ drc / suggestions / chatHistory
-│  ├─ gerber/            Gerber 274X 解析导出、完整制造文件包（铜/阻焊/钢网/丝印/钻孔/BOM/CPL/NETLIST/README）、制造前检查 presubmit、Excellon、importGerber / ImportDialog
+│  ├─ gerber/            Gerber 274X 解析导出、完整制造文件包（铜/阻焊/钢网/丝印/钻孔/BOM/CPL/NETLIST/README）、制造前检查 presubmit、Excellon、importGerber（含 Y 翻转/焊盘/丝印提取）、importComponents（反推元件封装）、ImportDialog
 │  ├─ netlist/           schNetlist（原理图按几何/标签/电源符号提取网表）、connectivity（PCB 焊盘/走线/过孔/铺铜连通判定 + 飞线生成）
 │  ├─ store/             pcbStore（reducer + 全部 PcbAction）
-│  ├─ library/           内置元件库 catalog
+│  ├─ library/           内置元件库 catalog / schema、custom（个人自定义元件库运行时：云端 + 缓存 + 订阅，findAnyComponent / listAllComponents）
 │  ├─ components/        shadcn 组件（button/card/input/dialog/select/tabs…）+ SettingsDialog
 │  ├─ types/             pcb / sch / library / layers / ipc
-│  ├─ styles/            app.css / editor.css / home.css / theme.css / tailwind.css
+│  ├─ styles/            app.css / editor.css / home.css / theme.css（含原生 select 深/浅色适配）/ tailwind.css
 │  ├─ lib/               几何工具 geo / utils
 │  └─ App.tsx            路由（登录门 → 首页 / 编辑器）、主题与背景
 ├─ server/               服务端独立工程（见下）

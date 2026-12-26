@@ -23,6 +23,8 @@
   --radius-sm: 7px;
   --font: 'Inter', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   --mono: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+  --select-bg: #1a1f28;
+  --select-text: #e8eaed;
 }
 
 /* 背景：半透明（深色染色 + 玻璃描边，避免灰蒙蒙） */
@@ -64,6 +66,8 @@
   --silkscreen: #34393f;
   --outline: #1b1f26;
   --drill: #7a828e;
+  --select-bg: #ffffff;
+  --select-text: #1b1f26;
 }
 
 /* 浅色主题 + 半透明 */
@@ -130,3 +134,13 @@ body {
   --bg-elev: rgba(255, 255, 255, 0.46);
   --bg-panel: rgba(252, 253, 255, 0.38);
 }
+/* 原生 <select> 与其下拉选项跟随主题（Chromium 的 option 弹层默认是白底黑字，深色下刺眼） */
+select {
+  color: var(--text);
+  color-scheme: dark;
+}
+select option, select optgroup {
+  background-color: var(--select-bg);
+  color: var(--select-text);
+}
+[data-theme='light'] select { color-scheme: light; }

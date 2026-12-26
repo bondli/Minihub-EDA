@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PcbDocument } from '@/types/pcb'
 import { fpPoint } from '@/lib/geo'
-import { findComponent } from '@/library/catalog'
+import { findAnyComponent } from '@/library/custom'
 import { layersOf, layerColor, layerLabel } from '@/types/layers'
 
 interface Board3DViewProps {
@@ -247,7 +247,7 @@ export default function Board3DView({ doc, theme }: Board3DViewProps): JSX.Eleme
         for (const pad of fp.pads) { bx1 = Math.min(bx1, pad.x - pad.w / 2); bx2 = Math.max(bx2, pad.x + pad.w / 2); by1 = Math.min(by1, pad.y - pad.h / 2); by2 = Math.max(by2, pad.y + pad.h / 2) }
         for (const silk of fp.silkscreen ?? []) for (const q of silk.points) { bx1 = Math.min(bx1, q.x); bx2 = Math.max(bx2, q.x); by1 = Math.min(by1, q.y); by2 = Math.max(by2, q.y) }
         if (!isFinite(bx1)) continue
-        const lib = fp.libraryId ? findComponent(fp.libraryId) : undefined
+        const lib = fp.libraryId ? findAnyComponent(fp.libraryId) : undefined
         const bodyH = lib ? (fp.pads.length > 8 ? 2.6 : fp.pads.length > 3 ? 1.8 : 1.1) : 1.3
         const wc = [{ x: bx1, y: by1 }, { x: bx2, y: by1 }, { x: bx2, y: by2 }, { x: bx1, y: by2 }].map((q) => fpPoint(fp, q))
         const topPts = wc.map((q) => S({ x: q.x, y: q.y, z: BOARD_T + bodyH }))
