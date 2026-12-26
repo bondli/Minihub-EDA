@@ -56,7 +56,7 @@ router.post('/run', limiter, requireUser, async (req, res, next) => {
     const projectId = body.projectId ? String(body.projectId).slice(0, 128) : null
     let projectRow: RowDataPacket | null = null
     if (projectId) {
-      const rows = await query<RowDataPacket[]>('SELECT pid, name, board FROM mh_projects WHERE user_id = ? AND pid = ?', [uid, projectId])
+      const rows = await query<RowDataPacket[]>('SELECT p.pid, p.name, p.board FROM mh_projects p WHERE p.pid = ? AND (p.user_id = ? OR (p.collab = 1 AND EXISTS (SELECT 1 FROM mh_project_members m WHERE m.pid = p.pid AND m.user_id = ?)))', [projectId, uid, uid])
       projectRow = rows[0] || null
       if (!projectRow) throw new ApiError(404, '项目不存在')
     }

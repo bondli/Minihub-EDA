@@ -20,6 +20,8 @@ interface SchViewProps {
   onSyncToPcb: (comps: SchDocument['components']) => void
   onDirtyChange?: (dirty: boolean) => void
   registerSaver?: (fn: () => Promise<void>) => void
+  /** 只读成员：可看可缩放，不能改原理图 */
+  readOnly?: boolean
 }
 
 const HINT: Record<SchTool, string> = {
@@ -29,7 +31,9 @@ const HINT: Record<SchTool, string> = {
   label: '网络标签：左键放置 · Esc 退出'
 }
 
-export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onDirtyChange, registerSaver }: SchViewProps): JSX.Element {
+export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onDirtyChange, registerSaver, readOnly = false }: SchViewProps): JSX.Element {
+  const readOnlyRef = useRef(false)
+  readOnlyRef.current = readOnly
   const [doc, rawDispatch] = useReducer(schReducer, initialDoc)
   const [tool, setTool] = useState<SchTool>('select')
   const [placement, setPlacement] = useState<SchKind | null>(null)
@@ -48,6 +52,10 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
   const redoRef = useRef<SchDocument[]>([])
 
   const applyDispatch = useCallback((a: SchAction): void => {
+    if (readOnlyRef.current) {
+      setStatus('你是只读成员，不能修改原理图')
+      return
+    }
     if (a.type === 'move-component' || a.type === 'set-wire-point' || a.type === 'reshape-wire-tail') {
       rawDispatch(a)
       return
@@ -93,6 +101,7 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
   }, [])
 
   useEffect(() => {
+    if (readOnlyRef.current) return
     const sig = JSON.stringify(doc)
     if (sig !== initialSignatureRef.current) onDirtyChange?.(true)
     if (sig === savedSignatureRef.current) {
@@ -118,6 +127,7 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
   useEffect(() => {
     if (!registerSaver) return
     registerSaver(async () => {
+      if (readOnlyRef.current) return
       const current = docRef.current
       await window.minihub.projects.saveSch(projectId, current)
       savedSignatureRef.current = JSON.stringify(current)
@@ -175,7 +185,7 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
       <div className="sch-toolbar">
         <div className='flex items-center gap-0.5 rounded-lg border border-border bg-card p-0.5'>
           {SCH_TOOLS.map((t) => (
-            <Button key={t.id} size='sm' variant={tool === t.id ? 'default' : 'ghost'} className='h-7 px-3 text-xs' onClick={() => changeTool(t.id)}>
+            <Button key={t.id} size='sm' variant={tool === t.id ? 'default' : 'ghost'} disabled={readOnly} className='h-7 px-3 text-xs' onClick={() => changeTool(t.id)}>
               {t.label}
             </Button>
           ))}
@@ -198,7 +208,7 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
         )}
         <span className='text-xs text-muted-foreground'>{HINT[tool]}</span>
         <span className="flex-1" />
-        <Button size='sm' title="把原理图里的元件放到 PCB 上" onClick={() => onSyncToPcb(doc.components)}>更新到 PCB</Button>
+        <Button size='sm' title="把原理图里的元件放到 PCB 上" disabled={readOnly} onClick={() => onSyncToPcb(doc.components)}>更新到 PCB</Button>
         <span className="opt-label">栅格</span>
         <Select value={String(grid)} onValueChange={(v) => setGrid(parseFloat(v))}>
           <SelectTrigger className='h-7 w-[84px] text-xs'><SelectValue /></SelectTrigger>

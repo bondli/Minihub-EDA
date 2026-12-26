@@ -8,6 +8,31 @@ export interface ProjectSummary {
   updatedAt: number
   stats: { footprints: number; traces: number; vias: number; copper: number; outline: number }
   preview: { outline: number[][][]; parts: number[][] }
+  /** 当前用户对该项目的权限；collab 为多人协作项目 */
+  role?: 'owner' | 'edit' | 'read'
+  collab?: boolean
+  teamCode?: string | null
+  ownerId?: number
+  ownerName?: string
+  memberCount?: number
+}
+
+export interface CollabMember {
+  userId: number
+  name: string
+  role: 'owner' | 'edit' | 'read'
+  joinedAt?: number | null
+}
+
+export interface CollabInfo {
+  id: string
+  name: string
+  collab: boolean
+  teamCode: string | null
+  ownerId: number
+  ownerName: string
+  members: CollabMember[]
+  myRole?: 'owner' | 'edit' | 'read'
 }
 
 const validId = (id: string): boolean => /^[A-Za-z0-9_-]{1,64}$/.test(id)
@@ -115,5 +140,30 @@ export function registerProjectIpc(): void {
   ipcMain.handle('projects:remove', async (_e, id: string): Promise<void> => {
     if (!validId(id)) throw new Error('bad project id')
     await api('DELETE', '/v1/projects/' + encodeURIComponent(id))
+  })
+
+  // ---- 多人协作 ----
+  ipcMain.handle('projects:collab-info', async (_e, id: string): Promise<CollabInfo> => {
+    if (!validId(id)) throw new Error('bad project id')
+    return (await api('GET', '/v1/projects/' + encodeURIComponent(id) + '/collab')) as CollabInfo
+  })
+
+  ipcMain.handle('projects:set-collab', async (_e, id: string, enabled: boolean): Promise<CollabInfo> => {
+    if (!validId(id)) throw new Error('bad project id')
+    return (await api('POST', '/v1/projects/' + encodeURIComponent(id) + '/collab', { enabled: !!enabled })) as CollabInfo
+  })
+
+  ipcMain.handle('projects:set-member-role', async (_e, id: string, userId: number, role: 'edit' | 'read'): Promise<CollabInfo> => {
+    if (!validId(id)) throw new Error('bad project id')
+    return (await api('PATCH', '/v1/projects/' + encodeURIComponent(id) + '/members/' + encodeURIComponent(String(userId)), { role })) as CollabInfo
+  })
+
+  ipcMain.handle('projects:remove-member', async (_e, id: string, userId: number): Promise<CollabInfo> => {
+    if (!validId(id)) throw new Error('bad project id')
+    return (await api('DELETE', '/v1/projects/' + encodeURIComponent(id) + '/members/' + encodeURIComponent(String(userId)))) as CollabInfo
+  })
+
+  ipcMain.handle('projects:join', async (_e, code: string): Promise<{ id: string; name: string; role: string }> => {
+    return (await api('POST', '/v1/projects/join', { code: String(code || '') })) as { id: string; name: string; role: string }
   })
 }

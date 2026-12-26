@@ -7,4 +7,4 @@ declare global {
   }
 }
 
-export type { MinihubAPI, ProjectSummary, OpenedFile, AuthUser, ShowcaseItem, ShowcaseDetail, ShowcasePreview, ShowcaseListResult, ShowcasePublishPayload, ShowcaseAuthor, ShowcaseUserProfile, UpdateInfo, UpdateAsset, PointsMe, PointPackage, PointsPackages, PointLedgerEntry, PointsCheckinResult, PointsRedeemResult, PointsPayOrder, PointsPayOrderResult } from '../../../preload/api'
+export type { MinihubAPI, ProjectSummary, CollabInfo, CollabMember, OpenedFile, AuthUser, ShowcaseItem, ShowcaseDetail, ShowcasePreview, ShowcaseListResult, ShowcasePublishPayload, ShowcaseAuthor, ShowcaseUserProfile, UpdateInfo, UpdateAsset, PointsMe, PointPackage, PointsPackages, PointLedgerEntry, PointsCheckinResult, PointsRedeemResult, PointsPayOrder, PointsPayOrderResult } from '../../../preload/api'

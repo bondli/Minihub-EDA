@@ -4,7 +4,6 @@ import type { PcbDocument } from '@/types/pcb'
 import type { SchDocument } from '@/types/sch'
 import type { ProjectSummary, AuthUser, UpdateInfo } from '@/types/ipc'
 import ImportDialog from '@/gerber/ImportDialog'
-import { sampleDocument } from './sample'
 import ExploreView from './ExploreView'
 import PointsView from './PointsView'
 import logo from '@/assets/logo.png'
@@ -15,7 +14,7 @@ import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Alert } from '@/components/ui/alert'
 import ConfirmDialog from '@/components/ui/confirm-dialog'
-import { Plus, Upload, Sparkles, Pencil, Trash2, Layers, Replace, Bot, FolderOpen, Compass, Settings, CircleUser, Download, AlertTriangle, Coins } from 'lucide-react'
+import { Plus, Upload, Pencil, Trash2, Layers, Replace, Bot, FolderOpen, Compass, Settings, CircleUser, Download, AlertTriangle, Coins, Search, Users, UserPlus } from 'lucide-react'
 import SettingsDialog from '@/components/SettingsDialog'
 import AccountDialog from '@/auth/AccountDialog'
 import '@/styles/home.css'
@@ -177,6 +176,13 @@ export default function HomeView({ theme, onThemeChange, bgStyle, onBgStyle, onO
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
   const [updInfo, setUpdInfo] = useState<UpdateInfo | null>(null)
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<'all' | 'personal' | 'collab'>('all')
+  const [joinOpen, setJoinOpen] = useState(false)
+  const [joinCode, setJoinCode] = useState('')
+  const [joinBusy, setJoinBusy] = useState(false)
+  const [joinErr, setJoinErr] = useState('')
+  const [joinOk, setJoinOk] = useState('')
 
   useEffect(() => {
     window.minihub.updater
@@ -228,18 +234,29 @@ export default function HomeView({ theme, onThemeChange, bgStyle, onBgStyle, onO
     }
   }
 
-  const createSample = async (): Promise<void> => {
-    setBusy(true)
+  const openJoin = (): void => {
+    setJoinCode('')
+    setJoinErr('')
+    setJoinOk('')
+    setJoinOpen(true)
+  }
+
+  // 用团队码加入多人项目：服务器校验通过后，项目会出现在项目列表里
+  const joinProject = async (): Promise<void> => {
+    const code = joinCode.trim()
+    if (!code) { setJoinErr('请输入团队码'); return }
+    setJoinBusy(true)
+    setJoinErr('')
+    setJoinOk('')
     try {
-      const id = await window.minihub.projects.create('示例板')
-      const doc = sampleDocument('示例板')
-      await window.minihub.projects.save(id, doc)
-      const sch = await loadSch(id)
-      onOpen(id, doc, sch)
+      const r = await window.minihub.projects.join(code)
+      setJoinOk('已加入「' + r.name + '」' + (r.role === 'read' ? '（只读权限）' : r.role === 'owner' ? '（你是所有者）' : '（可编辑权限）'))
+      setJoinCode('')
+      await refresh()
     } catch (e) {
-      fail(e)
+      setJoinErr(e instanceof Error ? e.message : String(e))
     } finally {
-      setBusy(false)
+      setJoinBusy(false)
     }
   }
 
@@ -280,6 +297,14 @@ export default function HomeView({ theme, onThemeChange, bgStyle, onBgStyle, onO
       setBusy(false)
     }
   }
+
+  const q = query.trim().toLowerCase()
+  const filtered = projects.filter((p) => {
+    if (filter === 'collab' && !p.collab) return false
+    if (filter === 'personal' && p.collab) return false
+    if (!q) return true
+    return p.name.toLowerCase().includes(q) || (p.ownerName || '').toLowerCase().includes(q)
+  })
 
   const hour = new Date().getHours()
   const greet = hour < 12 ? '早上好' : hour < 18 ? '下午好' : '晚上好'
@@ -367,7 +392,7 @@ export default function HomeView({ theme, onThemeChange, bgStyle, onBgStyle, onO
             <div className='hero-actions'>
               <Button size='lg' onClick={() => setNewOpen(true)}><Plus />新建项目</Button>
               <Button size='lg' variant='outline' onClick={() => setImportOpen(true)}><Upload />导入 Gerber / ZIP</Button>
-              <Button size='lg' variant='ghost' onClick={() => void createSample()}><Sparkles />创建示例板</Button>
+              <Button size='lg' variant='ghost' onClick={openJoin}><UserPlus />加入多人项目</Button>
             </div>
           </div>
           <div className='hero-stats'>
@@ -392,9 +417,20 @@ export default function HomeView({ theme, onThemeChange, bgStyle, onBgStyle, onO
           </Alert>
         )}
 
-        <div className='section-head mb-3.5 mt-1.5 flex items-baseline gap-3'>
+        <div className='section-head mb-3.5 mt-1.5 flex flex-wrap items-center gap-3'>
           <span className='flex items-center gap-2 text-base font-semibold'><FolderOpen className='h-4 w-4 text-primary' />项目</span>
-          <span className='section-sub text-[12.5px] text-muted-foreground'>{projects.length} 个项目 · 数据保存在云端（随账号同步）</span>
+          <span className='section-sub text-[12.5px] text-muted-foreground'>{filtered.length === projects.length ? projects.length : filtered.length + ' / ' + projects.length} 个项目 · 数据保存在云端（随账号同步）</span>
+          <div className='ml-auto flex flex-wrap items-center gap-2'>
+            <div className='relative'>
+              <Search className='pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground' />
+              <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder='搜索项目名称…' className='h-8 w-[200px] pl-8 text-xs' />
+            </div>
+            <div className='flex items-center gap-0.5 rounded-lg border border-border bg-card p-0.5'>
+              {([['all', '全部'], ['personal', '个人'], ['collab', '合作项目']] as const).map(([k, label]) => (
+                <Button key={k} size='sm' variant={filter === k ? 'default' : 'ghost'} className='h-7 px-2.5 text-xs' onClick={() => setFilter(k)}>{label}</Button>
+              ))}
+            </div>
+          </div>
         </div>
 
         {projects.length === 0 ? (
@@ -404,22 +440,45 @@ export default function HomeView({ theme, onThemeChange, bgStyle, onBgStyle, onO
             <p className='max-w-md text-xs leading-relaxed text-muted-foreground'>点击「新建项目」开始画板，或「导入 Gerber」把已有的 Gerber 转成可编辑的板子。</p>
             <Button size='sm' className='mt-2' onClick={() => setNewOpen(true)}><Plus />新建项目</Button>
           </Card>
+        ) : filtered.length === 0 ? (
+          <Card className='flex flex-col items-center gap-1.5 border-dashed border-border bg-transparent px-6 py-10 text-center'>
+            <Search className='h-5 w-5 text-muted-foreground' />
+            <p className='text-sm font-medium'>没有匹配的项目</p>
+            <p className='text-xs text-muted-foreground'>换个关键词，或切回「全部」看看。</p>
+          </Card>
         ) : (
           <div className='card-grid'>
-            {projects.map((p) => (
+            {filtered.map((p) => (
               <Card key={p.id} className='group relative flex cursor-pointer flex-col overflow-hidden p-0 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary hover:shadow-xl' onClick={() => void openProject(p.id)}>
                 <BoardPreview preview={p.preview} />
                 <div className='flex flex-1 flex-col px-4 pb-2 pt-3.5'>
                   <div className='flex items-center justify-between gap-2'>
                     <CardTitle className='truncate text-sm'>{p.name}</CardTitle>
+                    {p.collab ? (
+                      <Badge variant='secondary' className='shrink-0 gap-1 font-normal text-primary' title={p.ownerName ? '所有者：' + p.ownerName : undefined}><Users className='h-3 w-3' />合作 · {p.memberCount ?? 1} 人</Badge>
+                    ) : (
+                      <Badge variant='secondary' className='shrink-0 font-normal text-muted-foreground'>个人</Badge>
+                    )}
                   </div>
                   <div className='mt-1 text-[11.5px] text-muted-foreground'>更新于 {fmtDate(p.updatedAt)}</div>
+                  {p.collab && (
+                    <div className='mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px] text-muted-foreground'>
+                      {p.ownerName && <span>所有者 {p.ownerName}</span>}
+                      {p.teamCode && <span>团队码 <b className='font-mono tracking-wider text-foreground'>{p.teamCode}</b></span>}
+                      {p.role === 'read' ? (
+                        <Badge variant='secondary' className='h-4 px-1.5 text-[10px] font-normal text-muted-foreground'>只读</Badge>
+                      ) : p.role === 'edit' ? (
+                        <Badge variant='secondary' className='h-4 px-1.5 text-[10px] font-normal text-primary'>可编辑</Badge>
+                      ) : null}
+                    </div>
+                  )}
                   <div className='mt-2.5 flex flex-wrap gap-1.5'>
                     <Badge variant='secondary' className='font-normal'>{p.stats.footprints} 元件</Badge>
                     <Badge variant='secondary' className='font-normal'>{p.stats.traces} 走线</Badge>
                     <Badge variant='secondary' className='font-normal'>{p.stats.copper} 铜区</Badge>
                   </div>
                 </div>
+                {(p.role ?? 'owner') === 'owner' && (
                 <div
                   className='pointer-events-none absolute bottom-2 right-2 flex gap-1 opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100'
                   onClick={(e) => e.stopPropagation()}
@@ -429,6 +488,7 @@ export default function HomeView({ theme, onThemeChange, bgStyle, onBgStyle, onO
                     <Trash2 className='h-3.5 w-3.5' />
                   </Button>
                 </div>
+                )}
               </Card>
             ))}
           </div>
@@ -455,6 +515,24 @@ export default function HomeView({ theme, onThemeChange, bgStyle, onBgStyle, onO
         )}
         </main>
       </div>
+
+      {joinOpen && (
+        <Dialog open onOpenChange={(o) => { if (!o) setJoinOpen(false) }}>
+          <DialogContent className='sm:max-w-md'>
+            <DialogHeader>
+              <DialogTitle>加入多人项目</DialogTitle>
+            </DialogHeader>
+            <div className='text-xs leading-relaxed text-muted-foreground'>输入项目所有者给你的团队码（8 位字母数字）。验证通过后，该项目会出现在你的项目列表里。</div>
+            <Input autoFocus value={joinCode} placeholder='例如 AB3D7KQ2' className='font-mono uppercase tracking-widest' onChange={(e) => { setJoinCode(e.target.value.toUpperCase()); setJoinErr('') }} onKeyDown={(e) => { if (e.key === 'Enter') void joinProject() }} />
+            {joinErr && <div className='text-[12px] text-destructive'>{joinErr}</div>}
+            {joinOk && <div className='text-[12px] text-primary'>{joinOk}</div>}
+            <DialogFooter>
+              <Button variant='outline' onClick={() => setJoinOpen(false)}>关闭</Button>
+              <Button disabled={joinBusy || !joinCode.trim()} onClick={() => void joinProject()}>{joinBusy ? '验证中…' : '验证并加入'}</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
 
       <SettingsDialog
         open={settingsOpen}

@@ -30,7 +30,12 @@ const api: MinihubAPI = {
     loadSch: (id) => invoke('projects:load-sch', id),
     saveSch: (id, doc) => invoke('projects:save-sch', id, doc),
     rename: (id, name) => invoke('projects:rename', id, name),
-    remove: (id) => invoke('projects:remove', id)
+    remove: (id) => invoke('projects:remove', id),
+    collabInfo: (id) => invoke('projects:collab-info', id),
+    setCollab: (id, enabled) => invoke('projects:set-collab', id, enabled),
+    setMemberRole: (id, userId, role) => invoke('projects:set-member-role', id, userId, role),
+    removeMember: (id, userId) => invoke('projects:remove-member', id, userId),
+    join: (code) => invoke('projects:join', code)
   },
   dialog: {
     openFiles: () => invoke('dialog:open-files'),

@@ -1,6 +1,7 @@
 // 用途：PCB 编辑器外壳：工具/选择/图层/规则/栅格状态，撤销重做，快捷键，自动保存，Agent host 接线，顶部 原理图/PCB 切换。
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import type { PcbDocument, Point } from '@/types/pcb'
+import type { CollabInfo } from '@/types/ipc'
 import type { SchDocument } from '@/types/sch'
 import type { LibraryComponent } from '@/types/library'
 import SchView from '@/sch/SchView'
@@ -23,7 +24,7 @@ import { Input } from '@/components/ui/input'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { ArrowLeft, ChevronDown, Download, Redo2, Save, Sparkles, Undo2, CheckCircle2, CircleDot, PanelLeftOpen, PanelRightOpen } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Download, Redo2, Save, Sparkles, Undo2, CheckCircle2, CircleDot, PanelLeftOpen, PanelRightOpen, Users, Copy, CircleUser, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import '@/styles/editor.css'
 
@@ -109,6 +110,12 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
   const [status, setStatus] = useState('就绪')
   const [routing, setRouting] = useState(false)
   const [fitSignal, setFitSignal] = useState(0)
+  const [collab, setCollab] = useState<CollabInfo | null>(null)
+  const [collabOpen, setCollabOpen] = useState(false)
+  const [collabBusy, setCollabBusy] = useState(false)
+  const [collabErr, setCollabErr] = useState('')
+  const [codeCopied, setCodeCopied] = useState(false)
+  const readOnlyRef = useRef(false)
 
   const docRef = useRef(doc)
   docRef.current = doc
@@ -117,6 +124,10 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
   const redoRef = useRef<PcbDocument[]>([])
 
   const applyDispatch = useCallback((a: PcbAction): void => {
+    if (readOnlyRef.current) {
+      setStatus('你是只读成员，不能修改该项目')
+      return
+    }
     if (a.type === 'move-footprint' || a.type === 'translate-ids' || a.type === 'set-trace-point' || a.type === 'reshape-trace-tail') {
       rawDispatch(a)
       return
@@ -213,11 +224,79 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
   }, [doc, projectId])
 
   const saveNow = useCallback(async (): Promise<void> => {
+    if (readOnlyRef.current) {
+      setStatus('你是只读成员，无需保存')
+      return
+    }
     const current = docRef.current
     await window.minihub.projects.save(projectId, current)
     savedSignatureRef.current = JSON.stringify(current)
     setSaveState('saved')
   }, [projectId])
+
+  // ---- 多人协作 ----
+  const loadCollab = useCallback(async (): Promise<void> => {
+    try {
+      const info = await window.minihub.projects.collabInfo(projectId)
+      setCollab(info)
+      readOnlyRef.current = info.myRole === 'read'
+    } catch {
+      /* 忽略：取不到协作信息时按普通项目处理 */
+    }
+  }, [projectId])
+
+  useEffect(() => { void loadCollab() }, [loadCollab])
+
+  const runCollab = useCallback(async (fn: () => Promise<CollabInfo>): Promise<void> => {
+    setCollabBusy(true)
+    setCollabErr('')
+    try {
+      const r = await fn()
+      setCollab(r)
+      readOnlyRef.current = r.myRole === 'read'
+    } catch (e) {
+      setCollabErr(e instanceof Error ? e.message : String(e))
+      void loadCollab()
+    } finally {
+      setCollabBusy(false)
+    }
+  }, [loadCollab])
+
+  const setCollabEnabled = (enabled: boolean): void => {
+    if (!enabled && !window.confirm('转为私有后，所有协作成员都会被移除且无法再访问该项目。确定？')) return
+    void runCollab(() => window.minihub.projects.setCollab(projectId, enabled))
+  }
+  const changeMemberRole = (userId: number, role: 'edit' | 'read'): void => {
+    void runCollab(() => window.minihub.projects.setMemberRole(projectId, userId, role))
+  }
+  const removeMember = (userId: number): void => {
+    if (!window.confirm('把该成员从项目中移除？')) return
+    void runCollab(() => window.minihub.projects.removeMember(projectId, userId))
+  }
+  const leaveCollab = async (): Promise<void> => {
+    if (!window.confirm('退出这个协作项目？退出后该项目不再出现在你的列表里。')) return
+    setCollabBusy(true)
+    setCollabErr('')
+    try {
+      const me = await window.minihub.auth.current()
+      if (!me) throw new Error('未登录')
+      await window.minihub.projects.removeMember(projectId, Number(me.id))
+      setCollabOpen(false)
+      onBack()
+    } catch (e) {
+      setCollabErr(e instanceof Error ? e.message : String(e))
+    } finally {
+      setCollabBusy(false)
+    }
+  }
+  const copyTeamCode = (): void => {
+    const code = collab?.teamCode
+    if (!code) return
+    void navigator.clipboard.writeText(code).then(() => {
+      setCodeCopied(true)
+      window.setTimeout(() => setCodeCopied(false), 1500)
+    }).catch(() => { /* ignore */ })
+  }
 
   const handleSchDirty = useCallback((dirty: boolean): void => {
     schDirtyRef.current = dirty
@@ -387,6 +466,21 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
     setStatus('已导出 ' + n + ' 个文件 → ' + dir)
   }
 
+  const readOnly = collab?.myRole === 'read'
+  readOnlyRef.current = readOnly
+  const collabBtn = (
+    <Button
+      variant={collabOpen ? 'default' : 'outline'}
+      size='sm'
+      className='h-7 gap-1.5 px-2.5 text-xs [&_svg]:h-3.5 [&_svg]:w-3.5'
+      title='多人协作：转私有 / 多人开发、团队码、成员权限'
+      onClick={() => { setCollabErr(''); setCollabOpen((v) => !v); void loadCollab() }}
+    >
+      <Users />
+      {collab?.collab ? '协作 · ' + (collab.members?.length ?? 1) + ' 人' : '多人协作'}
+    </Button>
+  )
+
   const isOutline = tool === 'outlineRect' || tool === 'outlinePoly'
   const counts = '元件 ' + doc.footprints.length + ' · 走线 ' + doc.traces.length + ' · 过孔 ' + doc.vias.length
 
@@ -430,13 +524,111 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
         <Button variant='ghost' size='icon' title='重做 (Ctrl+Y)' onClick={redo}><Redo2 /></Button>
         <Button variant='outline' size='sm' onClick={() => setExportOpen(true)}><Download />导出 Gerber<ChevronDown className='h-3.5 w-3.5 opacity-60' /></Button>
         <Button variant='ghost' size='sm' onClick={() => void saveNow()}><Save />保存</Button>
+        {collabBtn}
         <Button variant={agentOpen ? 'default' : 'ghost'} size='icon' onClick={() => setAgentOpen(!agentOpen)} title='Minihub Agent'><Sparkles /></Button>
         </>
         )}
+        {mode === 'sch' && (
+          <>
+            <div className="flex-1" />
+            {collabBtn}
+          </>
+        )}
       </div>
 
+      {readOnly && (
+        <div className='flex shrink-0 items-center gap-2 border-b border-border bg-[color:var(--accent-soft)] px-4 py-1.5 text-xs text-primary'>
+          <Users className='h-3.5 w-3.5' />
+          你是只读成员{collab?.ownerName ? '（所有者：' + collab.ownerName + '）' : ''}：可以查看、缩放、导出，不能修改 PCB / 原理图。
+        </div>
+      )}
+
+      {collabOpen && (
+        <Dialog open onOpenChange={(o) => { if (!o) setCollabOpen(false) }}>
+          <DialogContent className='sm:max-w-lg'>
+            <DialogHeader>
+              <DialogTitle className='flex items-center gap-2'><Users className='h-4 w-4' />多人协作 · {collab?.name || doc.name}</DialogTitle>
+            </DialogHeader>
+            {collabErr && <div className='text-[12px] text-destructive'>{collabErr}</div>}
+            {!collab ? (
+              <div className='text-xs text-muted-foreground'>加载中…</div>
+            ) : collab.myRole !== 'owner' ? (
+              <div className='space-y-3'>
+                <div className='rounded-lg border border-border p-3 text-xs leading-relaxed'>
+                  <div className='text-muted-foreground'>项目所有者</div>
+                  <div className='mt-0.5 font-medium'>{collab.ownerName}</div>
+                  <div className='mt-2 text-muted-foreground'>你的权限</div>
+                  <div className='mt-0.5'>{collab.myRole === 'read' ? '只读（可查看，不能修改）' : '可编辑'}</div>
+                </div>
+                {collab.collab && collab.teamCode && (
+                  <div className='flex items-center gap-2 rounded-lg border border-border p-2.5 text-xs'>
+                    <span className='text-muted-foreground'>团队码</span>
+                    <span className='font-mono text-sm font-semibold tracking-widest'>{collab.teamCode}</span>
+                    <div className='flex-1' />
+                    <Button size='sm' variant='outline' className='h-7 px-2 text-xs' onClick={copyTeamCode}><Copy className='h-3.5 w-3.5' />{codeCopied ? '已复制' : '复制'}</Button>
+                  </div>
+                )}
+                <div className='flex flex-wrap items-center gap-2'>
+                  <Button size='sm' variant='outline' disabled={collabBusy} onClick={() => void leaveCollab()}>退出该协作项目</Button>
+                  <div className='flex-1' />
+                  <Button variant='outline' onClick={() => setCollabOpen(false)}>关闭</Button>
+                </div>
+              </div>
+            ) : !collab.collab ? (
+              <div className='space-y-3'>
+                <div className='text-xs leading-relaxed text-muted-foreground'>这个项目现在是<b className='text-foreground'>个人（私有）</b>状态，只有你自己能看到和编辑。转为多人开发后会生成一个团队码，其他用户输入团队码即可加入，你可以给每个成员设定「可编辑 / 只读」权限。</div>
+                <div className='flex justify-end gap-2'>
+                  <Button variant='outline' onClick={() => setCollabOpen(false)}>取消</Button>
+                  <Button onClick={() => setCollabEnabled(true)} disabled={collabBusy}><Users className='h-3.5 w-3.5' />{collabBusy ? '处理中…' : '转为多人开发'}</Button>
+                </div>
+              </div>
+            ) : (
+              <div className='space-y-3'>
+                <div className='flex flex-wrap items-center gap-2 rounded-lg border border-border bg-[color:var(--accent-soft)] p-2.5 text-xs'>
+                  <span className='text-muted-foreground'>团队码</span>
+                  <span className='font-mono text-base font-semibold tracking-widest text-primary'>{collab.teamCode}</span>
+                  <span className='text-[11px] text-muted-foreground'>发给同伴，让他在首页「加入多人项目」里输入</span>
+                  <div className='flex-1' />
+                  <Button size='sm' variant='outline' className='h-7 px-2 text-xs' onClick={copyTeamCode}><Copy className='h-3.5 w-3.5' />{codeCopied ? '已复制' : '复制'}</Button>
+                </div>
+                <div>
+                  <div className='mb-1.5 text-xs font-medium text-muted-foreground'>成员（{collab.members.length}）</div>
+                  <div className='space-y-1.5'>
+                    {collab.members.map((m) => (
+                      <div key={m.userId} className='flex items-center gap-2 rounded-lg border border-border px-2.5 py-2 text-xs'>
+                        <CircleUser className='h-4 w-4 shrink-0 text-muted-foreground' />
+                        <span className='min-w-0 flex-1 truncate font-medium'>{m.name}{m.userId === collab.ownerId ? '（我）' : ''}</span>
+                        {m.role === 'owner' ? (
+                          <Badge variant='secondary' className='font-normal'>所有者</Badge>
+                        ) : (
+                          <>
+                            <Select value={m.role} onValueChange={(v) => changeMemberRole(m.userId, v as 'edit' | 'read')}>
+                              <SelectTrigger className='h-7 w-[104px] shrink-0 text-xs'><SelectValue /></SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value='edit'>可编辑</SelectItem>
+                                <SelectItem value='read'>只读</SelectItem>
+                              </SelectContent>
+                            </Select>
+                            <Button size='sm' variant='ghost' className='h-7 shrink-0 px-2 text-xs text-muted-foreground hover:text-destructive' title='移除成员' onClick={() => removeMember(m.userId)}><Trash2 className='h-3.5 w-3.5' /></Button>
+                          </>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className='flex flex-wrap items-center gap-2'>
+                  <Button size='sm' variant='outline' disabled={collabBusy} onClick={() => setCollabEnabled(false)}>转为私有（清除成员）</Button>
+                  <div className='flex-1' />
+                  <Button variant='outline' onClick={() => setCollabOpen(false)}>关闭</Button>
+                </div>
+              </div>
+            )}
+          </DialogContent>
+        </Dialog>
+      )}
+
       {mode === 'sch' ? (
-        <SchView projectId={projectId} initialDoc={initialSch} theme={theme} onSyncToPcb={syncSchToPcb} onDirtyChange={handleSchDirty} registerSaver={registerSchSaver} />
+        <SchView projectId={projectId} initialDoc={initialSch} theme={theme} readOnly={readOnly} onSyncToPcb={syncSchToPcb} onDirtyChange={handleSchDirty} registerSaver={registerSchSaver} />
       ) : (
       <>
       <div className="tool-options">

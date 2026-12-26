@@ -5,6 +5,30 @@ export interface ProjectSummary {
   updatedAt: number
   stats: { footprints: number; traces: number; vias: number; copper: number; outline: number }
   preview: { outline: number[][][]; parts: number[][] }
+  role?: 'owner' | 'edit' | 'read'
+  collab?: boolean
+  teamCode?: string | null
+  ownerId?: number
+  ownerName?: string
+  memberCount?: number
+}
+
+export interface CollabMember {
+  userId: number
+  name: string
+  role: 'owner' | 'edit' | 'read'
+  joinedAt?: number | null
+}
+
+export interface CollabInfo {
+  id: string
+  name: string
+  collab: boolean
+  teamCode: string | null
+  ownerId: number
+  ownerName: string
+  members: CollabMember[]
+  myRole?: 'owner' | 'edit' | 'read'
 }
 
 export interface OpenedFile {
@@ -28,6 +52,11 @@ export interface MinihubAPI {
     saveSch(id: string, doc: unknown): Promise<boolean>
     rename(id: string, name: string): Promise<boolean>
     remove(id: string): Promise<void>
+    collabInfo(id: string): Promise<CollabInfo>
+    setCollab(id: string, enabled: boolean): Promise<CollabInfo>
+    setMemberRole(id: string, userId: number, role: 'edit' | 'read'): Promise<CollabInfo>
+    removeMember(id: string, userId: number): Promise<CollabInfo>
+    join(code: string): Promise<{ id: string; name: string; role: string }>
   }
   dialog: {
     openFiles(): Promise<OpenedFile[]>
