@@ -1,6 +1,6 @@
-// 用途：本地一键启动脚本。
+// 用途：一键启动脚本。
 //   node scripts/start-local.mjs dev   启动本地服务端（tsx watch）+ 桌面端开发服务，并连接本地服务端
-//   node scripts/start-local.mjs built 构建桌面端 JS 产物 + 用本地 Electron 启动，并连接本地服务端
+//   node scripts/start-local.mjs built 构建桌面端 JS 产物 + 用本地 Electron 启动，并连接线上服务器（与安装版一致）
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
@@ -10,6 +10,8 @@ const serverDir = path.join(root, 'server')
 const port = Number(process.env.PORT || 8888)
 const baseUrl = 'http://127.0.0.1:' + port
 const mode = process.argv[2]
+const useLocalServer = mode === 'dev'
+const remoteUrl = (process.env.MINIHUB_AUTH_BASE || 'https://davebella.top/minihub-agent').replace(/\/+$/, '')
 
 const electronViteBin = path.join(root, 'node_modules', 'electron-vite', 'bin', 'electron-vite.js')
 const electronExe = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron')
@@ -48,15 +50,17 @@ for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.on(sig, () => shutdown(0))
 }
 
-/** 桌面端环境：清掉 Electron 专用变量，强制连接本地服务端并使用项目 data 目录。 */
+/** 桌面端环境：清掉 Electron 专用变量；dev 连本地服务端并用项目 data 目录，built 连线上服务器并用默认数据目录（与安装版一致）。 */
 function desktopEnv() {
   const env = { ...process.env }
   delete env.ELECTRON_RUN_AS_NODE
   delete env.ELECTRON_RENDERER_URL
   env.PATH = path.dirname(process.execPath) + path.delimiter + (env.PATH || '')
-  env.MINIHUB_AUTH_BASE = baseUrl
-  env.MINIHUB_DATA_DIR = env.MINIHUB_DATA_DIR || path.join(root, 'data')
-  mkdirSync(env.MINIHUB_DATA_DIR, { recursive: true })
+  env.MINIHUB_AUTH_BASE = useLocalServer ? baseUrl : remoteUrl
+  if (useLocalServer) {
+    env.MINIHUB_DATA_DIR = env.MINIHUB_DATA_DIR || path.join(root, 'data')
+    mkdirSync(env.MINIHUB_DATA_DIR, { recursive: true })
+  }
   return env
 }
 
@@ -136,7 +140,7 @@ async function ensureLocalServer() {
 
 function startDesktop() {
   const env = desktopEnv()
-  log('桌面端连接本地服务端：' + env.MINIHUB_AUTH_BASE)
+  log((useLocalServer ? '桌面端连接本地服务端：' : '桌面端连接线上服务器：') + env.MINIHUB_AUTH_BASE)
 
   if (mode === 'built') {
     if (!existsSync(electronViteBin)) fail('找不到 electron-vite：' + electronViteBin)
@@ -159,7 +163,7 @@ function startDesktop() {
 
 async function main() {
   try {
-    await ensureLocalServer()
+    if (useLocalServer) await ensureLocalServer()
     startDesktop()
   } catch (e) {
     console.error('[start-local] 启动失败：' + (e instanceof Error ? e.message : String(e)))

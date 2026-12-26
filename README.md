@@ -124,10 +124,10 @@ minihub-eda/
 │  ├─ .env.example       环境变量样例（DB_*、UPSTREAM_*、PORT、UPLOAD_TOKEN、UPDATE_DIR、PUBLIC_BASE_URL…）
 │  ├─ ecosystem.config.cjs   PM2 配置
 │  └─ README.md          服务端说明
-├─ scripts/              start-local.mjs（本地一键起服务端+桌面端）/ release.mjs（一键发版）/ publish-update.mjs（上传更新源）
+├─ scripts/              start-local.mjs（一键启动：dev 连本地服务端、built 连线上服务器）/ release.mjs（一键发版）/ publish-update.mjs（上传更新源）
 ├─ build/                图标、afterPack（rcedit 写 exe 图标与版本）、rcedit
 ├─ docs/                 AGENT.md / FILES.md / PRODUCT.md / SERVER_TS_DESIGN.md 等
-├─ 启动-已构建版.cmd     起本地服务端(8888) + 已构建的桌面端（scripts/start-local.mjs built）
+├─ 启动-已构建版.cmd     用已构建的桌面端连接线上服务器（scripts/start-local.mjs built）
 ├─ 启动-开发模式.cmd     起本地服务端 + 桌面端开发模式（tsx watch + electron-vite dev）
 └─ 发布更新.cmd          一键发版（见上）
 ```
@@ -161,9 +161,9 @@ npm run typecheck        # tsc --noEmit
 npm run build            # electron-vite build → out/
 npm run dist:win         # 打 Windows 安装包（dist/）；平时改代码只需 build，不必打包
 ```
-- Windows 一键启动（自动起本地服务端 8888 + 桌面端，需要 Node 在 PATH）：`启动-开发模式.cmd` / `启动-已构建版.cmd`
+- Windows 一键启动（需要 Node 在 PATH）：`启动-开发模式.cmd`（起本地服务端 8888 + 开发模式）/ `启动-已构建版.cmd`（已构建产物，连接线上服务器，与安装版同源）
 - 默认服务端地址：`https://davebella.top/minihub-agent`（可用环境变量 `MINIHUB_AUTH_BASE` 指向本地，例如 `http://127.0.0.1:8888`）；更新源默认同域 `/v1/app-update`（可用 `MINIHUB_UPDATE_BASE` 覆盖）
-- 本机数据目录：`data/`（可用 `MINIHUB_DATA_DIR` 指定）——`session.json` 登录态、下载兜底 `gerber-download/` 等
+- 本机数据目录：`data/`（可用 `MINIHUB_DATA_DIR` 指定）——`session.json` 登录态、下载兜底 `gerber-download/` 等；已构建版与安装版共用默认用户数据目录（`%APPDATA%\minihub-eda`），登录态互通
 
 ## 发版流程（维护者）
 1. 改代码、确认 `tsc` 与构建通过
