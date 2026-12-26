@@ -592,8 +592,11 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
                   <Button size='sm' variant='outline' className='h-7 px-2 text-xs' onClick={copyTeamCode}><Copy className='h-3.5 w-3.5' />{codeCopied ? '已复制' : '复制'}</Button>
                 </div>
                 <div>
-                  <div className='mb-1.5 text-xs font-medium text-muted-foreground'>成员（{collab.members.length}）</div>
-                  <div className='space-y-1.5'>
+                  <div className='mb-1.5 flex items-center gap-2 text-xs font-medium text-muted-foreground'>
+                    成员（{collab.members.length}）
+                    {collab.members.length > 6 && <span className='text-[10.5px] font-normal'>列表可上下滚动</span>}
+                  </div>
+                  <div className='max-h-[264px] space-y-1.5 overflow-y-auto pr-1'>
                     {collab.members.map((m) => (
                       <div key={m.userId} className='flex items-center gap-2 rounded-lg border border-border px-2.5 py-2 text-xs'>
                         <CircleUser className='h-4 w-4 shrink-0 text-muted-foreground' />
