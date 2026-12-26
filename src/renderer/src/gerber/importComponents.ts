@@ -77,7 +77,7 @@ interface SilkIsland {
   box: Box
 }
 
-function silkIslands(strokes: SilkStroke[]): SilkIsland[] {
+export function silkIslands(strokes: SilkStroke[]): SilkIsland[] {
   const keep = strokes.filter((s) => {
     if (s.pts.length < 2) return false
     const b = pointsBox(s.pts)
@@ -236,16 +236,19 @@ function lineRuns(plist: RawPad[], lines: Line[], horizontal: boolean): Run[] {
   return out
 }
 
+/** 一组焊盘；frame 表示这组是被同一个丝印外框罩住的（电池座 / 轻触按键等），该外框直接归属这个元件。 */
+type PadCluster = { idx: number[]; frame?: SilkIsland; frameCentered?: boolean }
+
 /**
  * 只按焊盘几何聚类（不看丝印分组：真实 Gerber 的电阻丝印常拆成左右两个括号，每个只靠近一个焊盘，拿丝印圈组会把一颗电阻拆成两半）。
- * 顺序：四边引脚封装 → 双排 IC / 排针 → SOT（3+2、2+1）→ 均匀单排排针 → 两两配对（电阻/电容/电感/二极管/晶振）→ 单焊盘测试点。
+ * 顺序：四边引脚封装 → 双排 IC / 排针 → SOT（3+2、2+1）→ 均匀单排排针 → 丝印框住的大焊盘（电池座/按键）→ 两两配对（电阻/电容/电感/二极管/晶振）→ 单焊盘测试点。
  */
-function clusterPads(plist: RawPad[], drilled: boolean[], islands: SilkIsland[]): number[][] {
+function clusterPads(plist: RawPad[], drilled: boolean[], islands: SilkIsland[]): PadCluster[] {
   const used = new Set<number>()
-  const out: number[][] = []
-  const take = (ids: number[]): void => {
+  const out: PadCluster[] = []
+  const take = (ids: number[], frame?: SilkIsland, frameCentered = false): void => {
     for (const i of ids) used.add(i)
-    out.push(ids)
+    out.push(frame ? { idx: ids, frame, frameCentered } : { idx: ids })
   }
   const X = (i: number): number => plist[i].x
   const Y = (i: number): number => plist[i].y
@@ -396,7 +399,74 @@ function clusterPads(plist: RawPad[], drilled: boolean[], islands: SilkIsland[])
   headerRuns(hRuns)
   headerRuns(vRuns)
 
-  // 6) 两两配对：同排/同列、等大、间距 0.55~7mm（0603 约 1.8、0805 约 2.0、1206 约 3.2）
+  // 6) 被丝印外框罩住的大焊盘（电池座 / 轻触按键等）：焊盘大（≥1.9mm）、同排或同列、等大；丝印岛要么
+  //    把两个焊盘都包住且跨度足够（wrap：电池座的大矩形框），要么居中夹在两焊盘正中、尺寸比焊盘间距小（center：按键的圆形丝印）。
+  //    必须先于下面按距离的「两两配对」：两颗并排按键相邻的内侧焊盘只隔 6mm，会被按距离误配成一颗两脚件。
+  const frameOfPair = (i: number, j: number): { isl: SilkIsland; centered: boolean } | null => {
+    const p = plist[i]
+    const q = plist[j]
+    const d = Math.hypot(p.x - q.x, p.y - q.y)
+    const mx = (p.x + q.x) / 2
+    const my = (p.y + q.y) / 2
+    let pick: SilkIsland | null = null
+    let pickRank = Infinity
+    let pickCentered = false
+    for (const isl of islands) {
+      const b = isl.box
+      const e = 0.35
+      const sx = b.x1 - b.x0
+      const sy = b.y1 - b.y0
+      const span = Math.max(sx, sy)
+      const covers = (t: RawPad): boolean => t.x >= b.x0 - e && t.x <= b.x1 + e && t.y >= b.y0 - e && t.y <= b.y1 + e
+      let rank = Infinity
+      let centered = false
+      if (covers(p) && covers(q) && span >= d * 0.8) {
+        rank = 0
+      } else if (mx >= b.x0 - e && mx <= b.x1 + e && my >= b.y0 - e && my <= b.y1 + e && span >= 2.5) {
+        const cx = (b.x0 + b.x1) / 2
+        const cy = (b.y0 + b.y1) / 2
+        if (Math.abs(cx - mx) <= 0.6 && Math.abs(cy - my) <= 0.6) {
+          rank = 1
+          centered = true
+        }
+      }
+      if (rank === Infinity) continue
+      const rankScore = rank * 1000 + (sx * sy) / 1000
+      if (rankScore < pickRank) {
+        pickRank = rankScore
+        pick = isl
+        pickCentered = centered
+      }
+    }
+    return pick ? { isl: pick, centered: pickCentered } : null
+  }
+  const framedCand: { i: number; j: number; score: number; frame: SilkIsland; centered: boolean }[] = []
+  for (let i = 0; i < plist.length; i++) {
+    if (used.has(i)) continue
+    const p = plist[i]
+    if (Math.max(p.w, p.h) < 1.9) continue
+    for (let j = i + 1; j < plist.length; j++) {
+      if (used.has(j)) continue
+      const q = plist[j]
+      if (Math.max(q.w, q.h) < 1.9) continue
+      if (!samePad(p, q)) continue
+      const horiz = Math.abs(p.y - q.y) <= 0.25
+      const vert = Math.abs(p.x - q.x) <= 0.25
+      if (!horiz && !vert) continue
+      const d = Math.hypot(p.x - q.x, p.y - q.y)
+      if (d < 1.0 || d > 60) continue
+      const frame = frameOfPair(i, j)
+      if (!frame) continue
+      framedCand.push({ i, j, score: Math.round(d * 100) / 100, frame: frame.isl, centered: frame.centered })
+    }
+  }
+  framedCand.sort((a, b) => a.score - b.score || a.i - b.i || a.j - b.j)
+  for (const c of framedCand) {
+    if (used.has(c.i) || used.has(c.j)) continue
+    take([c.i, c.j], c.frame, c.centered)
+  }
+
+  // 7) 两两配对：同排/同列、等大、间距 0.55~7mm（0603 约 1.8、0805 约 2.0、1206 约 3.2）
   const cand: { i: number; j: number; score: number }[] = []
   for (let i = 0; i < plist.length; i++) {
     if (used.has(i)) continue
@@ -410,6 +480,8 @@ function clusterPads(plist: RawPad[], drilled: boolean[], islands: SilkIsland[])
       if (!horiz && !vert) continue
       const d = Math.hypot(p.x - q.x, p.y - q.y)
       if (d < 0.55 || d > 7.0) continue
+      // 又大又远的焊盘只认丝印框（上一步），不按距离硬配（按键的内侧焊盘、功率器件等）
+      if (d >= 4.0 && Math.min(p.w, p.h) >= 1.6) continue
       const sizeDiff = Math.abs(p.w - q.w) + Math.abs(p.h - q.h)
       // 分数量化到 0.01mm，避免浮点误差打乱等距一排的配对顺序；并列时从左到右
       cand.push({ i, j, score: Math.round((d + sizeDiff * 2) * 100) / 100 })
@@ -421,7 +493,7 @@ function clusterPads(plist: RawPad[], drilled: boolean[], islands: SilkIsland[])
     take([c.i, c.j])
   }
 
-  // 7) 剩余单焊盘 → 测试点 / 单引脚元件
+  // 8) 剩余单焊盘 → 测试点 / 单引脚元件
   for (let i = 0; i < plist.length; i++) if (!used.has(i)) take([i])
   return out
 }
@@ -539,6 +611,8 @@ export function inferGerberParts(input: {
     idx: number[]
     strokes: SilkStroke[]
     box: Box
+    frame?: SilkIsland
+    frameCentered?: boolean
   }
   const groups: Group[] = []
   for (const side of ['top', 'bottom'] as const) {
@@ -546,21 +620,31 @@ export function inferGerberParts(input: {
     if (sideIdx.length === 0) continue
     const restPads = sideIdx.map((i) => pads[i])
     const sideIslands = silkIslands(input.silk[side] ?? [])
-    for (const g of clusterPads(restPads, sideIdx.map((i) => (padDrill.get(i) ?? 0) > 0), sideIslands)) {
-      const idx = g.map((k) => sideIdx[k])
+    for (const c of clusterPads(restPads, sideIdx.map((i) => (padDrill.get(i) ?? 0) > 0), sideIslands)) {
+      const idx = c.idx.map((k) => sideIdx[k])
       const corners: Point[] = []
       for (const i of idx) {
         const b = padBox(pads[i])
         corners.push({ x: b.x0, y: b.y0 }, { x: b.x1, y: b.y1 })
       }
-      groups.push({ side, idx, strokes: [], box: pointsBox(corners) })
+      groups.push({
+        side,
+        idx,
+        strokes: c.frame ? [...c.frame.strokes] : [],
+        box: pointsBox(corners),
+        frame: c.frame,
+        frameCentered: c.frameCentered
+      })
     }
   }
   // 3b) 丝印归属：每个丝印岛整体挂到外框最接近的元件（同一元件可由多个不相连的岛组成，比如电阻两端的括号、排针的整圈外框）
   for (const side of ['top', 'bottom'] as const) {
     const sideGroups = groups.filter((g) => g.side === side)
     if (sideGroups.length === 0) continue
+    const framedIslands = new Set(sideGroups.map((g) => g.frame).filter((f): f is SilkIsland => !!f))
     for (const isl of silkIslands(input.silk[side] ?? [])) {
+      // 已经作为电池座/按键外框挂到元件上的丝印岛不再重复分配（而且这类外框往往比焊盘外框大得多）
+      if (framedIslands.has(isl)) continue
       const ib = isl.box
       if (Math.max(ib.x1 - ib.x0, ib.y1 - ib.y0) > 30) continue
       const icx = (ib.x0 + ib.x1) / 2
@@ -645,7 +729,24 @@ export function inferGerberParts(input: {
       if (!rowYs.some((y) => Math.abs(y - p.y) <= 0.45)) rowYs.push(p.y)
     }
     const singleRow = rowYs.length === 1 && nPins >= 2
-    const refPrefix = nPins === 1 ? 'TP' : singleRow && nPins >= 3 && pitch >= 1.9 ? 'J' : nPins === 2 ? 'R' : nPins === 3 ? 'Q' : 'U'
+    let refPrefix = nPins === 1 ? 'TP' : singleRow && nPins >= 3 && pitch >= 1.9 ? 'J' : nPins === 2 ? 'R' : nPins === 3 ? 'Q' : 'U'
+    let deviceGuess = ''
+    if (nPins === 2 && g.frame) {
+      const fb = g.frame.box
+      const fw = fb.x1 - fb.x0
+      const fh = fb.y1 - fb.y0
+      const bigPad = Math.max(...g.idx.map((i) => Math.max(pads[i].w, pads[i].h)))
+      if (pitch >= 20 || fw >= 20 || fh >= 20) {
+        refPrefix = 'BT'
+        deviceGuess = '电池座（按大丝印框 + 2 个大焊盘推测）'
+      } else if (g.frameCentered && bigPad >= 2.2) {
+        refPrefix = 'SW'
+        deviceGuess = '按键 / 开关（按居中丝印外形 + 两侧大焊盘推测）'
+      } else {
+        refPrefix = 'J'
+        deviceGuess = '连接器 / 大焊盘器件（按丝印外框 + 2 个大焊盘推测）'
+      }
+    }
 
     // 去重键：顶/底同一封装互为 X 镜像，取两种镜像写法里字典序较小的一个作为规范键
     const keyA = JSON.stringify({
@@ -687,6 +788,7 @@ export function inferGerberParts(input: {
       }
       if (isFinite(pitch)) params['焊盘间距'] = R3(pitch) + 'mm'
       if (chip) params['封装推测'] = chip + '（仅按焊盘间距推测，R/C/L/D 请确认）'
+      if (deviceGuess) params['器件推测'] = deviceGuess
       lib = {
         id,
         category: 'custom',

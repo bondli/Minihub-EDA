@@ -614,7 +614,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
       <div className="topbar editor-topbar">
         <Button variant="ghost" size="icon" onClick={handleBack} title="返回项目"><ArrowLeft /></Button>
         <span className="editor-name">{doc.name}</span>
-        <Badge variant="secondary" className={cn('gap-1 font-normal', saveState === 'saved' ? 'text-[color:var(--ok)]' : 'text-muted-foreground')}>
+        <Badge variant="secondary" className={cn('shrink-0 gap-1 whitespace-nowrap font-normal', saveState === 'saved' ? 'text-[color:var(--ok)]' : 'text-muted-foreground')}>
           {saveState === 'saved' ? <CheckCircle2 className='h-3 w-3' /> : <CircleDot className='h-3 w-3 animate-pulse' />}
           {saveState === 'saved' ? '已保存' : '保存中…'}
         </Badge>
@@ -626,7 +626,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
         </Tabs>
         {mode === 'pcb' && (
         <>
-        <div className='flex items-center gap-0.5 rounded-lg border border-border bg-card p-0.5'>
+        <div className='tool-group flex items-center gap-0.5 rounded-lg border border-border bg-card p-0.5'>
           {PRIMARY_TOOLS.map((t) => {
             const active = tool === t.id || (t.id === 'outline' && isOutline) || (t.id === 'pour' && isPour)
             return (

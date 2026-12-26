@@ -1,9 +1,18 @@
 /* 用途：编辑器布局样式：顶栏/选项栏/提示条/三栏布局/画布/状态栏/Agent 面板/元件缩略图。控件统一由 shadcn/ui 组件承担。 */
 .editor { height: 100%; display: flex; flex-direction: column; }
 
-.editor-topbar { position: relative; z-index: 30; }
+.editor-topbar { position: relative; z-index: 30; gap: 8px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+/* 顶栏项多、项目名长时：其它控件不收缩，项目名先省略，再不够就整条顶栏横向滚动，避免「已保存」被挤成竖排 */
+.editor-topbar > * { flex-shrink: 0; }
+
+.editor-topbar > .editor-name { flex: 0 1 auto; min-width: 56px; max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .editor-name { font-weight: 600; font-size: 14px; }
+
+/* 窗口不够宽时工具按钮只留图标（悬停 title 仍显示名称和快捷键），把文字空间让给项目名和其它按钮 */
+@media (max-width: 1560px) {
+  .editor-topbar .tool-group button > span { display: none; }
+}
 
 .editor-body { flex: 1; display: flex; min-height: 0; }
 
