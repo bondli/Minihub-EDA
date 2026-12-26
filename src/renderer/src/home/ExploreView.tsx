@@ -16,8 +16,9 @@ import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Alert } from '@/components/ui/alert'
 import ConfirmDialog from '@/components/ui/confirm-dialog'
+import ParticleBurst from '@/components/ParticleBurst'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Compass, Plus, Search, ArrowLeft, Upload, FileText, Trash2, X, Eye, CircleUser, Lock, Download, AlertTriangle, UserPlus, UserCheck, Users } from 'lucide-react'
+import { Compass, Plus, Search, ArrowLeft, Upload, FileText, Trash2, X, Eye, CircleUser, Lock, Download, AlertTriangle, UserPlus, UserCheck, Users, Heart, Gift } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 function fmtDate(ts: number): string {
@@ -226,6 +227,8 @@ function ShowcaseCard({
           <div className='mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-muted-foreground'>
             <span className='flex items-center gap-1'><CircleUser className='h-3.5 w-3.5' />{p.author}</span>
             <span className='flex items-center gap-1'><FileText className='h-3.5 w-3.5' />{p.gerberCount} 个 Gerber</span>
+            <span className='flex items-center gap-1'><Heart className={'h-3.5 w-3.5' + (p.liked ? ' fill-current text-[#ff4d6d]' : '')} />{p.likeCount ?? 0} 赞</span>
+            {(p.tipCount ?? 0) > 0 && <span className='flex items-center gap-1'><Gift className='h-3.5 w-3.5' />{p.tipCount} 次激励</span>}
             <span>更新于 {fmtDate(p.updatedAt)}</span>
           </div>
         </div>
@@ -421,6 +424,10 @@ function DetailView({
   const [busyGerber, setBusyGerber] = useState<number | null>(null)
   const [schViewer, setSchViewer] = useState(false)
   const [removeOpen, setRemoveOpen] = useState(false)
+  const [liking, setLiking] = useState(false)
+  const [tipBusy, setTipBusy] = useState(false)
+  const [tipConfirmOpen, setTipConfirmOpen] = useState(false)
+  const [fx, setFx] = useState<{ key: number; kind: 'like' | 'tip' } | null>(null)
   // 板图查看：与编辑器同一套渲染器（canvasRenderer），这里只控制铜层/板框/钻孔
   const [viewLayer, setViewLayer] = useState<string>('all')
   const [showOutline, setShowOutline] = useState(true)
@@ -476,6 +483,40 @@ function DetailView({
       setErr(e instanceof Error ? e.message : String(e))
     } finally {
       setBusyGerber(null)
+    }
+  }
+
+  // 点赞（切换）：成功点亮时放爱心粒子
+  const toggleLike = async (): Promise<void> => {
+    if (liking) return
+    setLiking(true)
+    try {
+      const r = await window.minihub.showcase.like(id)
+      setD((prev) => (prev ? { ...prev, liked: r.liked, likeCount: r.likeCount } : prev))
+      if (r.liked) setFx({ key: Date.now(), kind: 'like' })
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    } finally {
+      setLiking(false)
+    }
+  }
+
+  // 激励作者：花 15 积分 = 平台手续费 6 + 作者到账 9；成功时放金币粒子
+  const tipProject = async (): Promise<void> => {
+    setTipConfirmOpen(false)
+    if (tipBusy) return
+    setTipBusy(true)
+    setNote('')
+    setErr('')
+    try {
+      const r = await window.minihub.showcase.tip(id)
+      setD((prev) => (prev ? { ...prev, tipCount: r.tipCount, tipTotal: r.tipTotal } : prev))
+      setNote('已激励 ' + r.cost + ' 积分：平台手续费 ' + r.fee + '，作者到账 ' + r.net + '；你的积分余额 ' + r.balance)
+      setFx({ key: Date.now(), kind: 'tip' })
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    } finally {
+      setTipBusy(false)
     }
   }
 
@@ -554,6 +595,17 @@ function DetailView({
               </div>
             </div>
           </Card>
+
+          <div className='mt-3 flex flex-wrap items-center gap-2'>
+            <Button size='sm' variant={d.liked ? 'default' : 'outline'} className='h-8 gap-1.5' disabled={liking} onClick={() => void toggleLike()} title={d.liked ? '取消点赞' : '点赞'}>
+              <Heart className={'h-4 w-4' + (d.liked ? ' fill-current' : '')} />{d.liked ? '已点赞' : '点赞'} · {d.likeCount ?? 0}
+            </Button>
+            <Button size='sm' variant='outline' className='h-8 gap-1.5' disabled={tipBusy} onClick={() => { if (d.mine) { setErr('不能激励自己发布的项目'); return } setTipConfirmOpen(true) }} title='激励作者：花 15 积分，平台手续费 6，作者到账 9'>
+              <Gift className='h-4 w-4' />{tipBusy ? '处理中…' : '激励作者 · 15 积分'}
+            </Button>
+            <span className='text-[11.5px] text-muted-foreground'>激励 15 积分 = 平台手续费 6 + 作者到账 9{(d.tipCount ?? 0) > 0 ? ' · 已收到 ' + d.tipCount + ' 次激励，作者共到账 ' + (d.tipTotal ?? 0) + ' 积分' : ''}</span>
+          </div>
+          {fx && <ParticleBurst key={fx.key} kind={fx.kind} onDone={() => setFx(null)} />}
 
           <div className='mb-2 mt-5 text-[13px] font-medium text-muted-foreground'>项目预览（点击全屏观看）</div>
           <Card className='cursor-pointer overflow-hidden p-0 transition hover:border-primary' onClick={() => setViewer(true)} title='点击观看大图'>
@@ -653,6 +705,14 @@ function DetailView({
           )}
         </>
       )}
+      <ConfirmDialog
+        open={tipConfirmOpen}
+        onOpenChange={setTipConfirmOpen}
+        title='激励这个项目'
+        description={'将花费 15 积分：其中平台手续费 6 积分，9 积分转给作者。确认激励？'}
+        confirmText='确认激励'
+        onConfirm={() => void tipProject()}
+      />
       <ConfirmDialog
         open={removeOpen}
         onOpenChange={setRemoveOpen}

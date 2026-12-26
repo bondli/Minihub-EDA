@@ -102,6 +102,8 @@ export interface MinihubAPI {
     gerber(id: number, gid: number): Promise<{ id: number; name: string; size: number; content: string }>
     download(id: number, gid: number): Promise<{ saved: boolean; path?: string }>
     downloadAll(id: number): Promise<{ saved: boolean; count?: number; path?: string; error?: string }>
+    like(id: number): Promise<{ liked: boolean; likeCount: number }>
+    tip(id: number): Promise<{ ok: boolean; tipId: number; cost: number; fee: number; net: number; balance: number; tipCount: number; tipTotal: number }>
     follow(userId: number): Promise<{ following: boolean; followers: number }>
     unfollow(userId: number): Promise<{ following: boolean; followers: number }>
     followingList(): Promise<{ users: ShowcaseAuthor[] }>
@@ -207,6 +209,10 @@ export interface ShowcaseItem {
   updatedAt: number
   mine: boolean
   following: boolean
+  liked?: boolean
+  likeCount?: number
+  tipCount?: number
+  tipTotal?: number
 }
 
 export interface ShowcaseListResult {
@@ -243,6 +249,10 @@ export interface ShowcaseDetail {
   updatedAt: number
   mine: boolean
   following: boolean
+  liked?: boolean
+  likeCount?: number
+  tipCount?: number
+  tipTotal?: number
 }
 
 export interface ShowcasePublishPayload {

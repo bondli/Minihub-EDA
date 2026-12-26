@@ -120,6 +120,12 @@ export function registerShowcaseIpc(): void {
   ipcMain.handle('showcase:remove', async (_e, id: number): Promise<unknown> => {
     return await showApi('DELETE', '/v1/showcase/' + encodeURIComponent(String(id)))
   })
+  ipcMain.handle('showcase:like', async (_e, id: number): Promise<unknown> => {
+    return await showApi('POST', '/v1/showcase/' + encodeURIComponent(String(id)) + '/like')
+  })
+  ipcMain.handle('showcase:tip', async (_e, id: number): Promise<unknown> => {
+    return await showApi('POST', '/v1/showcase/' + encodeURIComponent(String(id)) + '/tip')
+  })
   ipcMain.handle('showcase:follow', async (_e, userId: number): Promise<unknown> => {
     return await showApi('POST', '/v1/showcase/users/' + encodeURIComponent(String(userId)) + '/follow')
   })

@@ -58,6 +58,13 @@
 - **原理图预览**：已发布项目带 `sch` 时显示，只读 SVG，点击全屏查看（元件/导线带悬停说明）
 - Gerber 文件：查看内容、单文件下载、下载全部 ZIP（`makeZip` store，UTF-8）；作者不允许下载时仅作者可下、其他人 403
 
+### 广场点赞与激励
+- **点赞**：详情页「点赞 · N」按钮，点一下点赞、再点取消（切换）；列表卡片显示赞数
+- **激励作者**：详情页「激励作者 · 15 积分」→ 确认弹窗 → 读者扣 **15** 积分，平台手续费 **6** 积分，作者到账 **9** 积分（同一事务内写 `mh_pub_tips` 两笔积分流水：`tip` -15、`tip_income` +9）；不能激励自己的项目（400），积分不足 402
+- 详情/列表返回 `liked / likeCount / tipCount / tipTotal`（作者已收到净额合计）
+- **粒子动效**（`components/ParticleBurst.tsx` + `home.css`）：点赞成功 → 爱心粒子扩散上浮；激励成功 → 金币/光点迸发 + 光环 + 光晕（纯 CSS 动画，播完自动消失）
+- 数据表：`mh_pub_likes(project_id,user_id)`、`mh_pub_tips`（migration `006_showcase_likes_tips.sql`）；接口 `POST /v1/showcase/:id/like`、`POST /v1/showcase/:id/tip`
+
 ### 内置 Agent（PCB 助手）
 - 编辑器顶栏 ✦ 打开，停靠右侧：流式回复、工具调用卡片（运行中 / 完成 / 失败）、设计检查（DRC）结果卡片
 - **每轮自动注入【当前 PCB 快照】**（板名、板框、铜层与当前层、网格、数量、规则、元件速览、网络、选中）→ 先看清再动手

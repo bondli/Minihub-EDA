@@ -4,6 +4,12 @@ import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
 import { charLen, connQuery, execute, nowUtcSql, parseJsonSafe, query, sqlDateToMs, withTransaction } from '../db/pool.js'
 import { ApiError } from '../errors.js'
 import { requireUser, uidOf } from '../middleware/auth.js'
+import { ensureAccount, ledgerApply } from '../services/pointsService.js'
+
+// 激励：给项目作者打赏 —— 读者花 15 积分，平台手续费 6，作者到账 9
+export const TIP_COST = 15
+export const TIP_FEE = 6
+export const TIP_NET = 9
 
 const router = Router()
 router.use(requireUser)
@@ -41,7 +47,11 @@ function showcaseOut(r: RowDataPacket, uid: number): Record<string, unknown> {
     createdAt: sqlDateToMs(r.created_at),
     updatedAt: sqlDateToMs(r.updated_at),
     mine: Number(r.user_id) === uid,
-    following: Boolean(Number(r.following || 0))
+    following: Boolean(Number(r.following || 0)),
+    liked: Boolean(Number(r.liked || 0)),
+    likeCount: Number(r.like_count || 0),
+    tipCount: Number(r.tip_count || 0),
+    tipTotal: Number(r.tip_total || 0)
   }
 }
 
@@ -67,10 +77,14 @@ router.get('/', async (req, res, next) => {
     const rows = await query<RowDataPacket[]>(
       `SELECT p.id, p.user_id, COALESCE(u.username, p.author) AS author, p.name, p.description, p.tags, p.preview, p.allow_download, p.created_at, p.updated_at,
         (SELECT COUNT(*) FROM mh_pub_gerbers g WHERE g.project_id = p.id) AS gerber_count,
-        EXISTS(SELECT 1 FROM mh_pub_follows f WHERE f.follower_id = ? AND f.followee_id = p.user_id) AS following
+        EXISTS(SELECT 1 FROM mh_pub_follows f WHERE f.follower_id = ? AND f.followee_id = p.user_id) AS following,
+        (SELECT COUNT(*) FROM mh_pub_likes l WHERE l.project_id = p.id) AS like_count,
+        EXISTS(SELECT 1 FROM mh_pub_likes l WHERE l.project_id = p.id AND l.user_id = ?) AS liked,
+        (SELECT COUNT(*) FROM mh_pub_tips t WHERE t.project_id = p.id) AS tip_count,
+        (SELECT COALESCE(SUM(t.net), 0) FROM mh_pub_tips t WHERE t.project_id = p.id) AS tip_total
        FROM mh_pub_projects p LEFT JOIN mh_users u ON u.id = p.user_id
        ORDER BY p.updated_at DESC LIMIT 100`,
-      [uid]
+      [uid, uid]
     )
     const kw = String(req.query.q || '').trim().toLowerCase()
     const out: Record<string, unknown>[] = []
@@ -122,10 +136,14 @@ router.get('/users/:userId', async (req, res, next) => {
     const rows = await query<RowDataPacket[]>(
       `SELECT p.id, p.user_id, COALESCE(u.username, p.author) AS author, p.name, p.description, p.tags, p.preview, p.allow_download, p.created_at, p.updated_at,
         (SELECT COUNT(*) FROM mh_pub_gerbers g WHERE g.project_id = p.id) AS gerber_count,
-        EXISTS(SELECT 1 FROM mh_pub_follows f WHERE f.follower_id = ? AND f.followee_id = p.user_id) AS following
+        EXISTS(SELECT 1 FROM mh_pub_follows f WHERE f.follower_id = ? AND f.followee_id = p.user_id) AS following,
+        (SELECT COUNT(*) FROM mh_pub_likes l WHERE l.project_id = p.id) AS like_count,
+        EXISTS(SELECT 1 FROM mh_pub_likes l WHERE l.project_id = p.id AND l.user_id = ?) AS liked,
+        (SELECT COUNT(*) FROM mh_pub_tips t WHERE t.project_id = p.id) AS tip_count,
+        (SELECT COALESCE(SUM(t.net), 0) FROM mh_pub_tips t WHERE t.project_id = p.id) AS tip_total
        FROM mh_pub_projects p LEFT JOIN mh_users u ON u.id = p.user_id
        WHERE p.user_id = ? ORDER BY p.updated_at DESC`,
-      [uid, targetId]
+      [uid, uid, targetId]
     )
     res.json({ user: authorOut(users[0], uid), projects: rows.map((r) => showcaseOut(r, uid)) })
   } catch (e) {
@@ -254,9 +272,13 @@ router.get('/:itemId', async (req, res, next) => {
     const itemId = parseId(String(req.params.itemId))
     const rows = await query<RowDataPacket[]>(
       `SELECT p.*, COALESCE(u.username, p.author) AS author,
-        EXISTS(SELECT 1 FROM mh_pub_follows f WHERE f.follower_id = ? AND f.followee_id = p.user_id) AS following
+        EXISTS(SELECT 1 FROM mh_pub_follows f WHERE f.follower_id = ? AND f.followee_id = p.user_id) AS following,
+        (SELECT COUNT(*) FROM mh_pub_likes l WHERE l.project_id = p.id) AS like_count,
+        EXISTS(SELECT 1 FROM mh_pub_likes l WHERE l.project_id = p.id AND l.user_id = ?) AS liked,
+        (SELECT COUNT(*) FROM mh_pub_tips t WHERE t.project_id = p.id) AS tip_count,
+        (SELECT COALESCE(SUM(t.net), 0) FROM mh_pub_tips t WHERE t.project_id = p.id) AS tip_total
        FROM mh_pub_projects p LEFT JOIN mh_users u ON u.id = p.user_id WHERE p.id = ?`,
-      [uid, itemId]
+      [uid, uid, itemId]
     )
     const r = rows[0]
     if (!r) throw new ApiError(404, '项目不存在')
@@ -276,8 +298,66 @@ router.get('/:itemId', async (req, res, next) => {
       createdAt: sqlDateToMs(r.created_at),
       updatedAt: sqlDateToMs(r.updated_at),
       mine: Number(r.user_id) === uid,
-      following: Boolean(Number(r.following || 0))
+      following: Boolean(Number(r.following || 0)),
+      liked: Boolean(Number(r.liked || 0)),
+      likeCount: Number(r.like_count || 0),
+      tipCount: Number(r.tip_count || 0),
+      tipTotal: Number(r.tip_total || 0)
     })
+  } catch (e) {
+    next(e)
+  }
+})
+
+// 点赞 / 取消点赞（切换）
+router.post('/:itemId/like', async (req, res, next) => {
+  try {
+    const uid = uidOf(req)
+    const itemId = parseId(String(req.params.itemId))
+    const rows = await query<RowDataPacket[]>('SELECT id FROM mh_pub_projects WHERE id = ?', [itemId])
+    if (!rows[0]) throw new ApiError(404, '项目不存在')
+    const ex = await query<RowDataPacket[]>('SELECT 1 FROM mh_pub_likes WHERE project_id = ? AND user_id = ?', [itemId, uid])
+    if (ex[0]) {
+      await execute('DELETE FROM mh_pub_likes WHERE project_id = ? AND user_id = ?', [itemId, uid])
+    } else {
+      await execute('INSERT IGNORE INTO mh_pub_likes (project_id, user_id, created_at) VALUES (?,?,?)', [itemId, uid, nowUtcSql()])
+    }
+    const c = await query<RowDataPacket[]>('SELECT COUNT(*) AS n FROM mh_pub_likes WHERE project_id = ?', [itemId])
+    res.json({ liked: !ex[0], likeCount: Number(c[0]?.n || 0) })
+  } catch (e) {
+    next(e)
+  }
+})
+
+// 激励项目作者：读者 -15 积分，平台手续费 6，作者 +9
+router.post('/:itemId/tip', async (req, res, next) => {
+  try {
+    const uid = uidOf(req)
+    const itemId = parseId(String(req.params.itemId))
+    const rows = await query<RowDataPacket[]>('SELECT id, user_id, name FROM mh_pub_projects WHERE id = ?', [itemId])
+    const p = rows[0]
+    if (!p) throw new ApiError(404, '项目不存在')
+    const toUid = Number(p.user_id)
+    if (toUid === uid) throw new ApiError(400, '不能激励自己发布的项目')
+    const out = await withTransaction(async (conn) => {
+      const acc = await ensureAccount(conn, uid)
+      if (acc.balance < TIP_COST) {
+        throw new ApiError(402, `积分不足：激励需要 ${TIP_COST} 积分（当前 ${acc.balance}，签到/兑换后可继续）`, 'INSUFFICIENT_POINTS', { balance: acc.balance, need: TIP_COST })
+      }
+      await ensureAccount(conn, toUid)
+      const ins = await conn.query(
+        'INSERT INTO mh_pub_tips (project_id, from_user_id, to_user_id, amount, fee, net, created_at) VALUES (?,?,?,?,?,?,?)',
+        [itemId, uid, toUid, TIP_COST, TIP_FEE, TIP_NET, nowUtcSql()]
+      )
+      const tipId = Number((ins[0] as { insertId: number }).insertId)
+      const refId = 'tip:' + tipId
+      const projectName = String(p.name || '').slice(0, 60)
+      const balance = await ledgerApply(conn, uid, -TIP_COST, 'tip', `激励广场项目「${projectName}」（平台手续费 ${TIP_FEE}，作者到账 ${TIP_NET}）`, refId)
+      await ledgerApply(conn, toUid, TIP_NET, 'tip_income', `收到广场项目「${projectName}」的激励（对方花费 ${TIP_COST}，平台手续费 ${TIP_FEE}）`, refId)
+      return { balance, tipId }
+    })
+    const stat = await query<RowDataPacket[]>('SELECT COUNT(*) AS n, COALESCE(SUM(net), 0) AS s FROM mh_pub_tips WHERE project_id = ?', [itemId])
+    res.json({ ok: true, tipId: out.tipId, cost: TIP_COST, fee: TIP_FEE, net: TIP_NET, balance: out.balance, tipCount: Number(stat[0]?.n || 0), tipTotal: Number(stat[0]?.s || 0) })
   } catch (e) {
     next(e)
   }
