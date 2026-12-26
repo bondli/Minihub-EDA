@@ -5,6 +5,7 @@ import type { PcbDocument } from '@/types/pcb'
 import type { SchDocument } from '@/types/sch'
 import { findSymbol } from '@/sch/symbols'
 import BoardCanvasView from '@/editor/BoardCanvasView'
+import Board3DView from '@/editor/Board3DView'
 import type { ProjectSummary, ShowcaseAuthor, ShowcaseDetail, ShowcaseItem, ShowcasePreview, ShowcaseUserProfile } from '@/types/ipc'
 import { layersOf, layerLabel } from '@/types/layers'
 import { Button } from '@/components/ui/button'
@@ -18,7 +19,7 @@ import { Alert } from '@/components/ui/alert'
 import ConfirmDialog from '@/components/ui/confirm-dialog'
 import ParticleBurst from '@/components/ParticleBurst'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Compass, Plus, Search, ArrowLeft, Upload, FileText, Trash2, X, Eye, CircleUser, Lock, Download, AlertTriangle, UserPlus, UserCheck, Users, Heart, Gift } from 'lucide-react'
+import { Compass, Plus, Search, ArrowLeft, Upload, FileText, Trash2, X, Eye, CircleUser, Lock, Download, AlertTriangle, UserPlus, UserCheck, Users, Heart, Gift, Box } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 function fmtDate(ts: number): string {
@@ -460,6 +461,7 @@ function DetailView({
   const [note, setNote] = useState('')
   const [busyGerber, setBusyGerber] = useState<number | null>(null)
   const [schViewer, setSchViewer] = useState(false)
+  const [view3D, setView3D] = useState(false)
   const [removeOpen, setRemoveOpen] = useState(false)
   const [liking, setLiking] = useState(false)
   const [tipBusy, setTipBusy] = useState(false)
@@ -644,8 +646,11 @@ function DetailView({
           </div>
           {fx && <ParticleBurst key={fx.key} kind={fx.kind} onDone={() => setFx(null)} />}
 
-          <div className='mb-2 mt-5 text-[13px] font-medium text-muted-foreground'>项目预览（点击全屏观看）</div>
-          <Card className='cursor-pointer overflow-hidden p-0 transition hover:border-primary' onClick={() => setViewer(true)} title='点击观看大图'>
+          <div className='mb-2 mt-5 flex flex-wrap items-center gap-2'>
+            <div className='text-[13px] font-medium text-muted-foreground'>项目预览（点击全屏观看）</div>
+            <Button size='sm' variant='outline' className='h-6 gap-1 px-2 text-[11px]' onClick={() => { setView3D(true); setViewer(true) }} title='在 3D 立体视图里查看这块板子（可旋转/翻到背面）'><Box className='h-3 w-3' />3D 预览</Button>
+          </div>
+          <Card className='cursor-pointer overflow-hidden p-0 transition hover:border-primary' onClick={() => { setView3D(false); setViewer(true) }} title='点击观看大图'>
             <div className='relative h-[340px] w-full bg-[#0a1420]'>
               {doc ? <BoardCanvasView doc={doc} interactive={false} /> : <div className='flex h-full items-center justify-center text-xs text-muted-foreground'>没有可显示的板图</div>}
               <div className='pointer-events-none absolute right-3 top-3 flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-[11px] text-white/90'><Eye className='h-3.5 w-3.5' />点击全屏</div>
@@ -709,6 +714,9 @@ function DetailView({
             <FullscreenOverlay title={d.name + ' · 观看模式'} onClose={() => setViewer(false)}>
               <div className='flex h-full flex-col'>
                 <div className='flex shrink-0 flex-wrap items-center gap-1.5 border-b border-white/10 bg-[#0b1420] px-4 py-2 text-white'>
+                  <Button size='sm' variant='ghost' className={toolBtnCls(view3D)} onClick={() => setView3D((v) => !v)} title='切换 2D 平面 / 3D 立体视图'><Box className='h-3.5 w-3.5' />{view3D ? '2D 平面' : '3D 立体'}</Button>
+                  <span className='mx-1 h-4 w-px bg-white/20' />
+                  {!view3D && (<>
                   <span className='mr-1 text-[11.5px] text-white/70'>换层</span>
                   {(['all', ...docStack] as string[]).map((l) => (
                     <Button key={l} size='sm' variant='ghost' className={toolBtnCls(viewLayer === l)} onClick={() => setViewLayer(l)}>
@@ -722,8 +730,10 @@ function DetailView({
                   <span className='mx-1 h-4 w-px bg-white/20' />
                   <Button size='sm' variant='ghost' className={toolBtnCls(false)} onClick={() => setViewFit((n) => n + 1)}>适配窗口</Button>
                   <span className='ml-1 hidden text-[11px] text-white/50 sm:inline'>滚轮缩放 · 按住拖动平移 · 双击适配</span>
+                  </>)}
+                  {view3D && <span className='ml-1 text-[11px] text-white/55'>拖动旋转 · 滚轮缩放 · 双击复位 · 右上角可「翻到背面」</span>}
                 </div>
-                <div className='min-h-0 flex-1'>{doc ? <BoardCanvasView doc={doc} layer={viewLayer} showOutline={showOutline} showDrill={showDrill} fitSignal={viewFit} /> : null}</div>
+                <div className='min-h-0 flex-1'>{doc ? (view3D ? <Board3DView doc={doc} /> : <BoardCanvasView doc={doc} layer={viewLayer} showOutline={showOutline} showDrill={showDrill} fitSignal={viewFit} />) : null}</div>
               </div>
             </FullscreenOverlay>
           )}

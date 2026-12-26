@@ -8,11 +8,12 @@ import { layersOf, layerColor, layerLabel } from '@/types/layers'
 
 interface Board3DViewProps {
   doc: PcbDocument
-  theme: 'dark' | 'light'
+  /** 不传则跟随 <html data-theme>（广场查看器里用） */
+  theme?: 'dark' | 'light'
 }
 
 const BOARD_T = 1.6 // 板厚 mm
-const DEF = { yaw: -0.62, pitch: 0.96, zoom: 1 } // pitch≈55°
+const DEF = { yaw: -0.62, pitch: 0.96, zoom: 1, side: 'top' as 'top' | 'bottom' } // pitch≈55°
 const D = 900 // 相机距离（mm），用于轻微透视
 
 type P3 = { x: number; y: number; z: number }
@@ -27,6 +28,7 @@ export default function Board3DView({ doc, theme }: Board3DViewProps): JSX.Eleme
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const viewRef = useRef({ ...DEF })
   const dragRef = useRef<{ x: number; y: number; yaw: number; pitch: number } | null>(null)
+  const [side, setSide] = useState<'top' | 'bottom'>('top')
   const [, setTick] = useState(0)
   const redraw = (): void => setTick((t) => (t + 1) % 1_000_000)
 
@@ -64,7 +66,7 @@ export default function Board3DView({ doc, theme }: Board3DViewProps): JSX.Eleme
     }
     const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    const dark = theme === 'dark'
+    const dark = (theme ?? (document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light')) === 'dark'
     const grad = ctx.createLinearGradient(0, 0, 0, h)
     if (dark) { grad.addColorStop(0, '#101a28'); grad.addColorStop(1, '#070c14') } else { grad.addColorStop(0, '#eef2f7'); grad.addColorStop(1, '#d8e0ea') }
     ctx.fillStyle = grad
@@ -100,7 +102,9 @@ export default function Board3DView({ doc, theme }: Board3DViewProps): JSX.Eleme
     const bw = Math.max(pmxX - pmnX, 1), bh = Math.max(pmxY - pmnY, 1)
     const scale = Math.min((w - 90) / bw, (h - 100) / bh) * v.zoom
     const ox = w / 2 - ((pmnX + pmxX) / 2) * scale, oy = h / 2 - ((pmnY + pmxY) / 2) * scale + 6
-    const S = (p: P3): { x: number; y: number; depth: number } => { const r = raw(p); return { x: ox + r.x * scale, y: oy + r.y * scale, depth: r.depth } }
+    const flip = v.side === 'bottom'
+    const T = (p: P3): P3 => (flip ? { x: p.x, y: 2 * cy - p.y, z: -p.z } : p)
+    const S = (p: P3): { x: number; y: number; depth: number } => { const r = raw(T(p)); return { x: ox + r.x * scale, y: oy + r.y * scale, depth: r.depth } }
 
     const pathPoly = (pts: { x: number; y: number }[], close = true): void => {
       if (pts.length === 0) return
@@ -118,16 +122,18 @@ export default function Board3DView({ doc, theme }: Board3DViewProps): JSX.Eleme
     // ---- 板子本体（底面 + 侧壁 + 顶面） ----
     const topColor = dark ? '#1d6a46' : '#2e8f5e'
     const sideBase = dark ? '#134a32' : '#1f6b46'
+    const surfZ = flip ? 0 : BOARD_T
+    const backZ = flip ? BOARD_T : 0
     for (const poly of doc.outline) {
       if (poly.length < 3) continue
-      const bot = poly.map((p) => S({ x: p.x, y: p.y, z: 0 }))
-      const top = poly.map((p) => S({ x: p.x, y: p.y, z: BOARD_T }))
+      const bot = poly.map((p) => S({ x: p.x, y: p.y, z: backZ }))
+      const top = poly.map((p) => S({ x: p.x, y: p.y, z: surfZ }))
       pathPoly(bot)
       ctx.fillStyle = dark ? '#0c2c1d' : '#184a33'; ctx.globalAlpha = 0.9; ctx.fill(); ctx.globalAlpha = 1
       const walls: Prim[] = []
       for (let i = 0; i < poly.length; i++) {
         const a = poly[i], b = poly[(i + 1) % poly.length]
-        const q = [S({ x: a.x, y: a.y, z: 0 }), S({ x: b.x, y: b.y, z: 0 }), S({ x: b.x, y: b.y, z: BOARD_T }), S({ x: a.x, y: a.y, z: BOARD_T })]
+        const q = [S({ x: a.x, y: a.y, z: backZ }), S({ x: b.x, y: b.y, z: backZ }), S({ x: b.x, y: b.y, z: surfZ }), S({ x: a.x, y: a.y, z: surfZ })]
         const depth = (q[0].depth + q[1].depth + q[2].depth + q[3].depth) / 4
         const shade = 0.62 + 0.38 * (0.5 + 0.5 * Math.sin(i * 1.7 + 0.6))
         walls.push({ depth, draw: () => { pathPoly(q); ctx.fillStyle = sideBase; ctx.globalAlpha = shade; ctx.fill(); ctx.globalAlpha = 1 } })
@@ -141,7 +147,8 @@ export default function Board3DView({ doc, theme }: Board3DViewProps): JSX.Eleme
     }
 
     const prims: Prim[] = []
-    const Z_TOP = BOARD_T + 0.05
+    // 元件/焊盘所在的可视表面：正面 = 顶面(z=BOARD_T)，背面 = 底面(z=0)；Z_TOP 沿“朝相机”方向偏移一点
+    const Z_TOP = flip ? surfZ - 0.05 : surfZ + 0.05
 
     // ---- 铜层走线与铜区（全部层都画在顶面上方，按层色区分） ----
     for (const layer of layersOf(doc)) {
@@ -219,14 +226,15 @@ export default function Board3DView({ doc, theme }: Board3DViewProps): JSX.Eleme
           if (pad.drill && pad.drill > 0) { const cc = S({ ...fpPoint(fp, { x: pad.x, y: pad.y }), z: Z_TOP + 0.03 }); pathPoly(circlePts(cc, Math.max((pad.drill / 2) * scale, 0.7))); ctx.fillStyle = '#0b1622'; ctx.fill() }
         } })
       }
-      // 丝印（白线）
-      for (const silk of fp.silkscreen ?? []) {
+      // 丝印（白线，仅正面显示）
+      if (!flip) for (const silk of fp.silkscreen ?? []) {
         if (!silk.points || silk.points.length < 2) continue
         const pts = silk.points.map((q) => S({ ...fpPoint(fp, q), z: Z_TOP + 0.03 }))
         const depth = pts.reduce((s, p) => s + p.depth, 0) / pts.length
         prims.push({ depth, draw: () => { ctx.strokeStyle = dark ? '#e6edf5' : '#f4f7fa'; ctx.lineWidth = Math.max(1, 0.14 * scale); ctx.lineJoin = 'round'; ctx.lineCap = 'round'; pathPoly(pts, false); ctx.stroke() } })
       }
-      // 立体盒：外接框（焊盘 + 丝印）向上拉伸
+      // 立体盒 + 位号（仅正面显示；背面只画焊盘/过孔）
+      if (flip) continue
       let bx1 = Infinity, by1 = Infinity, bx2 = -Infinity, by2 = -Infinity
       for (const pad of fp.pads) { bx1 = Math.min(bx1, pad.x - pad.w / 2); bx2 = Math.max(bx2, pad.x + pad.w / 2); by1 = Math.min(by1, pad.y - pad.h / 2); by2 = Math.max(by2, pad.y + pad.h / 2) }
       for (const silk of fp.silkscreen ?? []) for (const q of silk.points) { bx1 = Math.min(bx1, q.x); bx2 = Math.max(bx2, q.x); by1 = Math.min(by1, q.y); by2 = Math.max(by2, q.y) }
@@ -266,7 +274,7 @@ export default function Board3DView({ doc, theme }: Board3DViewProps): JSX.Eleme
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
     ctx.font = '12px system-ui, sans-serif'
     ctx.fillStyle = dark ? 'rgba(230,238,246,0.75)' : 'rgba(30,40,55,0.7)'
-    ctx.fillText('拖动旋转 · 滚轮缩放 · 双击复位（顶层视角；走线按层色）', 14, h - 16)
+    ctx.fillText('拖动旋转 · 滚轮缩放 · 双击复位 · ' + (flip ? '背面视角' : '正面视角（顶层）') + '；走线按层色', 14, h - 16)
     let ly = 18
     for (const l of layersOf(doc)) {
       const c = layerColor(l) || '#e07a5f'
@@ -308,8 +316,32 @@ export default function Board3DView({ doc, theme }: Board3DViewProps): JSX.Eleme
         onPointerMove={onMove}
         onPointerUp={onUp}
         onPointerCancel={onUp}
-        onDoubleClick={() => { viewRef.current = { ...DEF }; redraw() }}
+        onDoubleClick={() => { viewRef.current = { ...DEF }; setSide('top'); redraw() }}
       />
+      <div className='absolute right-3 top-3 z-10 flex items-center gap-1.5'>
+        <button
+          type='button'
+          className='cursor-pointer rounded-md border border-border bg-[color:var(--bg-elev)] px-2.5 py-1 text-[11.5px] text-foreground shadow-sm transition hover:border-primary hover:text-primary'
+          title='翻转板子，查看另一面'
+          onClick={() => {
+            const v = viewRef.current
+            const next = v.side === 'top' ? 'bottom' : 'top'
+            v.side = next
+            setSide(next)
+            redraw()
+          }}
+        >
+          {side === 'top' ? '翻到背面（看底层）' : '翻回正面（看顶层）'}
+        </button>
+        <button
+          type='button'
+          className='cursor-pointer rounded-md border border-border bg-[color:var(--bg-elev)] px-2.5 py-1 text-[11.5px] text-foreground shadow-sm transition hover:border-primary hover:text-primary'
+          title='复位视角（双击画布也可以）'
+          onClick={() => { viewRef.current = { ...DEF }; setSide('top'); redraw() }}
+        >
+          复位
+        </button>
+      </div>
     </div>
   )
 }
