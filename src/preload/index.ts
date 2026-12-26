@@ -46,7 +46,8 @@ const api: MinihubAPI = {
   },
   windowCtl: {
     setBgMaterial: (material) => invoke('window:bg-material', material),
-    setThemeSource: (theme) => invoke('window:theme', theme)
+    setThemeSource: (theme) => invoke('window:theme', theme),
+    setDirty: (flag) => ipcRenderer.send('window:set-dirty', flag)
   },
   auth: {
     current: () => invoke('auth:current'),

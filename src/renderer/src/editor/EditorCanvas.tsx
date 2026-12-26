@@ -6,6 +6,7 @@ import { renderPcb, documentBounds, type ViewState, type LayerVis } from './canv
 import { layersOf } from '@/types/layers'
 import { hitTest, findPadAt, bend45, nextNet } from './tools'
 import { snapPoint, uid, dist } from '@/lib/geo'
+import { isTypingTarget } from '@/lib/dom'
 import { instantiateFootprint, type PcbAction } from '@/store/pcbStore'
 import { hoverInfoFor } from './hoverInfo'
 import { Button } from '@/components/ui/button'
@@ -51,7 +52,7 @@ function rectPoly(a: Point, b: Point): Point[] {
 
 interface EditorCanvasProps {
   doc: PcbDocument
-  dispatch: (a: PcbAction) => void
+  dispatch: (a: PcbAction, opts?: { coalesce?: string }) => void
   tool: Tool
   grid: number
   layers: LayerVis
@@ -90,6 +91,10 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
   const [zoomPct, setZoomPct] = useState(100)
   const [tip, setTip] = useState<{ x: number; y: number; title: string; desc: string } | null>(null)
   const tipKeyRef = useRef('')
+  // 一次拖拽手势（按下 → 松开）合并为一条撤销记录
+  const gestureSeq = useRef(0)
+  const gestureRef = useRef<string | null>(null)
+  const hitOpts = (p: EditorCanvasProps): { layers: LayerVis; activeLayer: string } => ({ layers: p.layers, activeLayer: p.routeLayer })
 
   const syncZoom = (): void => {
     setZoomPct(Math.round((view.current.scale / ZOOM_BASE) * 100))
@@ -293,6 +298,7 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
     canvas.addEventListener('wheel', onWheel, { passive: false })
 
     const onKey = (e: KeyboardEvent): void => {
+      if (isTypingTarget(e.target)) return
       if (e.key === 'Escape') {
         cancel()
         setMenu(null)
@@ -379,7 +385,7 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
       routeDrag.current = null
       if (p.tool === 'select') {
         const w = toWorld(e.clientX, e.clientY)
-        const hit = hitTest(p.doc, w, 12 / view.current.scale)
+        const hit = hitTest(p.doc, w, 12 / view.current.scale, hitOpts(p))
         if (hit) {
           p.setSelection(new Set([hit.id]))
           const rect = (canvasRef.current as HTMLCanvasElement).getBoundingClientRect()
@@ -407,12 +413,32 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
 
     switch (p.tool) {
       case 'select': {
-        const hit = hitTest(p.doc, w, tol)
+        // Ctrl/⌘/Shift 点击加选（多选）；不按修饰键点已选中的对象则保留整组选区并一起拖动
+        const additive = e.ctrlKey || e.metaKey || e.shiftKey
+        const hit = hitTest(p.doc, w, tol, hitOpts(p))
+        gestureRef.current = 'g' + ++gestureSeq.current
         if (hit) {
+          if (additive) {
+            const next = new Set(p.selection)
+            if (next.has(hit.id)) next.delete(hit.id)
+            else next.add(hit.id)
+            p.setSelection(next)
+            drag.current = null
+            pointDrag.current = null
+            break
+          }
           const hitIsTrace =
             hit.kind === 'trace' ||
             (hit.kind === 'copper' && Object.values(p.doc.copper).some((arr) => arr.some((r) => r.id === hit.id && r.shape === 'trace')))
-          drag.current = hitIsTrace ? null : { ids: [hit.id], last: sp }
+          // 命中的已在多选选区内：保留选区、整组拖动可移动对象
+          const keepGroup = p.selection.has(hit.id) && p.selection.size > 1
+          const movable = (id: string): boolean => {
+            if (p.doc.traces.some((t) => t.id === id)) return false
+            const cr = Object.values(p.doc.copper).flat().find((r) => r.id === id)
+            return !cr || cr.shape !== 'trace'
+          }
+          const dragIds = keepGroup ? [...p.selection].filter(movable) : hitIsTrace ? [] : [hit.id]
+          drag.current = dragIds.length > 0 ? { ids: dragIds, last: sp } : null
           pointDrag.current = null
           const tr = hit.kind === 'trace' ? p.doc.traces.find((t) => t.id === hit.id) : undefined
           if (tr) {
@@ -424,13 +450,15 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
               }
             }
           }
-          p.setSelection(new Set([hit.id]))
+          p.setSelection(keepGroup ? p.selection : new Set([hit.id]))
         } else {
           p.setSelection(new Set())
+          drag.current = null
           pointDrag.current = null
         }
         break
       }
+
       case 'place': {
         if (p.placeComponent) {
           const ref = p.requestRef(p.placeComponent.refPrefix)
@@ -525,7 +553,7 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
     hover.current = w
     // 悬停提示：选择工具且没在拖拽时，命中元件/导线/过孔就显示「名称 + 简介」
     if (p.tool === 'select' && !drag.current && !pointDrag.current && !panning.current && !routeDrag.current && canvasRef.current) {
-      const hit = hitTest(p.doc, w, 8 / view.current.scale)
+      const hit = hitTest(p.doc, w, 8 / view.current.scale, hitOpts(p))
       const info = hit ? hoverInfoFor(p.doc, hit.kind, hit.id) : null
       const rect = canvasRef.current.getBoundingClientRect()
       const tx = Math.round((e.clientX - rect.left + 14) / 4) * 4
@@ -554,7 +582,7 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
       const dx = sp.x - drag.current.last.x
       const dy = sp.y - drag.current.last.y
       if (dx !== 0 || dy !== 0) {
-        p.dispatch({ type: 'translate-ids', ids: drag.current.ids, dx, dy })
+        p.dispatch({ type: 'translate-ids', ids: drag.current.ids, dx, dy }, { coalesce: gestureRef.current ?? undefined })
         drag.current.last = sp
       }
     }
@@ -572,10 +600,10 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
         const anchor = tr.points[tr.points.length - 3]
         const tail = bendByMode(anchor, sp, p.routeMode)
         const keep = tr.points.length - 2
-        p.dispatch({ type: 'reshape-trace-tail', id: tr.id, keep, points: tail })
+        p.dispatch({ type: 'reshape-trace-tail', id: tr.id, keep, points: tail }, { coalesce: gestureRef.current ?? undefined })
         pointDrag.current.index = keep + tail.length - 1
       } else {
-        p.dispatch({ type: 'set-trace-point', id: pointDrag.current.id, index: pointDrag.current.index, point: sp })
+        p.dispatch({ type: 'set-trace-point', id: pointDrag.current.id, index: pointDrag.current.index, point: sp }, { coalesce: gestureRef.current ?? undefined })
       }
     }
   }
@@ -605,6 +633,7 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
     drag.current = null
     pointDrag.current = null
     panning.current = null
+    gestureRef.current = null
   }
 
   const onDblClick = (): void => {

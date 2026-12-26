@@ -45,6 +45,8 @@ export interface Footprint {
   x: number
   y: number
   rotation: number
+  /** 贴装面：缺省为顶层（正面）；底层元件在正面视角下水平镜像 */
+  side?: 'top' | 'bottom'
   pads: Pad[]
   silkscreen: SilkscreenPoly[]
   /** 元件简介（用户在属性面板填写；悬停画布时显示） */

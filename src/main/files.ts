@@ -1,7 +1,7 @@
 // 用途：文件对话框 IPC：打开 Gerber/ZIP、选择输出目录、批量写文件。
 import { app, dialog, ipcMain } from 'electron'
 import { promises as fs } from 'fs'
-import { basename, join } from 'path'
+import { basename, isAbsolute, join, resolve, sep } from 'path'
 import { extractZipEntries } from './zip'
 
 const GERBER_EXTS = ['gbr', 'gtl', 'gbl', 'gto', 'gbo', 'gts', 'gbs', 'gko', 'gml', 'gm1', 'g1', 'g2', 'drl', 'txt', 'exc', 'drd', 'tap', 'xln', 'ncd', 'nc', 'top', 'bot', 'sst', 'ssb', 'out', 'oln', 'zip']
@@ -42,8 +42,17 @@ export function registerFileIpc(): void {
   })
 
   ipcMain.handle('fs:write-files', async (_e, dir: string, files: { name: string; content: string }[]): Promise<number> => {
+    if (typeof dir !== 'string' || !isAbsolute(dir)) throw new Error('导出目录无效')
+    if (!Array.isArray(files) || files.length === 0 || files.length > 200) throw new Error('导出文件列表无效')
+    const baseDir = resolve(dir)
     for (const f of files) {
-      await fs.writeFile(join(dir, f.name), f.content, 'utf8')
+      // 文件名必须是纯文件名（不允许路径分隔符 / ..），防止写到导出目录以外
+      if (!f || typeof f.name !== 'string' || f.name.length === 0 || f.name.length > 200 || /[\\/:*?"<>|]/.test(f.name) || f.name === '.' || f.name === '..') {
+        throw new Error('导出文件名无效：' + String(f?.name))
+      }
+      const target = resolve(join(baseDir, f.name))
+      if (target !== join(baseDir, f.name) || !target.startsWith(baseDir + sep)) throw new Error('导出路径无效')
+      await fs.writeFile(target, String(f.content ?? ''), 'utf8')
     }
     return files.length
   })

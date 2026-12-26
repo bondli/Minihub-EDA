@@ -15,11 +15,27 @@ export function rotate(p: Point, deg: number, origin: Point = { x: 0, y: 0 }): P
   }
 }
 
-export function fpPoint(fp: { x: number; y: number; rotation: number }, p: Point): Point {
+/** 元件本地坐标 → 板级坐标。side='bottom' 时先沿 X 轴镜像（从正面看底面元件）。 */
+export function fpPoint(fp: { x: number; y: number; rotation: number; side?: 'top' | 'bottom' }, p: Point): Point {
   const r = (fp.rotation * Math.PI) / 180
   const cos = Math.cos(r)
   const sin = Math.sin(r)
-  return { x: fp.x + p.x * cos - p.y * sin, y: fp.y + p.x * sin + p.y * cos }
+  const px = fp.side === 'bottom' ? -p.x : p.x
+  return { x: fp.x + px * cos - p.y * sin, y: fp.y + px * sin + p.y * cos }
+}
+
+/** 板级坐标 → 元件本地坐标（fpPoint 的逆变换）。 */
+export function fpLocalPoint(fp: { x: number; y: number; rotation: number; side?: 'top' | 'bottom' }, world: Point): Point {
+  const r = (-fp.rotation * Math.PI) / 180
+  const dx = world.x - fp.x
+  const dy = world.y - fp.y
+  const lx = dx * Math.cos(r) - dy * Math.sin(r)
+  const ly = dx * Math.sin(r) + dy * Math.cos(r)
+  return { x: fp.side === 'bottom' ? -lx : lx, y: ly }
+}
+
+export function footprintSide(fp: { side?: 'top' | 'bottom' }): 'top' | 'bottom' {
+  return fp.side === 'bottom' ? 'bottom' : 'top'
 }
 
 export function dist(a: Point, b: Point): number {

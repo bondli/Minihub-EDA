@@ -68,6 +68,7 @@ export interface MinihubAPI {
   windowCtl: {
     setBgMaterial(material: 'mica' | 'acrylic' | 'tabbed' | 'auto' | 'none'): Promise<boolean>
     setThemeSource(theme: 'dark' | 'light' | 'system'): Promise<boolean>
+    setDirty(flag: boolean): void
   }
   auth: {
     current(): Promise<AuthUser | null>

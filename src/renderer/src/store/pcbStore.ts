@@ -9,7 +9,7 @@ export type PcbAction =
   | { type: 'add-footprint'; fp: Footprint }
   | { type: 'move-footprint'; id: string; x: number; y: number }
   | { type: 'rotate-footprint'; id: string; delta: number }
-  | { type: 'update-footprint'; id: string; patch: Partial<Pick<Footprint, 'ref' | 'value' | 'x' | 'y' | 'rotation' | 'desc'>> }
+  | { type: 'update-footprint'; id: string; patch: Partial<Pick<Footprint, 'ref' | 'value' | 'x' | 'y' | 'rotation' | 'desc' | 'side'>> }
   | { type: 'update-trace'; id: string; patch: Partial<Pick<Trace, 'net' | 'layer' | 'width' | 'desc'>> }
   | { type: 'delete-ids'; ids: string[] }
   | { type: 'add-trace'; trace: Trace }

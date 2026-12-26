@@ -119,6 +119,15 @@ export default function PropertiesPanel({ doc, selection, dispatch, onCollapse }
               <CommitInput value={String(fp.y)} numeric step={0.5} title='Y（mm）' onCommit={(v) => dispatch({ type: 'update-footprint', id: fp.id, patch: { y: parseFloat(v) } })} />
             </div>
             {editRow('旋转', <CommitInput value={String(fp.rotation)} numeric step={15} title='角度（度）' onCommit={(v) => dispatch({ type: 'update-footprint', id: fp.id, patch: { rotation: ((parseFloat(v) % 360) + 360) % 360 } })} />)}
+            {editRow('面', <select
+              className='h-7 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 text-xs'
+              value={fp.side === 'bottom' ? 'bottom' : 'top'}
+              title='贴装面：底层元件会镜像并从底层焊盘/丝印/制造文件输出'
+              onChange={(e) => dispatch({ type: 'update-footprint', id: fp.id, patch: { side: e.target.value === 'bottom' ? 'bottom' : 'top' } })}
+            >
+              <option value='top'>顶层（正面）</option>
+              <option value='bottom'>底层（背面 · 镜像）</option>
+            </select>)}
             {editRow('简介', <CommitInput value={fp.desc ?? ''} placeholder='如：风扇调速 MOS 管' title={refName + '\n' + (desc || autoDesc)} onCommit={(v) => dispatch({ type: 'update-footprint', id: fp.id, patch: { desc: v.trim() || undefined } })} />, refName + '\n' + (desc || autoDesc))}
             {desc && <div className='pl-[68px] text-[11px] leading-snug text-muted-foreground' title={refName + '\n' + desc}>{desc}</div>}
             <div className='h-px bg-border' />

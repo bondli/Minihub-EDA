@@ -1,5 +1,5 @@
 // 用途：Electron 主进程入口：创建窗口、设置 Win11 背景材质(亚克力/无)、跟随主题(nativeTheme)、注册项目/文件/认证/窗口 IPC。
-import { app, BrowserWindow, ipcMain, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import { join } from 'path'
 import { existsSync, readFileSync, writeFileSync } from 'fs'
 import { dataDir } from './dataDir'
@@ -89,6 +89,32 @@ function createWindow(): void {
       return true
     })
   }
+  // 编辑器有未保存修改时，关闭窗口前确认一次
+  let dirty = false
+  let allowClose = false
+  ipcMain.on('window:set-dirty', (e, flag: boolean) => {
+    if (e.sender === win.webContents) dirty = !!flag
+  })
+  win.on('close', (e) => {
+    if (allowClose || !dirty) return
+    e.preventDefault()
+    void dialog
+      .showMessageBox(win, {
+        type: 'question',
+        buttons: ['取消', '仍然退出'],
+        defaultId: 0,
+        cancelId: 0,
+        title: '有未保存的修改',
+        message: '当前项目还有未保存到云端的修改',
+        detail: '直接退出会丢弃这些修改，确定退出吗？'
+      })
+      .then((res) => {
+        if (res.response === 1) {
+          allowClose = true
+          win.close()
+        }
+      })
+  })
   win.on('ready-to-show', () => win.show())
   win.webContents.setWindowOpenHandler((details) => {
     shell.openExternal(details.url)

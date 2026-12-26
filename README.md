@@ -36,9 +36,9 @@
 - 滚轮以鼠标为中心缩放（0.5 ~ 400 px/mm）、按住拖动平移、F 适应画布、顶部/左侧 mm 标尺、栅格吸附（可选栅格）
 - 工具：选择、放置元件、走线（45° / 直角 / 任意，拖动松手或逐点，右键/回车/双击结束，W 换层打过孔，Backspace 回退）、过孔、焊盘（矩形 / 圆形 / 椭圆，孔径 >0 为通孔）、板框（矩形 / 多边形）
 - 走线可拖顶点/关节；拖末端按拐角规则重布整条线；根节点锁定
-- 右键对象菜单（删除）；Delete、方向键微移、R 旋转、F 适应、Ctrl+Z/Y 撤销重做、Ctrl+S 保存；自动保存（防抖）
+- 右键对象菜单（删除）；Delete、方向键微移、R 旋转、**B 把选中元件翻到另一面（顶/底层）**、F 适应、Ctrl+Z/Y 撤销重做、Ctrl+S 保存；自动保存（防抖）；拖动/走线顶点手势合并为一步撤销；未保存退出/关窗会提醒
 - 多层板：2 ~ 32 层（顶 / 底 / inner1…），可切换当前工作层、单独开关每层显示
-- 属性面板：选中元件可改 位号 / 值 / X / Y / 旋转 / **简介**；选中导线可改 网络 / 层 / 线宽 / **简介**；另有板级规则（默认线宽、安全间距、过孔孔径/外径）
+- 属性面板：选中元件可改 位号 / 值 / X / Y / 旋转 / **所在面（顶层正面 / 底层背面镜像）** / **简介**；选中导线可改 网络 / 层 / 线宽 / **简介**；另有板级规则（默认线宽、安全间距、过孔孔径/外径）
 - 画布悬停提示：鼠标停在元件 / 导线 / 过孔上显示「名称 + 简介」（简介未填时显示元件库资料或线宽/节点数）
 - **3D 视图**（顶栏「3D 视图」按钮切换，只读预览）：Canvas 2D 自写轨道相机——板子厚度与侧壁、元件立体盒 + 位号、焊盘、丝印、当前面的走线/铜区、过孔/钻孔；鼠标拖动 **360° 环绕旋转**（水平无限转，上下可越过板边直达到背面）、滚轮缩放、双击复位。**正面 = 顶层（元件在这一面，显示元件盒/丝印/顶层走线/焊盘）**；**背面 = 底层（不画元件，显示底层走线/铜区/过孔/钻孔）**；左上角标注当前是正面还是背面，板面印 TOP/BOTTOM，右下角有 XYZ 坐标轴；再点顶栏按钮（此时显示「2D 编辑」）回到编辑器
 - 元件库：内置电阻/电容/电感/二极管/LED/IC/排针/按键/晶振/测试点等；**自定义元件**（画布式手绘：焊盘/直线/矩形/圆/多边形/折线，滚轮缩放，右键删除，同名校验），云端同步；支持导入/导出库
@@ -51,7 +51,13 @@
 
 ### Gerber / 钻孔
 - 导入：ZIP 解包、RS-274X 解析（光圈、D01/D02/D03、G01/G02/G03、G36/G37、LPD/LPC）、Excellon 钻孔解析、导入对话框（图层映射、无钻孔文件告警）
-- 导出：RS-274X（X1）与 Gerber X2 两种格式，按层输出铜层 `.GTL` / `.GBL` / 内层 `.G1` `.G2` … + 丝印 `.GTO` + 板框 `.GKO` + Excellon `.TXT`
+- 导出（顶栏「导出制造文件」）：支持 **完整制造文件包（推荐，可打样）** 或仅 Gerber + 钻孔；RS-274X（X1）与 Gerber X2 两种格式都可打完整包：
+  - 铜层 `.GTL` / `.GBL` / 内层 `.G1` `.G2` …（按元件所在面分顶/底层，底层焊盘/丝印镜像输出）
+  - 阻焊 `.GTS` / `.GBS`（焊盘单边外扩 0.05mm，通孔两面开窗，过孔盖油）、钢网 `.GTP` / `.GBP`（仅 SMD 非通孔焊盘）
+  - 丝印 `.GTO` / `.GBO`（按元件所在面拆分）、板框 `.GKO`
+  - Excellon 钻孔 `.TXT`（金属化 PTH）+ `-NPTH.TXT`（非金属化，有才输出，KiCad 风格小数格式）
+  - 贴装文件：`-BOM.csv`（Reference,Value,Footprint,Side,Description）、`-CPL.csv`（Designator,Val,Package,Mid X,Mid Y,Rotation,Layer，Y 与 Gerber 同向翻转）与 `README.txt` 文件清单/工艺约定
+  - **制造前检查**：导出前自动跑板框/焊盘/钻孔/线宽/位号检查 + DRC，问题按错误/警告列出，可「返回修改」或「仍然导出」
 
 ### 项目广场（推荐）
 - 列表 + 搜索；发布自己的项目（选项目、名称、说明、标签、可选 Gerber、是否允许下载；同用户同名发布 409）；删除、关注 / 取关、用户主页
@@ -93,7 +99,7 @@
 - 发布记录：GitHub Releases <https://github.com/bondli/Minihub-EDA/releases>
 
 ### 本版不做
-- 制造文件（拼板、贴片坐标、钢网、DRC 制造级检查）；不做本地 LLM 推理，模型由上游 API 提供
+- 拼板（Panelization）、阻抗控制/盲埋孔、3D 模型；不做本地 LLM 推理，模型由上游 API 提供
 
 ## 目录结构
 
@@ -108,7 +114,7 @@ minihub-eda/
 │  │                     PropertiesPanel / LayersPanel / LibraryPanel / AgentPanel / BoardCanvasView（广场只读查看）/ hoverInfo
 │  ├─ sch/               原理图：SchView / SchCanvas / symbols / schStore
 │  ├─ agent/             Agent：types / host（IAgentHost + checkpoint/rollback）/ tools（22 个工具）/ llm（流式引擎）/ drc / suggestions / chatHistory
-│  ├─ gerber/            Gerber 274X 解析导出、Excellon、importGerber / ImportDialog
+│  ├─ gerber/            Gerber 274X 解析导出、完整制造文件包（铜/阻焊/钢网/丝印/钻孔/BOM/CPL/README）、制造前检查 presubmit、Excellon、importGerber / ImportDialog
 │  ├─ store/             pcbStore（reducer + 全部 PcbAction）
 │  ├─ library/           内置元件库 catalog
 │  ├─ components/        shadcn 组件（button/card/input/dialog/select/tabs…）+ SettingsDialog

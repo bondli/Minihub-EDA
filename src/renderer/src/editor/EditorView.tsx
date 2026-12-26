@@ -10,7 +10,9 @@ import { findComponent } from '@/library/catalog'
 import { schKindToPcbLibId } from '@/sch/symbols'
 import type { SchComponent } from '@/types/sch'
 import { createAgentHost } from '@/agent/host'
-import { exportGerber } from '@/gerber/exportGerber'
+import { exportGerber, exportManufacturing } from '@/gerber/exportGerber'
+import { manufacturingPreflight, type PreflightIssue } from '@/gerber/presubmit'
+import { AlertTriangle, PackageCheck } from 'lucide-react'
 import EditorCanvas, { type Tool, type RouteMode } from './EditorCanvas'
 import Board3DView from './Board3DView'
 import LibraryPanel from './LibraryPanel'
@@ -27,6 +29,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ArrowLeft, ChevronDown, Download, Redo2, Save, Sparkles, Undo2, CheckCircle2, CircleDot, PanelLeftOpen, PanelRightOpen, Users, Copy, CircleUser, Trash2, Box } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { isTypingTarget } from '@/lib/dom'
 import '@/styles/editor.css'
 
 interface EditorViewProps {
@@ -101,13 +104,16 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
   const [libraryCollapsed, setLibraryCollapsed] = useState(false)
   const [rightCollapsed, setRightCollapsed] = useState(false)
   const [saveState, setSaveState] = useState<'saved' | 'dirty'>('saved')
-  const savedSignatureRef = useRef<string>(JSON.stringify(initialDoc))
-  const initialSignatureRef = useRef<string>(JSON.stringify(initialDoc))
+  const [rev, setRev] = useState(0)
+  const revRef = useRef(0)
+  const savedRevRef = useRef(0)
+  const savedDocRef = useRef<PcbDocument>(initialDoc)
   const pcbModifiedRef = useRef(false)
   const schDirtyRef = useRef(false)
   const schSaverRef = useRef<(() => Promise<void>) | null>(null)
   const [leaveOpen, setLeaveOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
+  const [preflight, setPreflight] = useState<{ format: 'x1' | 'x2'; kind: 'package' | 'gerber'; issues: PreflightIssue[] } | null>(null)
   const [status, setStatus] = useState('就绪')
   const [routing, setRouting] = useState(false)
   const [fitSignal, setFitSignal] = useState(0)
@@ -124,23 +130,38 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
 
   const historyRef = useRef<PcbDocument[]>([])
   const redoRef = useRef<PcbDocument[]>([])
+  const coalesceRef = useRef<string | null>(null)
 
-  const applyDispatch = useCallback((a: PcbAction): void => {
+  const bumpRev = (): void => {
+    revRef.current += 1
+    setRev(revRef.current)
+  }
+
+  // opts.coalesce：同一次拖拽手势（pointerdown→pointerup）只入栈一次撤销点
+  const applyDispatch = useCallback((a: PcbAction, opts?: { coalesce?: string }): void => {
     if (readOnlyRef.current) {
       setStatus('你是只读成员，不能修改该项目')
       return
     }
-    if (a.type === 'move-footprint' || a.type === 'translate-ids' || a.type === 'set-trace-point' || a.type === 'reshape-trace-tail') {
-      rawDispatch(a)
-      return
+    if (opts?.coalesce) {
+      if (coalesceRef.current !== opts.coalesce) {
+        coalesceRef.current = opts.coalesce
+        historyRef.current.push(docRef.current)
+        if (historyRef.current.length > 100) historyRef.current.shift()
+        redoRef.current = []
+      }
+    } else {
+      coalesceRef.current = null
+      historyRef.current.push(docRef.current)
+      if (historyRef.current.length > 100) historyRef.current.shift()
+      redoRef.current = []
     }
-    historyRef.current.push(docRef.current)
-    if (historyRef.current.length > 100) historyRef.current.shift()
-    redoRef.current = []
     rawDispatch(a)
+    bumpRev()
   }, [])
 
   const undo = useCallback((): void => {
+    coalesceRef.current = null
     const prev = historyRef.current.pop()
     if (!prev) {
       setStatus('没有可撤销的操作')
@@ -148,13 +169,16 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
     }
     redoRef.current.push(docRef.current)
     rawDispatch({ type: 'load', doc: prev })
+    bumpRev()
   }, [])
 
   const redo = useCallback((): void => {
+    coalesceRef.current = null
     const next = redoRef.current.pop()
     if (!next) return
     historyRef.current.push(docRef.current)
     rawDispatch({ type: 'load', doc: next })
+    bumpRev()
   }, [])
 
   const changeTool = useCallback((t: Tool): void => {
@@ -185,10 +209,12 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
   uiStateRef.current = { activeLayer: routeLayer, grid, mode }
   const [zoomRequest, setZoomRequest] = useState<{ points: Point[]; key: number } | null>(null)
   const restoreDoc = useCallback((d: PcbDocument): void => {
+    coalesceRef.current = null
     historyRef.current.push(docRef.current)
     if (historyRef.current.length > 100) historyRef.current.shift()
     redoRef.current = []
     rawDispatch({ type: 'load', doc: d })
+    bumpRev()
   }, [])
   const host = useMemo(
     () =>
@@ -205,25 +231,27 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
   )
 
   useEffect(() => {
-    const sig = JSON.stringify(doc)
-    if (sig !== initialSignatureRef.current) pcbModifiedRef.current = true
-    if (sig === savedSignatureRef.current) {
+    if (rev === 0) return
+    pcbModifiedRef.current = true
+    if (rev === savedRevRef.current) {
       setSaveState('saved')
       return
     }
     setSaveState('dirty')
-    const snapshot = doc
+    const snapshot = docRef.current
+    const snapshotRev = rev
     const t = setTimeout(() => {
       window.minihub.projects
         .save(projectId, snapshot)
         .then(() => {
-          savedSignatureRef.current = JSON.stringify(snapshot)
-          if (JSON.stringify(docRef.current) === savedSignatureRef.current) setSaveState('saved')
+          savedRevRef.current = snapshotRev
+          savedDocRef.current = snapshot
+          if (revRef.current === snapshotRev) setSaveState('saved')
         })
         .catch(() => setStatus('保存失败'))
     }, 700)
     return () => clearTimeout(t)
-  }, [doc, projectId])
+  }, [rev, projectId])
 
   const saveNow = useCallback(async (): Promise<void> => {
     if (readOnlyRef.current) {
@@ -232,9 +260,17 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
     }
     const current = docRef.current
     await window.minihub.projects.save(projectId, current)
-    savedSignatureRef.current = JSON.stringify(current)
+    savedRevRef.current = revRef.current
+    savedDocRef.current = current
     setSaveState('saved')
   }, [projectId])
+
+  // 有未保存修改时通知主进程：关闭窗口前弹确认
+  useEffect(() => {
+    const dirty = saveState === 'dirty' || rev > savedRevRef.current
+    window.minihub.windowCtl.setDirty(dirty)
+    return () => window.minihub.windowCtl.setDirty(false)
+  }, [saveState, rev])
 
   // ---- 多人协作 ----
   const loadCollab = useCallback(async (): Promise<void> => {
@@ -327,10 +363,20 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
     }
   }
 
+  const leaveDiscard = (): void => {
+    // 不保存退出：回滚到最近一次成功保存的版本（自动保存不算「保存」）
+    coalesceRef.current = null
+    rawDispatch({ type: 'load', doc: savedDocRef.current })
+    revRef.current = savedRevRef.current
+    setRev(savedRevRef.current)
+    pcbModifiedRef.current = false
+    setLeaveOpen(false)
+    onBack()
+  }
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      const t = e.target as HTMLElement | null
-      const typing = !!t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && (t as HTMLInputElement).type !== 'button' && (t as HTMLInputElement).type !== 'checkbox'))
+      const typing = isTypingTarget(e.target)
       const mod = e.ctrlKey || e.metaKey
       const key = e.key.toLowerCase()
       if (mod && key === 's') {
@@ -379,6 +425,19 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
             if (docRef.current.footprints.some((f) => f.id === id)) {
               applyDispatch({ type: 'rotate-footprint', id, delta: 90 })
             }
+          }
+        }
+        return
+      }
+      if (key === 'b') {
+        if (tool === 'select') {
+          const selFps = docRef.current.footprints.filter((f) => selection.has(f.id))
+          if (selFps.length > 0) {
+            const toBottom = selFps.some((f) => (f.side ?? 'top') === 'top')
+            for (const f of selFps) {
+              applyDispatch({ type: 'update-footprint', id: f.id, patch: { side: toBottom ? 'bottom' : 'top' } })
+            }
+            setStatus(toBottom ? '已翻到背面（底层）' : '已翻到正面（顶层）')
           }
         }
         return
@@ -459,13 +518,30 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
     setStatus('已从原理图更新 ' + added + ' 个元件到 PCB')
   }, [applyDispatch])
 
-  const doExport = async (format: 'x1' | 'x2'): Promise<void> => {
+  const doExport = async (format: 'x1' | 'x2', kind: 'package' | 'gerber'): Promise<void> => {
     setExportOpen(false)
-    const files = exportGerber(docRef.current, format)
+    setPreflight(null)
+    const cur = docRef.current
+    const files = kind === 'package' ? exportManufacturing(cur, format) : exportGerber(cur, format)
     const dir = await window.minihub.dialog.chooseDir()
     if (!dir) return
-    const n = await window.minihub.fs.writeFiles(dir, files)
-    setStatus('已导出 ' + n + ' 个文件 → ' + dir)
+    try {
+      const n = await window.minihub.fs.writeFiles(dir, files)
+      setStatus('已导出 ' + n + ' 个' + (kind === 'package' ? '制造' : ' Gerber ') + '文件 → ' + dir)
+    } catch (e) {
+      setStatus('导出失败：' + (e instanceof Error ? e.message : String(e)))
+    }
+  }
+
+  // 导出前先做制造前检查；有问题先列出来，让用户决定返回修改还是仍然导出
+  const beginExport = (format: 'x1' | 'x2', kind: 'package' | 'gerber'): void => {
+    setExportOpen(false)
+    const issues = manufacturingPreflight(docRef.current)
+    if (issues.length === 0) {
+      void doExport(format, kind)
+      return
+    }
+    setPreflight({ format, kind, issues })
   }
 
   const readOnly = collab?.myRole === 'read'
@@ -525,7 +601,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
         <Button variant='ghost' size='icon' title='撤销 (Ctrl+Z)' onClick={undo}><Undo2 /></Button>
         <Button variant='ghost' size='icon' title='重做 (Ctrl+Y)' onClick={redo}><Redo2 /></Button>
         <Button variant={view3D ? 'default' : 'outline'} size='sm' className='h-7 gap-1.5 px-2.5 text-xs [&_svg]:h-3.5 [&_svg]:w-3.5' title={view3D ? '返回 2D 编辑器' : '3D 视图（立体预览，只读）'} onClick={() => setView3D((v) => !v)}><Box />{view3D ? '2D 编辑' : '3D 视图'}</Button>
-        <Button variant='outline' size='sm' onClick={() => setExportOpen(true)}><Download />导出 Gerber<ChevronDown className='h-3.5 w-3.5 opacity-60' /></Button>
+        <Button variant='outline' size='sm' onClick={() => setExportOpen(true)}><Download />导出制造文件<ChevronDown className='h-3.5 w-3.5 opacity-60' /></Button>
         <Button variant='ghost' size='sm' onClick={() => void saveNow()}><Save />保存</Button>
         {collabBtn}
         <Button variant={agentOpen ? 'default' : 'ghost'} size='icon' onClick={() => setAgentOpen(!agentOpen)} title='Minihub Agent'><Sparkles /></Button>
@@ -833,19 +909,23 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
       )}
 
       <Dialog open={exportOpen} onOpenChange={setExportOpen}>
-        <DialogContent className='sm:max-w-[460px]'>
+        <DialogContent className='sm:max-w-[500px]'>
           <DialogHeader>
-            <DialogTitle>导出 Gerber</DialogTitle>
-            <DialogDescription>选择导出格式，随后选择保存文件夹。</DialogDescription>
+            <DialogTitle>导出制造文件</DialogTitle>
+            <DialogDescription>可直接交板厂打样的文件包：Gerber + Excellon 钻孔 + BOM + 贴片坐标；导出前先做制造前检查。</DialogDescription>
           </DialogHeader>
           <div className='grid gap-2'>
-            <Button variant='outline' className='h-auto flex-col items-start gap-1 whitespace-normal p-3 text-left' onClick={() => void doExport('x1')}>
-              <span className='text-[13px] font-medium'>RS-274X（X1）</span>
-              <span className='text-xs font-normal text-muted-foreground'>兼容性最广，含铜层 / 丝印 / 板框 / 钻孔</span>
+            <Button variant='outline' className='h-auto flex-col items-start gap-1 whitespace-normal p-3 text-left' onClick={() => beginExport('x2', 'package')}>
+              <span className='flex items-center gap-1.5 text-[13px] font-medium'><PackageCheck className='h-3.5 w-3.5' />完整制造文件包（Gerber X2 · 推荐）</span>
+              <span className='text-xs font-normal text-muted-foreground'>铜层 / 阻焊 GTS·GBS / 钢网 GTP·GBP / 丝印 GTO·GBO / 板框 GKO / 钻孔 / BOM / 贴片坐标 / README</span>
             </Button>
-            <Button variant='outline' className='h-auto flex-col items-start gap-1 whitespace-normal p-3 text-left' onClick={() => void doExport('x2')}>
-              <span className='text-[13px] font-medium'>Gerber X2</span>
-              <span className='text-xs font-normal text-muted-foreground'>带层属性元数据，推荐新产线</span>
+            <Button variant='outline' className='h-auto flex-col items-start gap-1 whitespace-normal p-3 text-left' onClick={() => beginExport('x1', 'package')}>
+              <span className='text-[13px] font-medium'>完整制造文件包（Gerber X1 兼容）</span>
+              <span className='text-xs font-normal text-muted-foreground'>同上，但不带 X2 层属性元数据，兼容老 CAM</span>
+            </Button>
+            <Button variant='outline' className='h-auto flex-col items-start gap-1 whitespace-normal p-3 text-left' onClick={() => beginExport('x2', 'gerber')}>
+              <span className='text-[13px] font-medium'>仅 Gerber + 钻孔（X2）</span>
+              <span className='text-xs font-normal text-muted-foreground'>不含 BOM、贴片坐标与 README</span>
             </Button>
           </div>
           <DialogFooter>
@@ -854,14 +934,37 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
         </DialogContent>
       </Dialog>
 
+      <Dialog open={!!preflight} onOpenChange={(o) => { if (!o) setPreflight(null) }}>
+        <DialogContent className='sm:max-w-[560px]'>
+          <DialogHeader>
+            <DialogTitle className='flex items-center gap-2'><AlertTriangle className='h-4 w-4 text-amber-500' />制造前检查</DialogTitle>
+            <DialogDescription>
+              发现 {preflight ? preflight.issues.filter((i) => i.level === 'error').length : 0} 个错误、{preflight ? preflight.issues.filter((i) => i.level === 'warn').length : 0} 个警告。建议返回修改；也可以带着这些问题继续导出。
+            </DialogDescription>
+          </DialogHeader>
+          <div className='max-h-64 overflow-y-auto rounded-md border border-border/60 bg-muted/30 p-2 text-xs'>
+            {preflight?.issues.map((it, i) => (
+              <div key={i} className='flex items-start gap-2 px-1 py-1'>
+                <span className={cn('mt-0.5 shrink-0 rounded px-1 py-px text-[10px] font-semibold', it.level === 'error' ? 'bg-red-500/15 text-red-600' : 'bg-amber-500/15 text-amber-600')}>{it.level === 'error' ? '错误' : '警告'}</span>
+                <span className='flex-1 leading-relaxed'>{it.message}</span>
+              </div>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button variant='outline' onClick={() => setPreflight(null)}>返回修改</Button>
+            <Button onClick={() => { if (preflight) void doExport(preflight.format, preflight.kind) }}>仍然导出</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={leaveOpen} onOpenChange={setLeaveOpen}>
         <DialogContent className='sm:max-w-[440px]'>
           <DialogHeader>
             <DialogTitle>退出项目</DialogTitle>
-            <DialogDescription>退出前是否把当前修改保存到云端？</DialogDescription>
+            <DialogDescription>把当前修改保存到云端，还是放弃本次修改并回到上次保存的版本？</DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant='ghost' onClick={() => { setLeaveOpen(false); onBack() }}>不保存退出</Button>
+            <Button variant='ghost' onClick={leaveDiscard}>放弃修改并退出</Button>
             <Button onClick={() => void leaveWithSave()}>保存并退出</Button>
           </DialogFooter>
         </DialogContent>

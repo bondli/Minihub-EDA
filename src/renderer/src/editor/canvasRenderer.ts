@@ -1,6 +1,6 @@
 // 用途：PCB 渲染：网格、板框、走线、过孔、焊盘/元件、选中高亮、走线预览、标尺；documentBounds 等。
 import type { PcbDocument, Point, Footprint, CopperRegion } from '@/types/pcb'
-import { fpPoint } from '@/lib/geo'
+import { fpPoint, footprintSide } from '@/lib/geo'
 import { layersOf, layerColor } from '@/types/layers'
 
 export interface ViewState {
@@ -107,7 +107,7 @@ export function renderPcb(
     drawTraces(ctx, doc, l, sx, sy, pal, opts)
   }
   drawVias(ctx, doc, sx, sy, pal, opts)
-  drawFootprints(ctx, doc, sx, sy, view, pal, opts)
+  drawFootprints(ctx, doc, sx, sy, view, pal, opts, layers)
 
   drawGhost(ctx, opts.ghost, opts.hover, sx, sy, view, pal)
   drawPreview(ctx, opts, sx, sy, pal)
@@ -360,51 +360,62 @@ function drawVias(ctx: CanvasRenderingContext2D, doc: PcbDocument, sx: (n: numbe
   }
 }
 
-function drawFootprints(ctx: CanvasRenderingContext2D, doc: PcbDocument, sx: (n: number) => number, sy: (n: number) => number, view: ViewState, pal: Record<string, string>, opts: RenderOpts): void {
+function drawFootprints(ctx: CanvasRenderingContext2D, doc: PcbDocument, sx: (n: number) => number, sy: (n: number) => number, view: ViewState, pal: Record<string, string>, opts: RenderOpts, layers: LayerVis): void {
   const k = sx(1) - sx(0)
   for (const fp of doc.footprints) {
+    const side = footprintSide(fp)
+    const copperVisible = layers.copper[side] !== false
+    const silkVisible = layers.silkscreen !== false
+    if (!copperVisible && !silkVisible) continue
     const selected = opts.selection.has(fp.id)
     const cxp = sx(fp.x)
     const cyp = sy(fp.y)
+    const padColor = side === 'bottom' ? pal.bottom : pal.top
     ctx.save()
     ctx.translate(cxp, cyp)
     ctx.rotate((fp.rotation * Math.PI) / 180)
+    // 底层元件在正面视角下水平镜像（与 Gerber 顶层视角一致）
+    if (side === 'bottom') ctx.scale(-1, 1)
 
-    for (const pad of fp.pads) {
-      const pw = pad.w * k
-      const ph = pad.h * k
-      if (pad.shape === 'circle') {
-        ctx.beginPath()
-        ctx.arc(pad.x * k, pad.y * k, pw / 2, 0, Math.PI * 2)
-        ctx.fillStyle = pal.top
-        ctx.fill()
-        if (pad.drill) {
+    if (copperVisible) {
+      for (const pad of fp.pads) {
+        const pw = pad.w * k
+        const ph = pad.h * k
+        if (pad.shape === 'circle') {
           ctx.beginPath()
-          ctx.arc(pad.x * k, pad.y * k, (pad.drill * k) / 2, 0, Math.PI * 2)
-          ctx.fillStyle = pal.bg
+          ctx.arc(pad.x * k, pad.y * k, pw / 2, 0, Math.PI * 2)
+          ctx.fillStyle = padColor
           ctx.fill()
-        }
-      } else {
-        ctx.fillStyle = pal.top
-        ctx.fillRect(pad.x * k - pw / 2, pad.y * k - ph / 2, pw, ph)
-        if (pad.drill) {
-          ctx.beginPath()
-          ctx.arc(pad.x * k, pad.y * k, (pad.drill * k) / 2, 0, Math.PI * 2)
-          ctx.fillStyle = pal.bg
-          ctx.fill()
+          if (pad.drill) {
+            ctx.beginPath()
+            ctx.arc(pad.x * k, pad.y * k, (pad.drill * k) / 2, 0, Math.PI * 2)
+            ctx.fillStyle = pal.bg
+            ctx.fill()
+          }
+        } else {
+          ctx.fillStyle = padColor
+          ctx.fillRect(pad.x * k - pw / 2, pad.y * k - ph / 2, pw, ph)
+          if (pad.drill) {
+            ctx.beginPath()
+            ctx.arc(pad.x * k, pad.y * k, (pad.drill * k) / 2, 0, Math.PI * 2)
+            ctx.fillStyle = pal.bg
+            ctx.fill()
+          }
         }
       }
     }
 
-    ctx.strokeStyle = selected ? pal.select : pal.silk
-    ctx.lineWidth = Math.max(1, 0.15 * k)
-    for (const poly of fp.silkscreen) {
-      if (poly.points.length < 2) continue
-      ctx.beginPath()
-      ctx.moveTo(poly.points[0].x * k, poly.points[0].y * k)
-      for (let i = 1; i < poly.points.length; i++) ctx.lineTo(poly.points[i].x * k, poly.points[i].y * k)
-      ctx.closePath()
-      ctx.stroke()
+    if (silkVisible) {
+      ctx.strokeStyle = selected ? pal.select : pal.silk
+      ctx.lineWidth = Math.max(1, 0.15 * k)
+      for (const poly of fp.silkscreen) {
+        if (poly.points.length < 2) continue
+        ctx.beginPath()
+        ctx.moveTo(poly.points[0].x * k, poly.points[0].y * k)
+        for (let i = 1; i < poly.points.length; i++) ctx.lineTo(poly.points[i].x * k, poly.points[i].y * k)
+        ctx.closePath()
+        ctx.stroke()
+      }
     }
     ctx.restore()
 
@@ -415,7 +426,7 @@ function drawFootprints(ctx: CanvasRenderingContext2D, doc: PcbDocument, sx: (n:
       ctx.fillText(fp.ref, cxp + 0.6 * k, cyp - 0.55 * k)
       ctx.fillStyle = pal.axis
       ctx.font = Math.max(8, 0.85 * k) + 'px ' + 'Inter, system-ui, sans-serif'
-      ctx.fillText(fp.value, cxp + 0.6 * k, cyp + 0.75 * k)
+      ctx.fillText(fp.side === 'bottom' ? (fp.value ? fp.value + ' · B' : 'B') : fp.value, cxp + 0.6 * k, cyp + 0.75 * k)
     }
   }
 }
