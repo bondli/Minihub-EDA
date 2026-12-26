@@ -30,6 +30,9 @@ mac:
   target:
     - dmg
     - zip
+  # 无 Apple 开发者证书：显式做 ad-hoc 签名，避免 macOS 报「已损坏」（未签名的 bundle 改了 Info.plist 后签名失效）
+  identity: '-'
+  hardenedRuntime: false
   icon: build/icon-1024.png
   artifactName: Minihub-EDA-${version}-${arch}.${ext}
   category: public.app-category.graphics-design

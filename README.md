@@ -164,7 +164,7 @@ npm run dist:win         # 打 Windows 安装包（dist/）；平时改代码只
 - Windows 一键启动（需要 Node 在 PATH）：`启动-开发模式.cmd`（起本地服务端 8888 + 开发模式）/ `启动-已构建版.cmd`（已构建产物，连接线上服务器，与安装版同源）
 - 默认服务端地址：`https://davebella.top/minihub-agent`（可用环境变量 `MINIHUB_AUTH_BASE` 指向本地，例如 `http://127.0.0.1:8888`）；更新源默认同域 `/v1/app-update`（可用 `MINIHUB_UPDATE_BASE` 覆盖）
 - 本机数据目录：`data/`（可用 `MINIHUB_DATA_DIR` 指定）——`session.json` 登录态、下载兜底 `gerber-download/` 等；已构建版与安装版共用默认用户数据目录（`%APPDATA%\minihub-eda`），登录态互通
-- **macOS 打包**：Windows 本机无法打 mac 包，改走 GitHub Actions 工作流 `.github/workflows/build-mac.yml`（Actions → Build macOS package → Run workflow）：在 macos-15 上分别打 arm64（Apple Silicon）与 x64（Intel）的 `.dmg` + `.zip`，DMG 自动挂到 GitHub Release 同名 tag（工作流里的版本号/artifact 名当前写死为 0.3.2，发新版需同步改）；CI 临时安装 electron-builder 26（24.x 不兼容 Electron 44 的 helper plist 结构），并显式下载 darwin 的 Electron zip 作 `electronDist`（Electron 44 已取消 npm postinstall 下载，本地新 `npm ci` 后需 `npx install-electron` 还原 Windows 的 `node_modules/electron/dist`）。产物未签名/未公证，首次打开需右键 → 打开，或 `xattr -cr "/Applications/Minihub EDA.app"`
+- **macOS 打包**：Windows 本机无法打 mac 包，改走 GitHub Actions 工作流 `.github/workflows/build-mac.yml`（Actions → Build macOS package → Run workflow）：在 macos-15 上分别打 arm64（Apple Silicon）与 x64（Intel）的 `.dmg` + `.zip`，DMG 自动挂到 GitHub Release 同名 tag（工作流里的版本号/artifact 名当前写死为 0.3.2，发新版需同步改）；CI 临时安装 electron-builder 26（24.x 不兼容 Electron 44 的 helper plist 结构），并显式下载 darwin 的 Electron zip 作 `electronDist`（Electron 44 已取消 npm postinstall 下载，本地新 `npm ci` 后需 `npx install-electron` 还原 Windows 的 `node_modules/electron/dist`）。产物只做 ad-hoc 签名（`mac.identity: '-'`、`hardenedRuntime: false`，无 Apple 开发者证书、未公证）：首次打开若提示「无法验证开发者/已损坏」，右键 → 打开，或在终端执行 `xattr -cr "/Applications/Minihub EDA.app"` 后再打开
 
 ## 发版流程（维护者）
 1. 改代码、确认 `tsc` 与构建通过
