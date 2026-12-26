@@ -1,0 +1,43 @@
+# 用途：在 GitHub Actions 的 macOS 机器上打 macOS 安装包（Windows 本机无法打 mac 包）。
+# 触发：手动运行（Actions → Build macOS package → Run workflow），或 gh workflow run build-mac.yml
+name: Build macOS package
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-mac:
+    runs-on: macos-14
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Type check
+        run: npx tsc --noEmit
+      - name: Build out/
+        run: npx electron-vite build
+      - name: Package macOS DMG + zip (x64 + arm64, unsigned)
+        run: npx electron-builder --mac --x64 --arm64 --publish never
+      - name: List dist
+        run: ls -la dist
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Minihub-EDA-macos-0.3.2
+          path: |
+            dist/*.dmg
+            dist/*.zip
+          if-no-files-found: error
+      - name: Attach DMGs to GitHub Release 0.3.2
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload 0.3.2 dist/*.dmg --clobber --repo "$GITHUB_REPOSITORY"
