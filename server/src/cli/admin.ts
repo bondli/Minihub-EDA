@@ -3,11 +3,12 @@
 //   npm run admin -- gen-codes --points 600 --count 10 --batch test [--expires 2027-01-01]
 //   npm run admin -- add-points --user alice --points 200 --note "活动赠送"
 //   npm run admin -- user --user alice
+//   npm run admin -- reset-password --user admin --password 新密码
 import { randomInt } from 'node:crypto'
 import { closePool, connQuery, nowUtcSql, sqlDateToMs, withTransaction } from '../db/pool.js'
 import { runMigrations } from '../db/migrate.js'
 import { ensureAccount, ledgerApply } from '../services/pointsService.js'
-import { sha256Hex } from '../services/authCrypto.js'
+import { hashPassword, sha256Hex } from '../services/authCrypto.js'
 import type { RowDataPacket } from 'mysql2/promise'
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -151,23 +152,48 @@ async function cmdUser(flags: Record<string, string>): Promise<void> {
   console.log(JSON.stringify(result, null, 2))
 }
 
+// 管理员重置用户密码（直接写入新的 scrypt 哈希，旧密码作废；默认清掉该用户现有会话强制重新登录）
+async function cmdResetPassword(flags: Record<string, string>): Promise<void> {
+  const username = (flags.user || '').trim()
+  const password = flags.password || flags['new-password'] || ''
+  if (!username) throw new Error('缺少 --user')
+  if (!password) throw new Error('缺少 --password')
+  if (password.length < 6) throw new Error('密码至少 6 位')
+  if (password.length > 128) throw new Error('密码最多 128 位')
+  const keepSessions = flags['keep-sessions'] === 'true'
+  const result = await withTransaction(async (conn) => {
+    const user = await findUser(conn, username)
+    const uid = Number(user.id)
+    await conn.query('UPDATE mh_users SET pass_hash = ? WHERE id = ?', [hashPassword(password), uid])
+    let sessionsCleared = 0
+    if (!keepSessions) {
+      const r = await conn.query('DELETE FROM mh_sessions WHERE user_id = ?', [uid])
+      sessionsCleared = Number((r[0] as { affectedRows?: number }).affectedRows || 0)
+    }
+    return { ok: true, user: username, userId: uid, sessionsCleared }
+  })
+  console.log(JSON.stringify(result))
+}
+
 async function main(): Promise<void> {
   const { cmd, flags } = parseArgs(process.argv.slice(2))
   if (!cmd || cmd === '--help' || cmd === '-h') {
-    console.log('用法: npm run admin -- <gen-codes|add-points|user> [options]')
+    console.log('用法: npm run admin -- <gen-codes|add-points|user|reset-password> [options]')
     console.log('  gen-codes  --points 600 --count 10 [--batch test] [--expires 2027-01-01]')
     console.log('  add-points --user alice --points 200 [--note "说明"]')
     console.log('  user       --user alice')
+    console.log('  reset-password --user alice --password 新密码 [--keep-sessions true]')
     return
   }
-  if (cmd !== 'gen-codes' && cmd !== 'add-points' && cmd !== 'user') {
+  if (cmd !== 'gen-codes' && cmd !== 'add-points' && cmd !== 'user' && cmd !== 'reset-password') {
     throw new Error(`未知命令: ${cmd}`)
   }
   // 管理命令前确保表结构存在
   await runMigrations((m) => console.error(m))
   if (cmd === 'gen-codes') await cmdGenCodes(flags)
   else if (cmd === 'add-points') await cmdAddPoints(flags)
-  else await cmdUser(flags)
+  else if (cmd === 'user') await cmdUser(flags)
+  else await cmdResetPassword(flags)
 }
 
 main()

@@ -130,6 +130,8 @@ npm run dev              # tsx watch src/index.ts → http://127.0.0.1:8888/heal
 # 生产：npm run build && npm start（或 pm2 start ecosystem.config.cjs）
 ```
 
+- 管理命令：`npm run admin -- user --user <名>`（查用户/积分）、`add-points`、`gen-codes`、**`reset-password --user <名> --password <新密码>`**（管理员重置密码：写入新的 scrypt 哈希并清掉该用户会话，需重新登录）
+
 `.env` 关键项：`PORT`、`DB_*`（`mysql2` 连接池已开启 `allowPublicKeyRetrieval` 以支持 MySQL 8 的 `caching_sha2_password`）、`UPSTREAM_BASE_URL` / `UPSTREAM_API_KEY` / `UPSTREAM_MODEL`、`UPLOAD_TOKEN`（更新源上传口令）、`UPDATE_DIR`、`PUBLIC_BASE_URL`。
 
 ### 桌面端（仓库根目录）
