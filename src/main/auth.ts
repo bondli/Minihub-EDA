@@ -1,6 +1,6 @@
 // 用途：云端账户：通过 Minihub 服务器的 /v1/auth/*（注册/登录/自动登录/登出）；token 存本机 session.json。
 // 密码只在注册/登录时发给服务器做校验，服务器用 scrypt + salt 存哈希；本机不保存密码。
-import { ipcMain } from 'electron'
+import { BrowserWindow, ipcMain } from 'electron'
 import { promises as fs } from 'fs'
 import { join } from 'path'
 import { dataDir } from './dataDir'
@@ -44,15 +44,35 @@ export async function currentToken(): Promise<string> {
   return s ? s.token : ''
 }
 
+class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
 function apiError(status: number, body: string): Error {
   try {
     const j = JSON.parse(body) as { detail?: unknown; error?: { message?: string } }
     const d = j.detail ?? j.error?.message
-    if (typeof d === 'string' && d) return new Error(d)
+    if (typeof d === 'string' && d) return new ApiError(status, d)
   } catch {
     /* ignore */
   }
-  return new Error('账号服务错误（HTTP ' + status + '）')
+  return new ApiError(status, '账号服务错误（HTTP ' + status + '）')
+}
+
+/** 登录态失效：清掉本机 session.json，并通知所有窗口回到登录页。 */
+export async function notifyUnauthorized(): Promise<void> {
+  await clearSession()
+  for (const w of BrowserWindow.getAllWindows()) {
+    try {
+      w.webContents.send('auth:expired')
+    } catch {
+      /* 窗口已销毁 */
+    }
+  }
 }
 
 async function callApi(method: string, path: string, body?: unknown, token?: string): Promise<unknown> {
@@ -91,8 +111,7 @@ export function registerAuthIpc(): void {
       }
       return s.user
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e)
-      if (msg.includes('HTTP 401')) {
+      if (e instanceof ApiError && e.status === 401) {
         await clearSession()
         return null
       }

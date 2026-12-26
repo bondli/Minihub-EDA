@@ -1,6 +1,6 @@
 // 用途：项目存储 IPC（云端，仅云端）：列表(含统计/预览)/新建/加载/保存/重命名/删除；项目数据存服务器 MySQL（每账号每项目一行），不读写本机项目目录。
 import { ipcMain } from 'electron'
-import { AUTH_BASE, currentToken } from './auth'
+import { AUTH_BASE, currentToken, notifyUnauthorized } from './auth'
 
 export interface ProjectSummary {
   id: string
@@ -53,6 +53,7 @@ async function api(method: string, path: string, body?: unknown): Promise<unknow
   }
   const text = await res.text()
   if (!res.ok) {
+    if (res.status === 401) await notifyUnauthorized()
     let detail = ''
     try {
       const j = JSON.parse(text) as { detail?: unknown }

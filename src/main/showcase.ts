@@ -2,7 +2,7 @@
 import { dialog, ipcMain } from 'electron'
 import { promises as fs } from 'fs'
 import { join } from 'path'
-import { AUTH_BASE, currentToken } from './auth'
+import { AUTH_BASE, currentToken, notifyUnauthorized } from './auth'
 import { dataDir } from './dataDir'
 
 async function showApi(method: string, path: string, body?: unknown): Promise<unknown> {
@@ -21,6 +21,7 @@ async function showApi(method: string, path: string, body?: unknown): Promise<un
   }
   const text = await res.text()
   if (!res.ok) {
+    if (res.status === 401) await notifyUnauthorized()
     let detail = ''
     try {
       const j = JSON.parse(text) as { detail?: unknown }

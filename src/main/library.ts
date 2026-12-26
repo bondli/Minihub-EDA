@@ -1,6 +1,6 @@
 // 用途：云端元件库：用户自定义元件存服务器（/v1/library，每账号一份）；本机 localStorage 只作缓存兜底。
 import { ipcMain } from 'electron'
-import { AUTH_BASE, currentToken } from './auth'
+import { AUTH_BASE, currentToken, notifyUnauthorized } from './auth'
 
 async function libApi(method: string, path: string, body?: unknown): Promise<unknown> {
   const token = await currentToken()
@@ -18,6 +18,7 @@ async function libApi(method: string, path: string, body?: unknown): Promise<unk
   }
   const text = await res.text()
   if (!res.ok) {
+    if (res.status === 401) await notifyUnauthorized()
     let detail = ''
     try {
       const j = JSON.parse(text) as { detail?: unknown }

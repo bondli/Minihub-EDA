@@ -1,6 +1,6 @@
 // 用途：积分 IPC：转发到服务器 /v1/points/*（带登录 token）。
 import { ipcMain } from 'electron'
-import { AUTH_BASE, currentToken } from './auth'
+import { AUTH_BASE, currentToken, notifyUnauthorized } from './auth'
 
 async function pointsApi(method: string, path: string, body?: unknown): Promise<unknown> {
   const token = await currentToken()
@@ -18,6 +18,7 @@ async function pointsApi(method: string, path: string, body?: unknown): Promise<
   }
   const text = await res.text()
   if (!res.ok) {
+    if (res.status === 401) await notifyUnauthorized()
     let detail = ''
     try {
       const j = JSON.parse(text) as { detail?: unknown }

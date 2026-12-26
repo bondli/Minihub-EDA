@@ -57,7 +57,14 @@ const api: MinihubAPI = {
     token: () => invoke('auth:token'),
     serverBase: () => invoke('auth:server-base'),
     changeName: (name) => invoke('auth:change-name', name),
-    changePassword: (oldPassword, newPassword) => invoke('auth:change-password', oldPassword, newPassword)
+    changePassword: (oldPassword, newPassword) => invoke('auth:change-password', oldPassword, newPassword),
+    onExpired: (cb) => {
+      const listener = (): void => cb()
+      ipcRenderer.on('auth:expired', listener)
+      return () => {
+        ipcRenderer.removeListener('auth:expired', listener)
+      }
+    }
   },
   points: {
     me: () => invoke('points:me'),

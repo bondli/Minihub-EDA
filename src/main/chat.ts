@@ -1,6 +1,6 @@
 // 用途：云端聊天记录：按项目 id 独立保存/读取/清空（服务器 /v1/chats/{projectId}，带用户登录 token）。
 import { ipcMain } from 'electron'
-import { AUTH_BASE, currentToken } from './auth'
+import { AUTH_BASE, currentToken, notifyUnauthorized } from './auth'
 
 async function chatApi(method: string, path: string, body?: unknown): Promise<unknown> {
   const token = await currentToken()
@@ -18,6 +18,7 @@ async function chatApi(method: string, path: string, body?: unknown): Promise<un
   }
   const text = await res.text()
   if (!res.ok) {
+    if (res.status === 401) await notifyUnauthorized()
     let detail = ''
     try {
       const j = JSON.parse(text) as { detail?: unknown }

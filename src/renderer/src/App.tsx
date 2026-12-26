@@ -71,6 +71,13 @@ export default function App(): JSX.Element {
       .catch(() => setUser(null))
   }, [])
 
+  useEffect(() => {
+    return window.minihub.auth.onExpired(() => {
+      setUser(null)
+      setView({ kind: 'home' })
+    })
+  }, [])
+
   if (user === undefined) {
     return <div className="app-splash">Minihub EDA</div>
   }

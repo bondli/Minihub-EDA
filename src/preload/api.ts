@@ -79,6 +79,8 @@ export interface MinihubAPI {
     serverBase(): Promise<string>
     changeName(name: string): Promise<AuthUser>
     changePassword(oldPassword: string, newPassword: string): Promise<boolean>
+    /** 主进程发现登录态失效（401）时触发；返回取消订阅函数 */
+    onExpired(cb: () => void): () => void
   }
   points: {
     me(): Promise<PointsMe>
