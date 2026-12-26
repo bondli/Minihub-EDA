@@ -25,6 +25,10 @@ export interface InferredPart {
   lib: LibraryComponent
   /** 组成该元件的原始焊盘下标（RawPad 数组） */
   padIdx: number[]
+  /** 已知的引脚网络（飞针测试文件提供时才有）：引脚号 → 网络名 */
+  nets?: Record<string, string>
+  /** 已知的位号（飞针测试文件提供时才有） */
+  ref?: string
 }
 
 export interface GerberInferenceResult {
@@ -72,7 +76,7 @@ function hashStr(s: string): string {
   return (h >>> 0).toString(36)
 }
 
-interface SilkIsland {
+export interface SilkIsland {
   strokes: SilkStroke[]
   box: Box
 }

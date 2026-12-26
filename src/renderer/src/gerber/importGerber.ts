@@ -5,7 +5,8 @@ import type { OpenedFile } from '@/types/ipc'
 import { newDocument, instantiateFootprint } from '@/store/pcbStore'
 import { uid } from '@/lib/geo'
 import { parseGerber274X, parseExcellon, looksLikeDrill, looksLikeGerber, type ParsedGerber, type GerberAperture } from './parse'
-import { inferGerberParts, type RawPad, type SilkStroke } from './importComponents'
+import { inferGerberParts, type RawPad, type SilkStroke, type GerberInferenceResult } from './importComponents'
+import { parseFlyingProbe, inferFromFlyingProbe, type FlyingProbeData } from './flyingProbe'
 
 export type GerberLayerRole = 'top' | 'bottom' | 'silkscreen' | 'outline' | 'ignore'
 
@@ -27,6 +28,8 @@ export interface GerberImportResult {
   footprintCount: number
   /** 识别为过孔的数量 */
   viaCount: number
+  /** 其中按 FlyingProbeTesting.json 真值生成（位号/引脚号/网络准确）的元件数 */
+  probeParts: number
 }
 
 const EPS = 0.002
@@ -252,8 +255,13 @@ export function buildPcbFromGerber(name: string, files: ImportedFile[]): GerberI
   let drillCount = 0
   const rawPads: RawPad[] = []
   const silk: Record<'top' | 'bottom', SilkStroke[]> = { top: [], bottom: [] }
+  let probeData: FlyingProbeData | null = null
 
   for (const f of files) {
+    if (f.kind === 'unknown' && /FlyingProbeTesting\.json$/i.test(f.name)) {
+      probeData = parseFlyingProbe(f.content) ?? probeData
+      continue
+    }
     if (f.kind === 'drill') {
       drillFileCount++
       const holes = parseExcellon(f.content)
@@ -286,15 +294,27 @@ export function buildPcbFromGerber(name: string, files: ImportedFile[]): GerberI
   }
   doc.outline = outline
 
-  // 反推元件：焊盘 + 钻孔 + 丝印 → 封装；识别不了的焊盘保留为原来的铜区
-  const inf = inferGerberParts({ pads: rawPads, silk, drills: doc.drills })
+  // 反推元件：zip 里有 EasyEDA 的 FlyingProbeTesting.json 时优先用它（位号/层/引脚/焊盘/网络都是真值），
+  // 否则只用焊盘 + 钻孔 + 丝印做几何推测；识别不了的焊盘保留为原来的铜区
+  const probeInf = probeData ? inferFromFlyingProbe({ data: probeData, pads: rawPads, silk, drills: doc.drills }) : null
+  const inf: GerberInferenceResult = probeInf ?? inferGerberParts({ pads: rawPads, silk, drills: doc.drills })
   const counters = new Map<string, number>()
   for (const part of inf.parts) {
-    const prefix = part.lib.refPrefix || 'U'
-    const next = (counters.get(prefix) ?? 0) + 1
-    counters.set(prefix, next)
-    const fp = instantiateFootprint(part.lib, part.origin.x, part.origin.y, 0, prefix + next)
+    let ref = part.ref
+    if (!ref) {
+      const prefix = part.lib.refPrefix || 'U'
+      const next = (counters.get(prefix) ?? 0) + 1
+      counters.set(prefix, next)
+      ref = prefix + next
+    }
+    const fp = instantiateFootprint(part.lib, part.origin.x, part.origin.y, 0, ref)
     if (part.side === 'bottom') fp.side = 'bottom'
+    if (part.nets) {
+      for (const pad of fp.pads) {
+        const net = part.nets[pad.pin ?? '']
+        if (net) pad.net = net
+      }
+    }
     doc.footprints.push(fp)
   }
   for (const v of inf.vias) {
@@ -343,6 +363,7 @@ export function buildPcbFromGerber(name: string, files: ImportedFile[]): GerberI
     silkscreenSkipped: false,
     components: inf.components,
     footprintCount: doc.footprints.length,
-    viaCount: inf.vias.length
+    viaCount: inf.vias.length,
+    probeParts: probeInf ? probeInf.namedParts : 0
   }
 }

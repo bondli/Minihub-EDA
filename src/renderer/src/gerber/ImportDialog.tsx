@@ -20,6 +20,8 @@ export interface GerberImportInfo {
   /** 是否成功同步到云端个人元件库 */
   cloudOk: boolean
   error?: string
+  /** 其中按 FlyingProbeTesting.json（飞针测试文件）真值还原的元件数 */
+  probeParts?: number
 }
 
 interface ImportDialogProps {
@@ -80,7 +82,8 @@ export default function ImportDialog({ onDone, onClose }: ImportDialogProps): JS
           footprints: res.footprintCount,
           components: res.components.length,
           cloudOk,
-          error: libErr
+          error: libErr,
+          probeParts: res.probeParts
         }
       })
       setBusy(false)
@@ -105,7 +108,7 @@ export default function ImportDialog({ onDone, onClose }: ImportDialogProps): JS
         <DialogHeader>
           <DialogTitle>导入 Gerber</DialogTitle>
           <DialogDescription>
-            选择 Gerber 文件、钻孔文件或含它们的 ZIP 压缩包，自动识别图层并转为可编辑 PCB。导入时会检查是否包含钻孔表（钻孔文件），并从焊盘、钻孔和丝印反推元件封装，自动加入你的个人自定义元件库。
+            选择 Gerber 文件、钻孔文件或含它们的 ZIP 压缩包，自动识别图层并转为可编辑 PCB。ZIP 里带 EasyEDA 的 FlyingProbeTesting.json（飞针测试文件）时，位号、层、引脚号、焊盘和网络都直接取文件里的真值；没有该文件时按焊盘、钻孔、丝印几何反推。识别出的封装会自动加入你的个人自定义元件库。
           </DialogDescription>
         </DialogHeader>
 
@@ -146,6 +149,8 @@ export default function ImportDialog({ onDone, onClose }: ImportDialogProps): JS
                       <td className='px-2.5 py-2'>
                         {f.kind === 'drill' ? (
                           <Badge>自动识别为钻孔</Badge>
+                        ) : /FlyingProbeTesting\.json$/i.test(f.name) ? (
+                          <Badge>飞针真值文件</Badge>
                         ) : (
                           <Select value={f.role} onValueChange={(v) => setRole(i, v as GerberLayerRole)}>
                             <SelectTrigger className='h-7 w-[140px] text-xs'><SelectValue /></SelectTrigger>
@@ -181,7 +186,11 @@ export default function ImportDialog({ onDone, onClose }: ImportDialogProps): JS
               <Alert variant={result.info.cloudOk ? 'success' : 'warning'}>
                 <CheckCircle2 />
                 <span>
-                  已识别 {result.info.footprints} 个元件（{result.info.components} 种封装），
+                  已识别 {result.info.footprints} 个元件（{result.info.components} 种封装）
+                  {result.info.probeParts
+                    ? '，其中 ' + result.info.probeParts + ' 个按飞针文件还原了位号/引脚/网络'
+                    : ''}
+                  ，
                   {result.info.cloudOk
                     ? '并已加入你的个人自定义元件库。'
                     : '但云端同步失败：' + (result.info.error || '未知错误') + '（已保存在本机元件库缓存，联网后重启可重试）。'}
@@ -194,7 +203,13 @@ export default function ImportDialog({ onDone, onClose }: ImportDialogProps): JS
               </Alert>
             )}
             <div className='text-[11.5px] leading-relaxed text-muted-foreground'>
-              Gerber 不含位号与器件参数：位号（R1/U1…）、封装名与引脚号都是按焊盘、钻孔、丝印位置推测的，进入编辑器后可在属性面板里改成实际值。
+              {result.info.probeParts
+                ? '飞针文件（FlyingProbeTesting.json）给出了元件的位号、所在层、坐标、引脚号、焊盘尺寸与网络名，这些直接采用；丝印按元件外框就近归属。'
+                : 'Gerber 本身不含位号与器件参数：位号（R1/U1…）、封装名与引脚号都是按焊盘、钻孔、丝印位置推测的。'}
+              {result.info.probeParts && result.info.probeParts < result.info.footprints
+                ? ' 没有真值的其余元件仍是几何推测。'
+                : ''}
+              器件类型（电阻/电容/集成电路等）按位号前缀推测，位号值与封装名进入编辑器后可在属性面板里修改。
             </div>
             <div className='flex flex-wrap items-center justify-end gap-2'>
               <Button variant='outline' onClick={() => { setResult(null); setFiles(null); setBusy(false) }}><RefreshCw />重新选择</Button>
