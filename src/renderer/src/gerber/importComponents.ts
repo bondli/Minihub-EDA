@@ -156,9 +156,33 @@ function clusterLines(plist: RawPad[], axis: 'x' | 'y'): Line[] {
   return lines
 }
 
+type Run = { horizontal: boolean; items: number[]; pitch: number }
+
+function closeSize(a: number, b: number): boolean {
+  return Math.abs(a - b) <= Math.max(a, b) * 0.2 + 0.08
+}
+
+function sizeClose(a: RawPad, b: RawPad): boolean {
+  return closeSize(a.w, b.w) && closeSize(a.h, b.h)
+}
+
 function samePad(a: RawPad, b: RawPad): boolean {
-  if (a.shape !== b.shape) return false
-  return Math.abs(a.w - b.w) <= Math.max(a.w, b.w) * 0.2 + 0.08 && Math.abs(a.h - b.h) <= Math.max(a.h, b.h) * 0.2 + 0.08
+  return a.shape === b.shape && sizeClose(a, b)
+}
+
+/** 接近正方形（圆盘 / 方盘）：排针的第 1 脚常是方盘，其余是圆盘，形状不同但同属一种焊盘。 */
+function squareIsh(p: RawPad): boolean {
+  return Math.abs(p.w - p.h) <= Math.max(p.w, p.h) * 0.12 + 0.05
+}
+
+function padAlike(a: RawPad, b: RawPad): boolean {
+  if (samePad(a, b)) return true
+  return sizeClose(a, b) && squareIsh(a) && squareIsh(b)
+}
+
+/** 考虑旋转 90° 后尺寸一致（QFP/QFN 的侧边焊盘与上下排焊盘朝向相差 90°）。 */
+function sameSizeRot(a: RawPad, b: RawPad): boolean {
+  return sizeClose(a, b) || (closeSize(a.w, b.h) && closeSize(a.h, b.w))
 }
 
 function boxGap(a: Box, b: Box): number {
@@ -167,8 +191,53 @@ function boxGap(a: Box, b: Box): number {
   return Math.hypot(dx, dy)
 }
 
+function pitchClose(a: number, b: number): boolean {
+  return Math.abs(a - b) <= Math.max(a, b) * 0.12 + 0.03
+}
+
+/** 把一条直线上的焊盘切成「等距连续段」：相邻焊盘形状尺寸相近且间距保持一致才留在同一段。一整行常混着多个元件的焊盘，按整行配对会把真实芯片（TSSOP / SOIC）拆成一颗颗假电阻。 */
+function lineRuns(plist: RawPad[], lines: Line[], horizontal: boolean): Run[] {
+  const out: Run[] = []
+  const coord = (i: number): number => (horizontal ? plist[i].x : plist[i].y)
+  for (const line of lines) {
+    let cur: number[] = []
+    const flush = (): void => {
+      if (cur.length >= 2) {
+        const pitch = (coord(cur[cur.length - 1]) - coord(cur[0])) / (cur.length - 1)
+        out.push({ horizontal, items: cur, pitch })
+      }
+      cur = []
+    }
+    for (const i of line.items) {
+      if (cur.length === 0) {
+        cur = [i]
+        continue
+      }
+      const prev = cur[cur.length - 1]
+      const gap = coord(i) - coord(prev)
+      if (gap < 0.05 || !padAlike(plist[i], plist[prev])) {
+        flush()
+        cur = [i]
+        continue
+      }
+      if (cur.length === 1) {
+        cur.push(i)
+        continue
+      }
+      const pitch = (coord(prev) - coord(cur[0])) / (cur.length - 1)
+      if (Math.abs(gap - pitch) <= Math.max(0.03, pitch * 0.08)) cur.push(i)
+      else {
+        flush()
+        cur = [i]
+      }
+    }
+    flush()
+  }
+  return out
+}
+
 /**
- * 只按焊盘几何聚类，不依赖丝印（真实 Gerber 的电阻丝印常被拆成左右两个括号，每个只靠近一个焊盘，拿丝印圈组会把一颗电阻拆成两半）。
+ * 只按焊盘几何聚类（不看丝印分组：真实 Gerber 的电阻丝印常拆成左右两个括号，每个只靠近一个焊盘，拿丝印圈组会把一颗电阻拆成两半）。
  * 顺序：四边引脚封装 → 双排 IC / 排针 → SOT（3+2、2+1）→ 均匀单排排针 → 两两配对（电阻/电容/电感/二极管/晶振）→ 单焊盘测试点。
  */
 function clusterPads(plist: RawPad[], drilled: boolean[], islands: SilkIsland[]): number[][] {
@@ -180,158 +249,155 @@ function clusterPads(plist: RawPad[], drilled: boolean[], islands: SilkIsland[])
   }
   const X = (i: number): number => plist[i].x
   const Y = (i: number): number => plist[i].y
+  const allFree = (items: number[]): boolean => items.every((i) => !used.has(i))
   const rows = clusterLines(plist, 'y')
   const cols = clusterLines(plist, 'x')
-  const free = (items: number[]): number[] => items.filter((i) => !used.has(i))
+  const hRuns = lineRuns(plist, rows, true)
+  const vRuns = lineRuns(plist, cols, false)
 
-  // 1) 四边引脚封装（QFP/QFN）：先找左右两列等数、等距、对齐的引脚排，再看两列之间上下各有一整排等距引脚（支持板上同时有其它元件）
-  for (let ci = 0; ci < cols.length; ci++) {
-    for (let cj = ci + 1; cj < cols.length; cj++) {
-      const L = cols[ci]
-      const R = cols[cj]
+  // 1) 四边引脚封装（QFP/QFN）：两条等数、对齐、等距的竖列；再由上、下两条等长的横排封口
+  for (let li = 0; li < vRuns.length; li++) {
+    for (let ri = li + 1; ri < vRuns.length; ri++) {
+      const L = vRuns[li]
+      const R = vRuns[ri]
       const N = L.items.length
       if (N < 3 || R.items.length !== N) continue
-      if (!L.items.every((i) => !used.has(i)) || !R.items.every((i) => !used.has(i))) continue
-      const ysL = L.items.map(Y)
-      const ysR = R.items.map(Y)
-      if (!ysL.every((v, k) => Math.abs(v - ysR[k]) <= 0.25)) continue
-      const pSide = uniformPitch(ysL)
-      if (pSide === null) continue
-      const gap = R.pos - L.pos
+      if (!allFree(L.items) || !allFree(R.items)) continue
+      if (!pitchClose(L.pitch, R.pitch)) continue
+      const pSide = (L.pitch + R.pitch) / 2
+      const yL = L.items.map(Y)
+      const yR = R.items.map(Y)
+      if (!yL.every((v, k) => Math.abs(v - yR[k]) <= 0.25)) continue
+      const lx = X(L.items[0])
+      const rx = X(R.items[0])
+      const gap = rx - lx
       if (gap < pSide * (N - 1) + 0.5) continue
-      const insideLines: Line[] = []
-      for (let i = 0; i < plist.length; i++) {
-        if (used.has(i)) continue
-        if (X(i) <= L.pos + 0.25 || X(i) >= R.pos - 0.25) continue
-        const ln = insideLines.find((l) => Math.abs(l.pos - Y(i)) <= 0.25)
-        if (ln) ln.items.push(i)
-        else insideLines.push({ pos: Y(i), items: [i] })
-      }
-      insideLines.sort((a, b) => a.pos - b.pos)
-      const topRow = insideLines.find((l) => l.pos < ysL[0] - 0.3 && l.items.length === N)
-      const botRow = [...insideLines].reverse().find((l) => l.pos > ysL[N - 1] + 0.3 && l.items.length === N)
-      if (!topRow || !botRow) continue
-      const xsT = topRow.items.map(X).sort((a, b) => a - b)
-      const xsB = botRow.items.map(X).sort((a, b) => a - b)
-      const pT = uniformPitch(xsT)
-      const pB = uniformPitch(xsB)
-      if (pT === null || pB === null) continue
-      if (Math.abs(pT - pSide) > Math.max(pT, pSide) * 0.12 + 0.03) continue
-      if (Math.abs(pB - pSide) > Math.max(pB, pSide) * 0.12 + 0.03) continue
-      if (!xsT.every((v, k) => Math.abs(v - xsB[k]) <= 0.25)) continue
-      if (xsT[0] < L.pos - 0.25 || xsT[N - 1] > R.pos + 0.25) continue
-      const idxs = [...L.items, ...R.items, ...topRow.items, ...botRow.items].sort((a, b) => a - b)
-      take(idxs)
+      const top = hRuns.find(
+        (r) =>
+          allFree(r.items) &&
+          r.items.length === N &&
+          pitchClose(r.pitch, pSide) &&
+          Y(r.items[0]) < yL[0] - 0.3 &&
+          X(r.items[0]) >= lx - 0.25 &&
+          X(r.items[N - 1]) <= rx + 0.25 &&
+          sameSizeRot(plist[r.items[0]], plist[L.items[0]])
+      )
+      const bot = [...hRuns].reverse().find(
+        (r) =>
+          allFree(r.items) &&
+          r.items.length === N &&
+          pitchClose(r.pitch, pSide) &&
+          Y(r.items[0]) > yL[N - 1] + 0.3 &&
+          X(r.items[0]) >= lx - 0.25 &&
+          X(r.items[N - 1]) <= rx + 0.25 &&
+          sameSizeRot(plist[r.items[0]], plist[L.items[0]])
+      )
+      if (!top || !bot || top === bot) continue
+      if (!top.items.every((i, k) => Math.abs(X(i) - X(bot.items[k])) <= 0.25)) continue
+      take([...L.items, ...R.items, ...top.items, ...bot.items])
     }
   }
 
-  // 2) 双排同数、x 对齐、等距 → SOIC/SOP/TSSOP/SOT-23-6/2×N 排针
-  for (let a = 0; a < rows.length; a++) {
-    for (let b = a + 1; b < rows.length; b++) {
-      const A = free(rows[a].items)
-      const B = free(rows[b].items)
-      if (A.length < 2 || A.length !== B.length) continue
-      if (!A.every((ia, k) => Math.abs(X(ia) - X(B[k])) <= 0.3)) continue
-      const pA = uniformPitch(A.map(X))
-      const pB = uniformPitch(B.map(X))
-      if (pA === null || pB === null || Math.abs(pA - pB) > Math.max(pA, pB) * 0.12 + 0.03) continue
-      if (pA < 0.35 || pA > 6.0) continue
-      if (A.length === 2 && pA > 1.5) continue // 两个焊盘的“排”交给配对（电阻等）
-      const dy = rows[b].pos - rows[a].pos
-      if (dy < 0.6 || dy > 30) continue
-      if (!A.every((i) => samePad(plist[i], plist[B[A.indexOf(i)]]))) continue
-      take([...B, ...A])
+  // 2) 双排 / 双列 IC（SOIC / SOP / TSSOP / SOT-23-6 / 2×N 排针）：两段等长等距的连续段对齐配对
+  const pairRuns = (runs: Run[]): void => {
+    for (let a = 0; a < runs.length; a++) {
+      for (let b = a + 1; b < runs.length; b++) {
+        const A = runs[a]
+        const B = runs[b]
+        const N = A.items.length
+        if (N < 3 || B.items.length !== N) continue
+        if (!allFree(A.items) || !allFree(B.items)) continue
+        if (!pitchClose(A.pitch, B.pitch)) continue
+        const p = (A.pitch + B.pitch) / 2
+        if (p < 0.35 || p > 6.0) continue
+        const cA = A.items.map(A.horizontal ? X : Y)
+        const cB = B.items.map(A.horizontal ? X : Y)
+        if (!cA.every((v, k) => Math.abs(v - cB[k]) <= 0.3)) continue
+        const sep = Math.abs(A.horizontal ? Y(A.items[0]) - Y(B.items[0]) : X(A.items[0]) - X(B.items[0]))
+        if (sep < 0.6 || sep > 30) continue
+        if (!A.items.every((i, k) => samePad(plist[i], plist[B.items[k]]))) continue
+        take([...A.items, ...B.items])
+      }
     }
   }
+  pairRuns(hRuns)
+  pairRuns(vRuns)
 
   // 3) SOT-23-5 类：一排比另一排多一个、交错半个间距（3+2 / 5+4…）
-  for (let a = 0; a < rows.length; a++) {
-    for (let b = 0; b < rows.length; b++) {
-      if (a === b) continue
-      const A = free(rows[a].items)
-      const B = free(rows[b].items)
-      if (B.length < 2 || A.length !== B.length + 1) continue
-      const pA = uniformPitch(A.map(X))
-      const pB = uniformPitch(B.map(X))
-      if (pA === null || pB === null) continue
+  for (const A of hRuns) {
+    for (const B of hRuns) {
+      if (A === B) continue
+      if (!allFree(A.items) || !allFree(B.items)) continue
+      if (B.items.length < 2 || A.items.length !== B.items.length + 1) continue
+      const pA = A.pitch
+      const pB = B.pitch
       if (pA < 0.35 || pA > 1.5) continue
-      // 少一个的那排间距更大：SOT-23-5 是 3 个 @0.95 + 2 个 @1.9（对齐外侧两脚）；也接受落在相邻两脚中点的情况
-      const expectB = (pA * (A.length - 1)) / (B.length - 1)
+      const expectB = (pA * (A.items.length - 1)) / (B.items.length - 1)
       if (Math.abs(pB - expectB) > expectB * 0.18 + 0.03) continue
-      const dy = Math.abs(rows[b].pos - rows[a].pos)
+      const dy = Math.abs(Y(A.items[0]) - Y(B.items[0]))
       if (dy < 1.0 || dy > 4.0) continue
       const onGrid = (ib: number): boolean =>
-        A.some(
+        A.items.some(
           (ia, k) =>
             Math.abs(X(ib) - X(ia)) <= 0.25 ||
-            (k + 1 < A.length && Math.abs(X(ib) - (X(A[k]) + X(A[k + 1])) / 2) <= 0.25)
+            (k + 1 < A.items.length && Math.abs(X(ib) - (X(A.items[k]) + X(A.items[k + 1])) / 2) <= 0.25)
         )
-      const alignedRow = B.every(onGrid)
-      const sized = A.every((ia) => samePad(plist[ia], plist[B[0]]))
-      if (!alignedRow || !sized) continue
-      take([...A, ...B])
+      if (!B.items.every(onGrid)) continue
+      if (!A.items.every((ia) => samePad(plist[ia], plist[B.items[0]]))) continue
+      take([...A.items, ...B.items])
     }
   }
 
-  // 4) SOT-23 / SOT-323 类：同排 2 个等大焊盘 + 对面正中 1 个焊盘 → 三极管
+  // 4) SOT-23 / SOT-323 类：同排 2 个等大焊盘（一段 2 连段）+ 对面正中 1 个焊盘 → 三极管
   // 这个形状单靠焊盘和「一个横放电阻 + 一个竖放电阻」分不开，要求有丝印同时覆盖其中至少两个焊盘（三极管外框）才合并，否则留给配对
   const inIsland = (isl: SilkIsland, t: number): boolean => {
     const p = plist[t]
     const e = 0.35
     return p.x >= isl.box.x0 - e && p.x <= isl.box.x1 + e && p.y >= isl.box.y0 - e && p.y <= isl.box.y1 + e
   }
-  for (let i = 0; i < plist.length; i++) {
-    if (used.has(i)) continue
-    for (let j = i + 1; j < plist.length; j++) {
-      if (used.has(j)) continue
-      const p = plist[i]
-      const q = plist[j]
-      if (Math.abs(p.y - q.y) > 0.25 || !samePad(p, q)) continue
-      const d = Math.abs(p.x - q.x)
-      if (d < 1.4 || d > 2.4) continue
-      const mx = (p.x + q.x) / 2
-      const my = (p.y + q.y) / 2
-      let k = -1
-      for (let t = 0; t < plist.length; t++) {
-        if (t === i || t === j || used.has(t)) continue
-        const r = plist[t]
-        if (!samePad(r, p)) continue
-        if (Math.abs(r.x - mx) > 0.3) continue
-        if (Math.abs(r.y - my) < 1.0 || Math.abs(r.y - my) > 3.4) continue
-        k = t
-        break
-      }
-      if (k >= 0) {
-        const framed = islands.some((isl) => [i, j, k].filter((t) => inIsland(isl, t)).length >= 2)
-        if (!framed) continue
-        take([i, j, k])
-        break
-      }
+  for (const run of hRuns) {
+    if (run.items.length !== 2 || !allFree(run.items)) continue
+    const i = run.items[0]
+    const j = run.items[1]
+    const p = plist[i]
+    const q = plist[j]
+    if (!samePad(p, q)) continue
+    const d = Math.abs(p.x - q.x)
+    if (d < 1.4 || d > 2.4) continue
+    const mx = (p.x + q.x) / 2
+    const my = (p.y + q.y) / 2
+    let k = -1
+    for (let t = 0; t < plist.length; t++) {
+      if (t === i || t === j || used.has(t)) continue
+      const r = plist[t]
+      if (!samePad(r, p)) continue
+      if (Math.abs(r.x - mx) > 0.3) continue
+      if (Math.abs(r.y - my) < 1.0 || Math.abs(r.y - my) > 3.4) continue
+      k = t
+      break
+    }
+    if (k < 0) continue
+    const framed = islands.some((isl) => [i, j, k].filter((t) => inIsland(isl, t)).length >= 2)
+    if (!framed) continue
+    take([i, j, k])
+  }
+
+  // 5) 均匀单排/单列（≥3）：有钻孔（排针 / 直插）或间距 ≥2.2mm（排针）才当排针；SMD 小间距的一排留给两两配对
+  const headerRuns = (runs: Run[]): void => {
+    for (const run of runs) {
+      if (run.items.length < 3 || !allFree(run.items)) continue
+      const p = run.pitch
+      if (p < 1.0 || p > 6.0) continue
+      const tht = run.items.every((i) => drilled[i])
+      if (!tht && p < 2.2) continue
+      take([...run.items])
     }
   }
-
-  // 5) 均匀单排（≥3 个）：有钻孔（排针 / 直插）或间距 ≥2.2mm（排针）才当排针；SMD 小间距的一排留给配对（一排 0603/0805 电阻）
-  const linesAndAxes: { line: Line; vertical: boolean }[] = [
-    ...rows.map((line) => ({ line, vertical: false })),
-    ...cols.map((line) => ({ line, vertical: true }))
-  ]
-  for (const { line, vertical } of linesAndAxes) {
-    const rest = free(line.items)
-    if (rest.length < 3) continue
-    const pitch = uniformPitch(rest.map((i) => (vertical ? Y(i) : X(i))))
-    if (pitch === null || pitch < 1.0 || pitch > 6.0) continue
-    const tht = rest.every((i) => drilled[i])
-    if (!tht && pitch < 2.2) continue
-    take(rest)
-  }
+  headerRuns(hRuns)
+  headerRuns(vRuns)
 
   // 6) 两两配对：同排/同列、等大、间距 0.55~7mm（0603 约 1.8、0805 约 2.0、1206 约 3.2）
-  interface PairCand {
-    i: number
-    j: number
-    score: number
-  }
-  const cand: PairCand[] = []
+  const cand: { i: number; j: number; score: number }[] = []
   for (let i = 0; i < plist.length; i++) {
     if (used.has(i)) continue
     for (let j = i + 1; j < plist.length; j++) {
@@ -345,10 +411,11 @@ function clusterPads(plist: RawPad[], drilled: boolean[], islands: SilkIsland[])
       const d = Math.hypot(p.x - q.x, p.y - q.y)
       if (d < 0.55 || d > 7.0) continue
       const sizeDiff = Math.abs(p.w - q.w) + Math.abs(p.h - q.h)
-      cand.push({ i, j, score: d + sizeDiff * 2 })
+      // 分数量化到 0.01mm，避免浮点误差打乱等距一排的配对顺序；并列时从左到右
+      cand.push({ i, j, score: Math.round((d + sizeDiff * 2) * 100) / 100 })
     }
   }
-  cand.sort((a, b) => a.score - b.score)
+  cand.sort((a, b) => a.score - b.score || a.i - b.i || a.j - b.j)
   for (const c of cand) {
     if (used.has(c.i) || used.has(c.j)) continue
     take([c.i, c.j])
@@ -358,6 +425,7 @@ function clusterPads(plist: RawPad[], drilled: boolean[], islands: SilkIsland[])
   for (let i = 0; i < plist.length; i++) if (!used.has(i)) take([i])
   return out
 }
+
 /** 引脚编号顺序：按行（y）从上到下，行内 x 升序；偶数行反向（两排芯片逆时针蛇形编号）。 */
 function orderPins(pts: Point[]): number[] {
   const idx = pts.map((_, i) => i)
