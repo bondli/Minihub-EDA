@@ -86,7 +86,8 @@ const api: MinihubAPI = {
     follow: (userId) => invoke('showcase:follow', userId),
     unfollow: (userId) => invoke('showcase:unfollow', userId),
     followingList: () => invoke('showcase:following'),
-    userProfile: (userId) => invoke('showcase:user', userId)
+    userProfile: (userId) => invoke('showcase:user', userId),
+    mine: () => invoke('showcase:mine')
   },
   library: {
     get: () => invoke('library:get'),

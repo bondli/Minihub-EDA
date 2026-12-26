@@ -68,6 +68,12 @@
 - **粒子动效**（`components/ParticleBurst.tsx` + `home.css`）：点赞成功 → 爱心粒子扩散上浮；激励成功 → 金币/光点迸发 + 光环 + 光晕（纯 CSS 动画，播完自动消失）
 - 数据表：`mh_pub_likes(project_id,user_id)`、`mh_pub_tips`（migration `006_showcase_likes_tips.sql`）；接口 `POST /v1/showcase/:id/like`、`POST /v1/showcase/:id/tip`
 
+### 广场「个人项目管理」与浏览数
+- 推荐页右上角「发布项目」左侧的「**个人项目管理**」按钮 → 列出我发布到广场的全部项目
+- 顶部 4 个汇总卡：总浏览数 / 总点赞数 / 总激励数 / 激励到账积分；每个项目显示缩略图、名称、描述、发布日期、Gerber 数、下载权限，以及 `浏览 N`、`点赞 N`、`激励 N 次`、`到账 N 积分` 徽章，可「查看」或「删除」
+- 浏览数口径：**其他登录用户打开项目详情**才计 1 次；**作者本人查看不计**；**同一用户对同一项目每天最多计 1 次**（`mh_pub_views` 主键 `(project_id, viewer_id, day)` 去重 + `INSERT IGNORE`）；详情页元信息显示「N 次浏览」
+- 接口：`GET /v1/showcase/mine`（我的发布，含统计）；列表 / 用户主页 / 详情响应均带 `views`；migration `007_showcase_views.sql`（`mh_pub_projects.views`、`mh_pub_views`）
+
 ### 内置 Agent（PCB 助手）
 - 编辑器顶栏 ✦ 打开，停靠右侧：流式回复、工具调用卡片（运行中 / 完成 / 失败）、设计检查（DRC）结果卡片
 - **每轮自动注入【当前 PCB 快照】**（板名、板框、铜层与当前层、网格、数量、规则、元件速览、网络、选中）→ 先看清再动手

@@ -51,7 +51,8 @@ function showcaseOut(r: RowDataPacket, uid: number): Record<string, unknown> {
     liked: Boolean(Number(r.liked || 0)),
     likeCount: Number(r.like_count || 0),
     tipCount: Number(r.tip_count || 0),
-    tipTotal: Number(r.tip_total || 0)
+    tipTotal: Number(r.tip_total || 0),
+    views: Number(r.views || 0)
   }
 }
 
@@ -71,11 +72,23 @@ async function followersCount(userId: number): Promise<number> {
   return Number(rows[0]?.n || 0)
 }
 
+// 浏览量：作者本人查看不计；同一浏览者对同一项目每天只计 1 次（mh_pub_views 主键去重）。返回本次是否计数。
+async function recordView(projectId: number, ownerId: number, viewerId: number): Promise<boolean> {
+  if (ownerId === viewerId) return false
+  const ins = await execute(
+    'INSERT IGNORE INTO mh_pub_views (project_id, viewer_id, day, created_at) VALUES (?,?,UTC_DATE(),?)',
+    [projectId, viewerId, nowUtcSql()]
+  )
+  if (Number(ins.affectedRows || 0) <= 0) return false
+  await execute('UPDATE mh_pub_projects SET views = views + 1 WHERE id = ?', [projectId])
+  return true
+}
+
 router.get('/', async (req, res, next) => {
   try {
     const uid = uidOf(req)
     const rows = await query<RowDataPacket[]>(
-      `SELECT p.id, p.user_id, COALESCE(u.username, p.author) AS author, p.name, p.description, p.tags, p.preview, p.allow_download, p.created_at, p.updated_at,
+      `SELECT p.id, p.user_id, COALESCE(u.username, p.author) AS author, p.name, p.description, p.tags, p.preview, p.allow_download, p.created_at, p.updated_at, p.views,
         (SELECT COUNT(*) FROM mh_pub_gerbers g WHERE g.project_id = p.id) AS gerber_count,
         EXISTS(SELECT 1 FROM mh_pub_follows f WHERE f.follower_id = ? AND f.followee_id = p.user_id) AS following,
         (SELECT COUNT(*) FROM mh_pub_likes l WHERE l.project_id = p.id) AS like_count,
@@ -119,6 +132,27 @@ router.get('/following', async (req, res, next) => {
   }
 })
 
+// 个人项目管理：当前用户发布到广场的全部项目（含浏览数 / 点赞数 / 激励数 / 激励到账积分）
+router.get('/mine', async (req, res, next) => {
+  try {
+    const uid = uidOf(req)
+    const rows = await query<RowDataPacket[]>(
+      `SELECT p.id, p.user_id, COALESCE(u.username, p.author) AS author, p.name, p.description, p.tags, p.preview, p.allow_download, p.created_at, p.updated_at, p.views,
+        (SELECT COUNT(*) FROM mh_pub_gerbers g WHERE g.project_id = p.id) AS gerber_count,
+        (SELECT COUNT(*) FROM mh_pub_likes l WHERE l.project_id = p.id) AS like_count,
+        EXISTS(SELECT 1 FROM mh_pub_likes l WHERE l.project_id = p.id AND l.user_id = ?) AS liked,
+        (SELECT COUNT(*) FROM mh_pub_tips t WHERE t.project_id = p.id) AS tip_count,
+        (SELECT COALESCE(SUM(t.net), 0) FROM mh_pub_tips t WHERE t.project_id = p.id) AS tip_total
+       FROM mh_pub_projects p LEFT JOIN mh_users u ON u.id = p.user_id
+       WHERE p.user_id = ? ORDER BY p.updated_at DESC`,
+      [uid, uid]
+    )
+    res.json({ projects: rows.map((r) => showcaseOut(r, uid)) })
+  } catch (e) {
+    next(e)
+  }
+})
+
 // 某个用户的公开主页：资料 + 他发布的全部项目
 router.get('/users/:userId', async (req, res, next) => {
   try {
@@ -134,7 +168,7 @@ router.get('/users/:userId', async (req, res, next) => {
     )
     if (!users[0]) throw new ApiError(404, '用户不存在')
     const rows = await query<RowDataPacket[]>(
-      `SELECT p.id, p.user_id, COALESCE(u.username, p.author) AS author, p.name, p.description, p.tags, p.preview, p.allow_download, p.created_at, p.updated_at,
+      `SELECT p.id, p.user_id, COALESCE(u.username, p.author) AS author, p.name, p.description, p.tags, p.preview, p.allow_download, p.created_at, p.updated_at, p.views,
         (SELECT COUNT(*) FROM mh_pub_gerbers g WHERE g.project_id = p.id) AS gerber_count,
         EXISTS(SELECT 1 FROM mh_pub_follows f WHERE f.follower_id = ? AND f.followee_id = p.user_id) AS following,
         (SELECT COUNT(*) FROM mh_pub_likes l WHERE l.project_id = p.id) AS like_count,
@@ -282,6 +316,12 @@ router.get('/:itemId', async (req, res, next) => {
     )
     const r = rows[0]
     if (!r) throw new ApiError(404, '项目不存在')
+    let counted = false
+    try {
+      counted = await recordView(itemId, Number(r.user_id), uid)
+    } catch {
+      /* 浏览量统计失败不影响查看项目 */
+    }
     const gs = await query<RowDataPacket[]>('SELECT id, name, size FROM mh_pub_gerbers WHERE project_id = ? ORDER BY id', [itemId])
     res.json({
       id: Number(r.id),
@@ -302,7 +342,8 @@ router.get('/:itemId', async (req, res, next) => {
       liked: Boolean(Number(r.liked || 0)),
       likeCount: Number(r.like_count || 0),
       tipCount: Number(r.tip_count || 0),
-      tipTotal: Number(r.tip_total || 0)
+      tipTotal: Number(r.tip_total || 0),
+      views: Number(r.views || 0) + (counted ? 1 : 0)
     })
   } catch (e) {
     next(e)

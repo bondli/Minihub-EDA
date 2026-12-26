@@ -19,7 +19,7 @@ import { Alert } from '@/components/ui/alert'
 import ConfirmDialog from '@/components/ui/confirm-dialog'
 import ParticleBurst from '@/components/ParticleBurst'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Compass, Plus, Search, ArrowLeft, Upload, FileText, Trash2, X, Eye, CircleUser, Lock, Download, AlertTriangle, UserPlus, UserCheck, Users, Heart, Gift, Box } from 'lucide-react'
+import { Compass, Plus, Search, ArrowLeft, Upload, FileText, Trash2, X, Eye, CircleUser, Lock, Download, AlertTriangle, UserPlus, UserCheck, Users, Heart, Gift, Box, FolderKanban, TrendingUp } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 function fmtDate(ts: number): string {
@@ -615,6 +615,7 @@ function DetailView({
                   <span>更新于 {fmtDate(d.updatedAt)}</span>
                   <span>{d.gerbers.length} 个 Gerber</span>
                   <span>{d.allowDownload ? '允许下载 Gerber' : '仅作者可下载 Gerber'}</span>
+                  <span className='flex items-center gap-1'><Eye className='h-3.5 w-3.5' />{d.views ?? 0} 次浏览</span>
                 </div>
               </div>
               <div className='flex shrink-0 items-center gap-2'>
@@ -878,7 +879,138 @@ function UserProfileView({
   )
 }
 
-type ExploreNav = { kind: 'detail'; id: number } | { kind: 'user'; id: number }
+function StatBlock({ icon, label, value, hint }: { icon: ReactNode; label: string; value: ReactNode; hint?: string }): JSX.Element {
+  return (
+    <Card className='px-4 py-3'>
+      <div className='flex items-center gap-1.5 text-[11.5px] text-muted-foreground'>{icon}{label}</div>
+      <div className='mt-1 text-[20px] font-semibold leading-tight'>{value}</div>
+      {hint && <div className='mt-0.5 text-[11px] text-muted-foreground'>{hint}</div>}
+    </Card>
+  )
+}
+
+// 个人项目管理：我发布到广场的全部项目 + 浏览数 / 点赞数 / 激励数（激励到账为作者实收积分）
+function MyProjectsView({ onBack, onOpenProject }: { onBack: () => void; onOpenProject: (id: number) => void }): JSX.Element {
+  const [projects, setProjects] = useState<ShowcaseItem[]>([])
+  const [loading, setLoading] = useState(true)
+  const [err, setErr] = useState('')
+  const [delTarget, setDelTarget] = useState<ShowcaseItem | null>(null)
+  const [deleting, setDeleting] = useState(false)
+
+  const load = useCallback(async (): Promise<void> => {
+    setLoading(true)
+    setErr('')
+    try {
+      const r = await window.minihub.showcase.mine()
+      setProjects(r.projects ?? [])
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const totals = useMemo(
+    () =>
+      projects.reduce(
+        (a, p) => ({
+          views: a.views + (p.views ?? 0),
+          likes: a.likes + (p.likeCount ?? 0),
+          tips: a.tips + (p.tipCount ?? 0),
+          income: a.income + (p.tipTotal ?? 0)
+        }),
+        { views: 0, likes: 0, tips: 0, income: 0 }
+      ),
+    [projects]
+  )
+
+  const removeProject = async (): Promise<void> => {
+    const target = delTarget
+    setDelTarget(null)
+    if (!target || deleting) return
+    setDeleting(true)
+    setErr('')
+    try {
+      await window.minihub.showcase.remove(target.id)
+      setProjects((prev) => prev.filter((p) => p.id !== target.id))
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  return (
+    <div>
+      <Button variant='ghost' size='sm' className='-ml-2 mb-3' onClick={onBack}><ArrowLeft />返回推荐列表</Button>
+      <div className='mb-4'>
+        <div className='flex items-center gap-2 text-base font-semibold'><FolderKanban className='h-4 w-4 text-primary' />个人项目管理</div>
+        <div className='mt-0.5 text-[12px] text-muted-foreground'>你发布到广场的全部项目（{projects.length} 个）· 浏览数只统计其他用户打开详情，同一用户每天对同一项目计 1 次</div>
+      </div>
+      {err && <Alert variant='destructive' className='mb-3 cursor-pointer' onClick={() => setErr('')}><AlertTriangle /><span>{err}</span></Alert>}
+      <div className='mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4'>
+        <StatBlock icon={<Eye className='h-3.5 w-3.5' />} label='总浏览数' value={totals.views} />
+        <StatBlock icon={<Heart className='h-3.5 w-3.5' />} label='总点赞数' value={totals.likes} />
+        <StatBlock icon={<Gift className='h-3.5 w-3.5' />} label='总激励数' value={totals.tips} />
+        <StatBlock icon={<TrendingUp className='h-3.5 w-3.5' />} label='激励到账' value={totals.income + ' 积分'} />
+      </div>
+      {loading ? (
+        <div className='py-10 text-center text-xs text-muted-foreground'>加载中…</div>
+      ) : projects.length === 0 ? (
+        <div className='flex h-[40vh] items-center justify-center text-[13px] text-muted-foreground'>你还没有发布过项目 —— 返回推荐页点右上角「发布项目」发第一个吧</div>
+      ) : (
+        <div className='grid gap-3'>
+          {projects.map((p) => (
+            <Card key={p.id} className='p-0'>
+              <div className='flex items-start gap-3 px-4 py-3.5'>
+                {p.preview && (
+                  <button type='button' title={'查看 ' + p.name} className='shrink-0 cursor-pointer rounded-lg border-0 bg-transparent p-0' onClick={() => onOpenProject(p.id)}>
+                    <ThumbSvg preview={p.preview} />
+                  </button>
+                )}
+                <div className='min-w-0 flex-1'>
+                  <button type='button' className='block cursor-pointer truncate border-0 bg-transparent p-0 text-left text-[15px] font-semibold leading-tight text-primary hover:underline' onClick={() => onOpenProject(p.id)}>{p.name}</button>
+                  {p.description && <p className='mt-1 line-clamp-2 whitespace-pre-wrap text-[12.5px] text-muted-foreground'>{p.description}</p>}
+                  <div className='mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-muted-foreground'>
+                    <span>发布 {fmtDate(p.createdAt)}</span>
+                    <span>更新 {fmtDate(p.updatedAt)}</span>
+                    <span>{p.gerberCount} 个 Gerber</span>
+                    <span>{p.allowDownload ? '允许下载 Gerber' : '仅自己可下载 Gerber'}</span>
+                  </div>
+                  <div className='mt-2.5 flex flex-wrap items-center gap-2 text-[12px]'>
+                    <span className='inline-flex items-center gap-1 rounded-md bg-[color:var(--chip-bg)] px-2 py-1' title='其他用户打开项目详情的次数（作者本人不计，同一用户每天计 1 次）'><Eye className='h-3.5 w-3.5 text-primary' />浏览 <b className='font-semibold'>{p.views ?? 0}</b></span>
+                    <span className='inline-flex items-center gap-1 rounded-md bg-[color:var(--chip-bg)] px-2 py-1' title='收到的点赞总数'><Heart className='h-3.5 w-3.5 text-[#f43f5e]' />点赞 <b className='font-semibold'>{p.likeCount ?? 0}</b></span>
+                    <span className='inline-flex items-center gap-1 rounded-md bg-[color:var(--chip-bg)] px-2 py-1' title='收到的激励次数（每次读者花 15 积分，作者到账 9 积分）'><Gift className='h-3.5 w-3.5 text-primary' />激励 <b className='font-semibold'>{p.tipCount ?? 0}</b> 次</span>
+                    <span className='inline-flex items-center gap-1 rounded-md bg-[color:var(--chip-bg)] px-2 py-1' title='激励到账积分（每次到账 9 积分，已扣除平台手续费 6）'><TrendingUp className='h-3.5 w-3.5 text-primary' />到账 <b className='font-semibold'>{p.tipTotal ?? 0}</b> 积分</span>
+                  </div>
+                </div>
+                <div className='flex shrink-0 flex-col items-end gap-2'>
+                  <Button size='sm' variant='outline' className='h-7 px-2.5 text-xs' onClick={() => onOpenProject(p.id)}><Eye className='h-3.5 w-3.5' />查看</Button>
+                  <Button size='sm' variant='outline' className='h-7 px-2.5 text-xs text-destructive' disabled={deleting} onClick={() => setDelTarget(p)}><Trash2 className='h-3.5 w-3.5' />删除</Button>
+                </div>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+      <ConfirmDialog
+        open={!!delTarget}
+        onOpenChange={(o) => { if (!o) setDelTarget(null) }}
+        title={'删除发布「' + (delTarget?.name || '') + '」'}
+        description='从广场删除这个发布？此操作不可恢复（云端项目不受影响）。'
+        confirmText='删除'
+        destructive
+        onConfirm={() => void removeProject()}
+      />
+    </div>
+  )
+}
+
+type ExploreNav = { kind: 'detail'; id: number } | { kind: 'user'; id: number } | { kind: 'mine' }
 
 export default function ExploreView(): JSX.Element {
   const [items, setItems] = useState<ShowcaseItem[]>([])
@@ -992,7 +1124,7 @@ export default function ExploreView(): JSX.Element {
       <DetailView
         id={current.id}
         onBack={goBack}
-        backLabel={stack.length > 1 && stack[stack.length - 2].kind === 'user' ? '返回 TA 的主页' : '返回推荐列表'}
+        backLabel={stack.length > 1 && stack[stack.length - 2].kind === 'user' ? '返回 TA 的主页' : stack.length > 1 && stack[stack.length - 2].kind === 'mine' ? '返回个人项目管理' : '返回推荐列表'}
         onRemoved={() => void refresh()}
         onOpenUser={(uid) => pushView({ kind: 'user', id: uid })}
         onToggleFollow={handleToggleFollow}
@@ -1012,6 +1144,9 @@ export default function ExploreView(): JSX.Element {
       />
     )
   }
+  if (current?.kind === 'mine') {
+    return <MyProjectsView onBack={goBack} onOpenProject={(id) => pushView({ kind: 'detail', id })} />
+  }
 
   return (
     <div>
@@ -1025,6 +1160,7 @@ export default function ExploreView(): JSX.Element {
           <Search className='pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground' />
           <Input className='h-8 pl-8 text-xs' placeholder='搜索项目 / 作者 / 标签' value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
+        <Button size='sm' variant='outline' onClick={() => pushView({ kind: 'mine' })} title='查看我发布过的所有项目：浏览数、点赞数、激励数'><FolderKanban />个人项目管理</Button>
         <Button size='sm' onClick={() => setPublishOpen(true)}><Plus />发布项目</Button>
       </div>
 

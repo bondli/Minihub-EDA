@@ -118,7 +118,7 @@ SSE 事件：`run_started`、`text_delta`、`thinking_delta`、`tool_start`、`t
 | 积分 | `GET /v1/points/me`、`GET /v1/points/ledger`、`GET /v1/points/packages`，`POST /v1/points/checkin`、`POST /v1/points/redeem` |
 | 项目 | `GET/POST /v1/projects`、`GET/PUT /v1/projects/:pid/board|sch`、`POST /v1/projects/:pid/rename`、`DELETE /v1/projects/:pid` |
 | 聊天 | `GET/PUT/DELETE /v1/chats/:projectId`、`GET /v1/chats` |
-| 广场 | `GET/POST /v1/showcase`、`GET/DELETE /v1/showcase/:id`、`GET /v1/showcase/:id/gerbers/:gid` |
+| 广场 | `GET/POST /v1/showcase`、`GET /v1/showcase/mine`（我的发布 + 浏览/点赞/激励统计）、`GET/DELETE /v1/showcase/:id`、`GET /v1/showcase/:id/gerbers/:gid`、`POST /v1/showcase/:id/like|tip`、关注 `POST/DELETE /v1/showcase/users/:id/follow` |
 | 元件库 | `GET/PUT /v1/library` |
 | 运维 | `GET /`、`GET /health`、`GET /v1/models`、`GET /v1/app-update`、`POST /v1/admin/upload`（原始流上传） |
 

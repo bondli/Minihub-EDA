@@ -108,6 +108,7 @@ export interface MinihubAPI {
     unfollow(userId: number): Promise<{ following: boolean; followers: number }>
     followingList(): Promise<{ users: ShowcaseAuthor[] }>
     userProfile(userId: number): Promise<ShowcaseUserProfile>
+    mine(): Promise<ShowcaseListResult>
   }
   library: {
     get(): Promise<unknown[]>
@@ -213,6 +214,7 @@ export interface ShowcaseItem {
   likeCount?: number
   tipCount?: number
   tipTotal?: number
+  views: number
 }
 
 export interface ShowcaseListResult {
@@ -253,6 +255,7 @@ export interface ShowcaseDetail {
   likeCount?: number
   tipCount?: number
   tipTotal?: number
+  views: number
 }
 
 export interface ShowcasePublishPayload {

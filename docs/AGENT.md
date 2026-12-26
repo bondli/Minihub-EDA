@@ -140,3 +140,10 @@ Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器�
 - `agent/host.ts`：新增 `checkpoint/rollback`（深拷贝文档回滚整轮修改）、`getUiState`、`selectIds`、`setActiveLayer`；EditorView 提供 restoreDoc/selectIds/setActiveLayer/getUiState。
 - `AgentPanel.tsx`：流式气泡 + 光标；工具卡片状态（运行中/完成/失败，失败高亮）；**停止**按钮（abort）；📋 计划模式切换；↩ 撤销本轮修改；⚙ 设置不变。
 - 服务端 `server/`：旧版 `/v1/chat/completions` 保留 OpenAI 兼容 SSE 透传与 token 扣费（`src/routes/legacyChat.ts`）；新版服务端 Agent 入口 `POST /v1/agent/run` 使用 pi-agent-core 在服务端执行 EDA 工具与 Skills（`src/routes/agent.ts`、`src/agent/`），SSE 关闭 `X-Accel-Buffering`，并返回最终板子、UI actions 与 usage。桌面端内置模型切换到新接口属于后续阶段，当前仍通过旧接口执行本地工具循环。
+
+## 广场个人项目管理 + 浏览数（migration 007）
+
+- 服务端 `server/src/routes/showcase.ts`：`showcaseOut()` 增加 `views`；新增 `recordView(projectId, ownerId, viewerId)`（作者本人返回 false；`INSERT IGNORE INTO mh_pub_views(project_id, viewer_id, day, created_at) VALUES (?,?,UTC_DATE(),?)` 命中新行才 `UPDATE mh_pub_projects SET views = views + 1`）；`GET /v1/showcase/mine` 返回当前用户全部发布（含 like_count/tip_count/tip_total/views）；列表、用户主页、详情的 SELECT 增加 `views`，详情内调用 `recordView` 并在响应里 `views = db.views + (本次计数 ? 1 : 0)`（失败不影响查看）。
+- 数据库 `server/migrations/007_showcase_views.sql`：`mh_pub_projects.views INT NOT NULL DEFAULT 0`；`mh_pub_views(project_id, viewer_id, day DATE, created_at, PRIMARY KEY(project_id, viewer_id, day))`。
+- 客户端：主进程 `showcase:mine` IPC → 预加载 `window.minihub.showcase.mine()`；`ShowcaseItem/ShowcaseDetail` 增加 `views: number`；`ExploreView.tsx` 新增 `ExploreNav` 的 `mine`、`MyProjectsView`（4 个汇总卡 + 每项统计徽章 + 查看/删除）、推荐页头部「个人项目管理」按钮、详情返回文案「返回个人项目管理」、详情元信息「N 次浏览」。
+- 浏览数口径：他人打开详情、同一用户每天同一项目计 1 次、作者自己不计。线上部署：ECS `/root/Minihub-EDA`（pm2 `minihub-agent`，node v20.19.5，origin 为 SSH 的 git@github.com:bondli/Minihub-EDA.git）`git fetch/reset` → `server/` 内 `npm ci && npm run build && node dist/cli/migrate.js` → `pm2 restart minihub-agent --update-env`。
