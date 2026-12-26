@@ -24,6 +24,7 @@
 - 只读成员：编辑器顶部出现只读提示条，PCB / 原理图改动被拦截（服务端 `PUT board/sch` 也返回 403），仍可查看、缩放、导出、看 DRC；服务端还会拦截只读成员的保存
 - 接口：`POST /v1/projects/join`、`GET/POST /v1/projects/:pid/collab`、`PATCH|DELETE /v1/projects/:pid/members/:userId`；列表 `GET /v1/projects` 返回 `role / collab / teamCode / ownerName / memberCount`；服务端 Agent `/v1/agent/run` 也允许成员访问协作项目
 - 数据：`mh_projects` 新增 `collab / team_code`，新表 `mh_project_members`（migration `005_project_collab.sql`）；`pid` 加唯一索引
+- 排序规则修复：migration `009_project_members_collation.sql` 把 `mh_project_members` 自动对齐到 `mh_projects.pid` 的 collation（老库两表 `utf8mb4_general_ci` vs `utf8mb4_unicode_ci` 不一致时，协作关联查询会 500）
 - 说明：多人同时改同一块板是「后保存覆盖先保存」（非实时协同编辑）；切回私有会清空成员并让团队码失效
 
 ### 首页 / 项目管理
