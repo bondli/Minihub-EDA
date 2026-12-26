@@ -11,6 +11,10 @@
 - [scripts/publish-update.mjs](scripts/publish-update.mjs)：更新包上传脚本
 - [docs/SERVER_TS_DESIGN.md](docs/SERVER_TS_DESIGN.md)：服务端设计文档
 
+> **线上实际部署（核对于 2026-12-26）**：ECS `43.137.13.146` 上 pm2 进程 `minihub-agent` 的实际 `exec cwd` 是 `/root/Minihub-EDA/server`，入口 `/root/Minihub-EDA/server/dist/index.js`（node v20.19.5）；`/root/Minihub-EDA` 是 git 克隆（origin `git@github.com:bondli/Minihub-EDA.git`，SSH key 可用）。`/opt/minihub-agent/` 下实际只有 `releases/`（更新包与 `app-update.json`）。
+>
+> 线上更新流程（在 `/root/Minihub-EDA` 执行）：`git fetch origin master && git reset --hard origin/master` → `cd server && npm ci && npm run build && node dist/cli/migrate.js` → `pm2 restart minihub-agent --update-env` → `curl -s http://127.0.0.1:8888/health`。`.env` 不在 git 里，reset 不会覆盖它。
+>
 ## 1. 线上目录与进程
 
 | 项目 | 说明 |
