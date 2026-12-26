@@ -325,7 +325,7 @@ export default function SettingsDialog({ open, onOpenChange, theme, onThemeChang
                 <SettingsSection title='检查更新' description='优先从自建更新源检查，也可打开发布页（GitHub：bondli/Minihub-EDA）手动下载'>
                   <div className='grid gap-2'>
                     <div className='flex flex-wrap items-center gap-3 text-[13px]'>
-                      <span>当前版本 v{upd ? upd.current : '0.3.1'}</span>
+                      <span>当前版本 v{upd ? upd.current : '0.3.2'}</span>
                       <Button variant='outline' size='sm' disabled={checking} onClick={() => void checkUpd()}>
                         <RefreshCw className={checking ? 'animate-spin' : ''} />
                         {checking ? '检查中…' : '检查更新'}

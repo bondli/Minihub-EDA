@@ -1,7 +1,7 @@
 // 用途：一键发版脚本：改版本号 → tsc + electron-vite build → electron-builder 打包 → 压便携 zip → publish-update.mjs 上传到自己的更新源 → git 提交并推送 → gh 发布 GitHub Release。
 // 用法：双击 发布更新.cmd，或命令行：node scripts/release.mjs --version 0.2.3 --notes "更新说明"
 // 前置条件：已安装 GitHub CLI（gh）并执行 gh auth login。
-import { readFileSync, writeFileSync, existsSync, rmSync } from 'fs'
+import { readFileSync, writeFileSync, existsSync, rmSync, mkdirSync } from 'fs'
 import { spawnSync, execFileSync } from 'child_process'
 import { createInterface } from 'readline'
 import path from 'path'
@@ -105,8 +105,15 @@ const ebEnv = {}
 const ebCache = path.resolve(root, '..', 'tools', 'eb-cache')
 if (existsSync(ebCache)) ebEnv.ELECTRON_BUILDER_CACHE = ebCache
 ebEnv.ELECTRON_BUILDER_BINARIES_MIRROR = 'https://npmmirror.com/mirrors/electron-builder-binaries/'
-// 使用系统临时目录；改用自定义 TEMP 会导致 NSIS 生成卸载器时报临时文件写入错误
+// 系统临时目录偶尔会让 NSIS 的 !tempfile 失败（Unable to create temporary file），
+// 这里改用每次打包新建的独立临时目录，打包结束即清理
+const nsisTmp = path.join(root, 'dist', '.nsis-tmp')
+rmSync(nsisTmp, { recursive: true, force: true })
+mkdirSync(nsisTmp, { recursive: true })
+ebEnv.TEMP = nsisTmp
+ebEnv.TMP = nsisTmp
 run('node_modules\\.bin\\electron-builder.cmd', ['--win', '--publish', 'never'], { env: ebEnv })
+rmSync(nsisTmp, { recursive: true, force: true })
 
 // 4) 便携 zip
 const setupName = 'Minihub EDA Setup ' + ver + '.exe'
