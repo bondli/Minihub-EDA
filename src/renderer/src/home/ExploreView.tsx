@@ -183,13 +183,22 @@ function ShowcaseCard({
   onOpen,
   onOpenUser,
   onToggleFollow,
-  followBusy
+  followBusy,
+  onLike,
+  likeBusy,
+  onTip,
+  tipBusy
 }: {
   p: ShowcaseItem
   onOpen: () => void
   onOpenUser?: (userId: number) => void
   onToggleFollow: (userId: number, currentlyFollowing: boolean) => Promise<FollowChangeResult>
   followBusy: number | null
+  /** 列表卡片上直接点赞（不点进详情）；传了才显示按钮 */
+  onLike?: () => void
+  likeBusy?: boolean
+  onTip?: () => void
+  tipBusy?: boolean
 }): JSX.Element {
   return (
     <Card className='group cursor-pointer p-0 transition-all duration-200 hover:border-primary hover:shadow-lg' onClick={onOpen}>
@@ -231,6 +240,34 @@ function ShowcaseCard({
             {(p.tipCount ?? 0) > 0 && <span className='flex items-center gap-1'><Gift className='h-3.5 w-3.5' />{p.tipCount} 次激励</span>}
             <span>更新于 {fmtDate(p.updatedAt)}</span>
           </div>
+          {(onLike || onTip) && (
+            <div className='mt-2.5 flex flex-wrap items-center gap-1.5' onClick={(e) => e.stopPropagation()}>
+              {onLike && (
+                <Button
+                  size='sm'
+                  variant={p.liked ? 'default' : 'outline'}
+                  className={cn('h-7 gap-1 px-2.5 text-xs', p.liked && 'border-transparent bg-[#f43f5e] text-white hover:bg-[#e11d48] hover:brightness-100')}
+                  disabled={likeBusy}
+                  onClick={onLike}
+                  title={p.liked ? '取消点赞' : '点赞'}
+                >
+                  <Heart className={cn('h-3.5 w-3.5', p.liked && 'fill-current')} />{p.liked ? '已点赞' : '点赞'} · {p.likeCount ?? 0}
+                </Button>
+              )}
+              {onTip && (
+                <Button
+                  size='sm'
+                  variant='outline'
+                  className='h-7 gap-1 px-2.5 text-xs'
+                  disabled={tipBusy}
+                  onClick={onTip}
+                  title='激励作者：花 15 积分，平台手续费 6，作者到账 9'
+                >
+                  <Gift className='h-3.5 w-3.5' />{tipBusy ? '处理中…' : '激励 · 15 积分'}
+                </Button>
+              )}
+            </div>
+          )}
         </div>
         {(p.preview || !p.mine) && (
           <div className='flex shrink-0 flex-col items-end gap-2'>
@@ -842,6 +879,10 @@ export default function ExploreView(): JSX.Element {
   const [stack, setStack] = useState<ExploreNav[]>([])
   const [publishOpen, setPublishOpen] = useState(false)
   const [followBusy, setFollowBusy] = useState<number | null>(null)
+  const [likeBusy, setLikeBusy] = useState<number | null>(null)
+  const [tipBusyId, setTipBusyId] = useState<number | null>(null)
+  const [tipTarget, setTipTarget] = useState<ShowcaseItem | null>(null)
+  const [listFx, setListFx] = useState<{ key: number; kind: 'like' | 'tip' } | null>(null)
 
   const refresh = useCallback(async (): Promise<void> => {
     setLoading(true)
@@ -889,6 +930,38 @@ export default function ExploreView(): JSX.Element {
     },
     []
   )
+
+  // 列表卡片直接点赞（不进入详情）；成功点亮时放爱心粒子
+  const likeItem = async (it: ShowcaseItem): Promise<void> => {
+    if (likeBusy !== null) return
+    setLikeBusy(it.id)
+    setError('')
+    try {
+      const r = await window.minihub.showcase.like(it.id)
+      setItems((prev) => prev.map((x) => (x.id === it.id ? { ...x, liked: r.liked, likeCount: r.likeCount } : x)))
+      if (r.liked) setListFx({ key: Date.now(), kind: 'like' })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setLikeBusy(null)
+    }
+  }
+
+  const tipItem = async (it: ShowcaseItem): Promise<void> => {
+    setTipTarget(null)
+    if (tipBusyId !== null) return
+    setTipBusyId(it.id)
+    setError('')
+    try {
+      const r = await window.minihub.showcase.tip(it.id)
+      setItems((prev) => prev.map((x) => (x.id === it.id ? { ...x, tipCount: r.tipCount, tipTotal: r.tipTotal } : x)))
+      setListFx({ key: Date.now(), kind: 'tip' })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setTipBusyId(null)
+    }
+  }
 
   const pushView = (v: ExploreNav): void => setStack((prev) => [...prev, v])
   const goBack = (): void => {
@@ -979,10 +1052,24 @@ export default function ExploreView(): JSX.Element {
               onOpenUser={(uid) => pushView({ kind: 'user', id: uid })}
               onToggleFollow={handleToggleFollow}
               followBusy={followBusy}
+              onLike={() => void likeItem(p)}
+              likeBusy={likeBusy === p.id}
+              onTip={() => { if (p.mine) { setError('不能激励自己发布的项目'); return } setTipTarget(p) }}
+              tipBusy={tipBusyId === p.id}
             />
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        open={!!tipTarget}
+        onOpenChange={(o) => { if (!o) setTipTarget(null) }}
+        title={'激励「' + (tipTarget?.name || '') + '」'}
+        description={'将花费 15 积分：其中平台手续费 6 积分，9 积分转给作者。确认激励？'}
+        confirmText='确认激励'
+        onConfirm={() => { if (tipTarget) void tipItem(tipTarget) }}
+      />
+      {listFx && <ParticleBurst key={listFx.key} kind={listFx.kind} onDone={() => setListFx(null)} />}
 
       {publishOpen && (
         <PublishDialog

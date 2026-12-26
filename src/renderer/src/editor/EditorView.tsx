@@ -12,6 +12,7 @@ import type { SchComponent } from '@/types/sch'
 import { createAgentHost } from '@/agent/host'
 import { exportGerber } from '@/gerber/exportGerber'
 import EditorCanvas, { type Tool, type RouteMode } from './EditorCanvas'
+import Board3DView from './Board3DView'
 import LibraryPanel from './LibraryPanel'
 import LayersPanel from './LayersPanel'
 import PropertiesPanel from './PropertiesPanel'
@@ -24,7 +25,7 @@ import { Input } from '@/components/ui/input'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { ArrowLeft, ChevronDown, Download, Redo2, Save, Sparkles, Undo2, CheckCircle2, CircleDot, PanelLeftOpen, PanelRightOpen, Users, Copy, CircleUser, Trash2 } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Download, Redo2, Save, Sparkles, Undo2, CheckCircle2, CircleDot, PanelLeftOpen, PanelRightOpen, Users, Copy, CircleUser, Trash2, Box } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import '@/styles/editor.css'
 
@@ -110,6 +111,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
   const [status, setStatus] = useState('就绪')
   const [routing, setRouting] = useState(false)
   const [fitSignal, setFitSignal] = useState(0)
+  const [view3D, setView3D] = useState(false)
   const [collab, setCollab] = useState<CollabInfo | null>(null)
   const [collabOpen, setCollabOpen] = useState(false)
   const [collabBusy, setCollabBusy] = useState(false)
@@ -522,6 +524,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
         <div className="flex-1" />
         <Button variant='ghost' size='icon' title='撤销 (Ctrl+Z)' onClick={undo}><Undo2 /></Button>
         <Button variant='ghost' size='icon' title='重做 (Ctrl+Y)' onClick={redo}><Redo2 /></Button>
+        <Button variant={view3D ? 'default' : 'outline'} size='sm' className='h-7 gap-1.5 px-2.5 text-xs [&_svg]:h-3.5 [&_svg]:w-3.5' title={view3D ? '返回 2D 编辑器' : '3D 视图（立体预览，只读）'} onClick={() => setView3D((v) => !v)}><Box />{view3D ? '2D 编辑' : '3D 视图'}</Button>
         <Button variant='outline' size='sm' onClick={() => setExportOpen(true)}><Download />导出 Gerber<ChevronDown className='h-3.5 w-3.5 opacity-60' /></Button>
         <Button variant='ghost' size='sm' onClick={() => void saveNow()}><Save />保存</Button>
         {collabBtn}
@@ -756,6 +759,9 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
           )}
         </div>
         <div className="canvas-wrap">
+          {view3D ? (
+            <Board3DView doc={doc} theme={theme} />
+          ) : (
           <EditorCanvas
             doc={doc}
             dispatch={applyDispatch}
@@ -775,6 +781,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
             fitSignal={fitSignal}
             zoomRequest={zoomRequest}
           />
+          )}
         </div>
         <div className={cn('right-panel', rightCollapsed && 'is-collapsed')}>
           {rightCollapsed ? (
