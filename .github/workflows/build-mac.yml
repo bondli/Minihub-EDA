@@ -21,6 +21,8 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
+      - name: Install electron-builder 26 (Electron 44 helper-compatible)
+        run: npm install --no-save --no-package-lock --no-audit --no-fund electron-builder@26.18.0
       - name: Type check
         run: npx tsc --noEmit
       - name: Build out/
@@ -34,7 +36,7 @@ jobs:
           unzip -q -o electron-x64.zip -d .electron-dist-x64
           rm electron-x64.zip
       - name: Package macOS x64 (Intel)
-        run: npx electron-builder --mac --x64 --publish never -c.electronDist="$PWD/.electron-dist-x64"
+        run: npx electron-builder --mac --x64 --publish never --config.electronDist="$PWD/.electron-dist-x64"
       - name: List dist
         run: ls -la dist
       - name: Upload workflow artifacts
