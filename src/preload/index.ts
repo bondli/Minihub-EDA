@@ -35,7 +35,9 @@ const api: MinihubAPI = {
     setCollab: (id, enabled) => invoke('projects:set-collab', id, enabled),
     setMemberRole: (id, userId, role) => invoke('projects:set-member-role', id, userId, role),
     removeMember: (id, userId) => invoke('projects:remove-member', id, userId),
-    join: (code) => invoke('projects:join', code)
+    join: (code) => invoke('projects:join', code),
+    libraryGet: (id) => invoke('projects:library-get', id),
+    librarySave: (id, components) => invoke('projects:library-save', id, components)
   },
   dialog: {
     openFiles: () => invoke('dialog:open-files'),

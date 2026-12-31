@@ -3,7 +3,8 @@ import { useCallback, useEffect, useId, useState } from 'react'
 import type { PcbDocument } from '@/types/pcb'
 import type { SchDocument } from '@/types/sch'
 import type { ProjectSummary, AuthUser, UpdateInfo } from '@/types/ipc'
-import ImportDialog from '@/gerber/ImportDialog'
+import ImportDialog, { type GerberImportInfo } from '@/gerber/ImportDialog'
+import { saveProjectLibrary } from '@/library/custom'
 import ExploreView from './ExploreView'
 import PointsView from './PointsView'
 import logo from '@/assets/logo.png'
@@ -283,12 +284,17 @@ export default function HomeView({ theme, onThemeChange, bgStyle, onBgStyle, onO
     }
   }
 
-  const handleImportDone = async (name: string, doc: PcbDocument): Promise<void> => {
+  const handleImportDone = async (name: string, doc: PcbDocument, info: GerberImportInfo): Promise<void> => {
     setImportOpen(false)
     setBusy(true)
     try {
       const id = await window.minihub.projects.create(name)
       await window.minihub.projects.save(id, doc)
+      // 导入反推出的封装写入这个项目的项目元件库（团队共用），不再塞进个人元件库
+      if (info.componentDefs.length > 0) {
+        const saved = await saveProjectLibrary(id, info.componentDefs)
+        if (!saved.ok) throw new Error('项目已创建，但写入项目元件库失败：' + (saved.error || '未知错误'))
+      }
       const sch = await loadSch(id)
       onOpen(id, doc, sch)
     } catch (e) {
@@ -538,7 +544,7 @@ export default function HomeView({ theme, onThemeChange, bgStyle, onBgStyle, onO
 
       {newOpen && <NameModal title='新建项目' initial='' onConfirm={(n) => void createProject(n)} onClose={() => setNewOpen(false)} />}
       {renameTarget && <NameModal title='重命名项目' initial={renameTarget.name} onConfirm={(n) => void renameProject(n)} onClose={() => setRenameTarget(null)} />}
-      {importOpen && <ImportDialog onDone={(n, d) => void handleImportDone(n, d)} onClose={() => setImportOpen(false)} />}
+      {importOpen && <ImportDialog onDone={(n, d, info) => void handleImportDone(n, d, info)} onClose={() => setImportOpen(false)} />}
       <ConfirmDialog
         open={!!deleteTarget}
         onOpenChange={(o) => { if (!o) setDeleteTarget(null) }}

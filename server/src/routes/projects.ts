@@ -334,6 +334,37 @@ router.put('/:pid/sch', async (req, res, next) => {
   }
 })
 
+// 项目元件库（团队共用）：所有成员可读；所有者与可编辑成员可写，只读成员 403。
+router.get('/:pid/library', async (req, res, next) => {
+  try {
+    const acc = await accessOf(uidOf(req), String(req.params.pid))
+    if (!acc) throw new ApiError(404, '项目不存在')
+    const items = parseJsonSafe<unknown>(acc.row.library, [])
+    res.json({ components: Array.isArray(items) ? items : [] })
+  } catch (e) {
+    next(e)
+  }
+})
+
+router.put('/:pid/library', async (req, res, next) => {
+  try {
+    const uid = uidOf(req)
+    const pid = String(req.params.pid)
+    const body = (req.body || {}) as Record<string, unknown>
+    const comps = body.components
+    if (!Array.isArray(comps)) throw new ApiError(400, 'components 必须是数组')
+    const txt = JSON.stringify(comps)
+    if (charLen(txt) > 1024 * 1024) throw new ApiError(413, '项目元件库数据超过 1MB')
+    const acc = await accessOf(uid, pid)
+    if (!acc) throw new ApiError(404, '项目不存在')
+    if (acc.role === 'read') throw new ApiError(403, '你是只读成员，不能修改项目元件库')
+    await execute('UPDATE mh_projects SET library = ?, updated_at = ? WHERE pid = ?', [txt, nowUtcSql(), pid])
+    res.json({ ok: true })
+  } catch (e) {
+    next(e)
+  }
+})
+
 router.post('/:pid/rename', async (req, res, next) => {
   try {
     const uid = uidOf(req)

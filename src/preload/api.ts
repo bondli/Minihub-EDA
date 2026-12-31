@@ -57,6 +57,8 @@ export interface MinihubAPI {
     setMemberRole(id: string, userId: number, role: 'edit' | 'read'): Promise<CollabInfo>
     removeMember(id: string, userId: number): Promise<CollabInfo>
     join(code: string): Promise<{ id: string; name: string; role: string }>
+    libraryGet(id: string): Promise<unknown[]>
+    librarySave(id: string, components: unknown[]): Promise<boolean>
   }
   dialog: {
     openFiles(): Promise<OpenedFile[]>

@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import type { PcbDocument } from '@/types/pcb'
 import { classifyFiles, buildPcbFromGerber, type ImportedFile, type GerberLayerRole } from './importGerber'
-import { addCustomComponents } from '@/library/custom'
+import type { LibraryComponent } from '@/types/library'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -15,11 +15,10 @@ import { AlertTriangle, CheckCircle2, RefreshCw, Upload } from 'lucide-react'
 export interface GerberImportInfo {
   /** 识别并放到板上的元件数 */
   footprints: number
-  /** 反推出的封装种类数（写入个人自定义元件库） */
+  /** 反推出的封装种类数（写入本项目的项目元件库） */
   components: number
-  /** 是否成功同步到云端个人元件库 */
-  cloudOk: boolean
-  error?: string
+  /** 反推出的封装定义（由 HomeView 保存到新项目的项目元件库，团队共用） */
+  componentDefs: LibraryComponent[]
   /** 其中按 FlyingProbeTesting.json（飞针测试文件）真值还原的元件数 */
   probeParts?: number
 }
@@ -69,20 +68,12 @@ export default function ImportDialog({ onDone, onClose }: ImportDialogProps): JS
     try {
       const projName = name.trim() || 'Gerber 导入'
       const res = buildPcbFromGerber(projName, files)
-      let cloudOk = true
-      let libErr = ''
-      if (res.components.length > 0) {
-        const saved = await addCustomComponents(res.components)
-        cloudOk = saved.cloudOk
-        libErr = saved.error ?? ''
-      }
       setResult({
         doc: res.doc,
         info: {
           footprints: res.footprintCount,
           components: res.components.length,
-          cloudOk,
-          error: libErr,
+          componentDefs: res.components,
           probeParts: res.probeParts
         }
       })
@@ -108,7 +99,7 @@ export default function ImportDialog({ onDone, onClose }: ImportDialogProps): JS
         <DialogHeader>
           <DialogTitle>导入 Gerber</DialogTitle>
           <DialogDescription>
-            选择 Gerber 文件、钻孔文件或含它们的 ZIP 压缩包，自动识别图层并转为可编辑 PCB。ZIP 里带 EasyEDA 的 FlyingProbeTesting.json（飞针测试文件）时，位号、层、引脚号、焊盘和网络都直接取文件里的真值；没有该文件时按焊盘、钻孔、丝印几何反推。识别出的封装会自动加入你的个人自定义元件库。
+            选择 Gerber 文件、钻孔文件或含它们的 ZIP 压缩包，自动识别图层并转为可编辑 PCB。ZIP 里带 EasyEDA 的 FlyingProbeTesting.json（飞针测试文件）时，位号、层、引脚号、焊盘和网络都直接取文件里的真值；没有该文件时按焊盘、钻孔、丝印几何反推。识别出的封装会写入本项目的项目元件库（团队共用），不会改动你的个人元件库。
           </DialogDescription>
         </DialogHeader>
 
@@ -183,17 +174,14 @@ export default function ImportDialog({ onDone, onClose }: ImportDialogProps): JS
         {files && result && (
           <div className='grid gap-3'>
             {result.info.footprints > 0 ? (
-              <Alert variant={result.info.cloudOk ? 'success' : 'warning'}>
+              <Alert variant='success'>
                 <CheckCircle2 />
                 <span>
                   已识别 {result.info.footprints} 个元件（{result.info.components} 种封装）
                   {result.info.probeParts
                     ? '，其中 ' + result.info.probeParts + ' 个按飞针文件还原了位号/引脚/网络'
                     : ''}
-                  ，
-                  {result.info.cloudOk
-                    ? '并已加入你的个人自定义元件库。'
-                    : '但云端同步失败：' + (result.info.error || '未知错误') + '（已保存在本机元件库缓存，联网后重启可重试）。'}
+                  ，封装将写入本项目的项目元件库（团队共用）。
                 </span>
               </Alert>
             ) : (

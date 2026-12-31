@@ -1,7 +1,7 @@
 // 用途：元件库面板：搜索、分类、封装缩略 SVG；自定义元件编辑器（画布上自己画封装：放焊盘 / 拖拽 / 画丝印 / 数值微调）。
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { LIBRARY } from '@/library/catalog'
-import { addCustomComponents, getCustomComponents, refreshCustomComponents, subscribeCustomComponents } from '@/library/custom'
+import { addCustomComponents, getCustomComponents, getProjectComponents, getProjectLibraryPid, refreshCustomComponents, refreshProjectLibrary, subscribeCustomComponents, subscribeProjectComponents } from '@/library/custom'
 import { CATEGORIES, categoryName } from '@/library/schema'
 import type { LibraryComponent, LibraryPadSpec } from '@/types/library'
 import type { Point } from '@/types/pcb'
@@ -13,13 +13,15 @@ import { Alert } from '@/components/ui/alert'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Plus, Minus, X, Trash2, Undo2, Search, PanelLeftClose } from 'lucide-react'
+import { Plus, Minus, X, Trash2, Undo2, Search, PanelLeftClose, RefreshCw, UserPlus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 interface LibraryPanelProps {
   onPick: (c: LibraryComponent) => void
   activeId: string | null
   onCollapse?: () => void
+  /** 右键「加入个人元件库」（传入元件 id） */
+  onAddToPersonal?: (libId: string) => void
 }
 
 
@@ -501,32 +503,71 @@ function CustomModal({ onSave, onClose, existingNames }: { onSave: (c: LibraryCo
   )
 }
 
-export default function LibraryPanel({ onPick, activeId, onCollapse }: LibraryPanelProps): JSX.Element {
+type LibSource = 'builtin' | 'project' | 'personal'
+const SOURCE_TABS: { id: 'all' | LibSource; label: string }[] = [
+  { id: 'all', label: '全部' },
+  { id: 'builtin', label: '内置' },
+  { id: 'project', label: '项目' },
+  { id: 'personal', label: '个人' }
+]
+
+export default function LibraryPanel({ onPick, activeId, onCollapse, onAddToPersonal }: LibraryPanelProps): JSX.Element {
   const [query, setQuery] = useState('')
   const [cat, setCat] = useState('all')
+  const [source, setSource] = useState<'all' | LibSource>('all')
+  const [menu, setMenu] = useState<{ x: number; y: number; c: LibraryComponent; src: LibSource } | null>(null)
   const customs = useSyncExternalStore(subscribeCustomComponents, getCustomComponents)
+  const projects = useSyncExternalStore(subscribeProjectComponents, getProjectComponents)
   const [modal, setModal] = useState(false)
 
   useEffect(() => {
     void refreshCustomComponents()
   }, [])
 
-  const all = useMemo(() => [...LIBRARY, ...customs], [customs])
+  // 同 id 优先级：内置 > 项目 > 个人（与 findAnyComponent 一致）
+  const all = useMemo(() => {
+    const out: { c: LibraryComponent; src: LibSource }[] = []
+    const seen = new Set<string>()
+    for (const c of LIBRARY) { out.push({ c, src: 'builtin' }); seen.add(c.id) }
+    for (const c of projects) if (!seen.has(c.id)) { out.push({ c, src: 'project' }); seen.add(c.id) }
+    for (const c of customs) if (!seen.has(c.id)) { out.push({ c, src: 'personal' }); seen.add(c.id) }
+    return out
+  }, [projects, customs])
+
+  const counts = useMemo<Record<LibSource, number>>(
+    () => ({ builtin: LIBRARY.length, project: projects.length, personal: customs.length }),
+    [projects, customs]
+  )
+
+  // 「全部」按内置 > 项目 > 个人去重展示；单独切到某个库时显示该库自己的全部条目（同一封装加入个人库后仍能在「个人」里看到）
+  const sourceItems = useMemo<{ c: LibraryComponent; src: LibSource }[]>(() => {
+    if (source === 'builtin') return LIBRARY.map((c) => ({ c, src: 'builtin' }))
+    if (source === 'project') return projects.map((c) => ({ c, src: 'project' }))
+    if (source === 'personal') return customs.map((c) => ({ c, src: 'personal' }))
+    return all
+  }, [source, all, projects, customs])
 
   const items = useMemo(() => {
-    let list = all
-    if (cat !== 'all') list = list.filter((c) => c.category === cat)
+    let list = sourceItems
+    if (cat !== 'all') list = list.filter((it) => it.c.category === cat)
     const q = query.trim().toLowerCase()
     if (q) {
       list = list.filter(
-        (c) =>
+        ({ c }) =>
           c.name.toLowerCase().includes(q) ||
           c.tags.some((t) => t.toLowerCase().includes(q)) ||
-          c.id.includes(q)
+          c.id.includes(q) ||
+          c.footprint.name.toLowerCase().includes(q)
       )
     }
     return list
-  }, [query, cat, all])
+  }, [query, cat, sourceItems])
+
+  const refreshLibs = (): void => {
+    void refreshCustomComponents()
+    const pid = getProjectLibraryPid()
+    if (pid) void refreshProjectLibrary(pid)
+  }
 
   const addCustom = (c: LibraryComponent): void => {
     void addCustomComponents([c])
@@ -537,6 +578,10 @@ export default function LibraryPanel({ onPick, activeId, onCollapse }: LibraryPa
     <div className='flex h-full min-h-0 flex-1 flex-col'>
       <div className='flex h-9 shrink-0 items-center justify-between border-b border-border pl-3 pr-1.5 text-xs font-semibold text-muted-foreground'>
         <span>元件库</span>
+        <div className='flex items-center gap-0.5'>
+          <Button variant='ghost' size='icon' className='h-6 w-6 p-0 text-muted-foreground' title='刷新元件库（个人 + 项目）' aria-label='刷新元件库' onClick={refreshLibs}>
+            <RefreshCw className='h-3 w-3' />
+          </Button>
         {onCollapse && (
           <Button
             variant='ghost'
@@ -549,6 +594,7 @@ export default function LibraryPanel({ onPick, activeId, onCollapse }: LibraryPa
             <PanelLeftClose className='h-3.5 w-3.5' />
           </Button>
         )}
+        </div>
       </div>
       <div className='flex gap-2 p-2.5 pb-2'>
         <div className='relative min-w-0 flex-1'>
@@ -566,11 +612,28 @@ export default function LibraryPanel({ onPick, activeId, onCollapse }: LibraryPa
           </SelectContent>
         </Select>
       </div>
+      <div className='flex items-center gap-1 px-2.5 pb-2'>
+        {SOURCE_TABS.map((t) => (
+          <button
+            key={t.id}
+            type='button'
+            onClick={() => setSource(t.id)}
+            className={cn(
+              'flex-1 whitespace-nowrap rounded-md border px-1 py-1 text-[11px] transition-colors',
+              source === t.id ? 'border-primary bg-[color:var(--accent-soft)] text-foreground' : 'border-border text-muted-foreground hover:text-foreground'
+            )}
+            title={t.id === 'all' ? '全部元件' : t.id === 'builtin' ? '软件内置元件' : t.id === 'project' ? '项目元件库：随项目保存，团队成员共用' : '个人元件库：跟着你的账号走' }
+          >
+            {t.label}
+            {t.id !== 'all' && <span className='ml-1 tabular-nums opacity-70'>{counts[t.id]}</span>}
+          </button>
+        ))}
+      </div>
       <div className='px-2.5 pb-2'>
-        <Button variant='outline' size='sm' className='w-full' onClick={() => setModal(true)}><Plus />自定义元件</Button>
+        <Button variant='outline' size='sm' className='w-full' onClick={() => setModal(true)}><Plus />自定义元件（个人库）</Button>
       </div>
       <div className='flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-2.5 pb-2.5'>
-        {items.map((c) => (
+        {items.map(({ c, src }) => (
           <button
             key={c.id}
             className={cn(
@@ -578,20 +641,59 @@ export default function LibraryPanel({ onPick, activeId, onCollapse }: LibraryPa
               activeId === c.id ? 'border-primary bg-[color:var(--accent-soft)]' : 'border-border bg-card hover:border-primary'
             )}
             onClick={() => onPick(c)}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              setMenu({ x: e.clientX, y: e.clientY, c, src })
+            }}
           >
             <ComponentIcon comp={c} />
             <div className="min-w-0 flex-1">
               <div className="mb-1 flex items-center justify-between gap-1.5">
-                <span className="text-[13px] font-semibold leading-tight">{c.name}</span>
-                <Badge className='shrink-0 px-1.5 py-0 text-[10px]'>{categoryName(c.category)}</Badge>
+                <span className="truncate text-[13px] font-semibold leading-tight">{c.name}</span>
+                <span className='flex shrink-0 items-center gap-1'>
+                  {src === 'project' && <Badge className='shrink-0 px-1.5 py-0 text-[10px]' title='项目元件库：团队成员共用'>项目</Badge>}
+                  {src === 'personal' && <Badge variant='secondary' className='shrink-0 px-1.5 py-0 text-[10px]' title='个人元件库：仅你的账号可见'>个人</Badge>}
+                  <Badge variant='outline' className='shrink-0 px-1.5 py-0 text-[10px] font-normal'>{categoryName(c.category)}</Badge>
+                </span>
               </div>
               <div className="text-[11.5px] text-muted-foreground">{c.footprint.name} · {c.params['封装'] ?? c.params['类型'] ?? ''}</div>
               <div className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{Object.entries(c.params).map(([k, v]) => k + ' ' + v).join(' · ')}</div>
             </div>
           </button>
         ))}
-        {items.length === 0 && <div className="py-5 text-center text-xs text-muted-foreground">没有匹配的元件</div>}
+        {items.length === 0 && (
+          <div className="py-5 text-center text-xs text-muted-foreground">
+            {source === 'project' && projects.length === 0 ? '这个项目还没有项目元件库条目（导入 Gerber 反推出的封装会放在这里）' : '没有匹配的元件'}
+          </div>
+        )}
       </div>
+      <div className='border-t border-border px-2.5 py-1.5 text-[11px] text-muted-foreground'>右键元件可「加入个人元件库」</div>
+      {menu && (
+        <>
+          <div className='fixed inset-0 z-40' onClick={() => setMenu(null)} onContextMenu={(e) => { e.preventDefault(); setMenu(null) }} />
+          <div className='fixed z-50 min-w-[180px] rounded-lg border border-border bg-popover p-1 shadow-xl animate-fade-in' style={{ left: menu.x, top: menu.y }} onPointerDown={(e) => e.stopPropagation()}>
+            <div className='px-2.5 pb-1 pt-1.5 text-[11px] text-muted-foreground'>
+              {menu.c.name} · {menu.src === 'builtin' ? '内置' : menu.src === 'project' ? '项目元件库' : '个人元件库'}
+            </div>
+            <Button
+              variant='ghost'
+              size='sm'
+              className='w-full justify-start gap-1.5'
+              onClick={() => {
+                const id = menu.c.id
+                setMenu(null)
+                onAddToPersonal?.(id)
+              }}
+            >
+              <UserPlus className='h-3.5 w-3.5' />加入个人元件库
+            </Button>
+            <Button variant='ghost' size='sm' className='w-full justify-start gap-1.5' onClick={() => setMenu(null)}>
+              <X className='h-3.5 w-3.5' />取消
+            </Button>
+          </div>
+        </>
+      )}
       {modal && <CustomModal onSave={addCustom} onClose={() => setModal(false)} existingNames={customs.map((c) => c.name)} />}
     </div>
   )

@@ -14,7 +14,7 @@ import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Card } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Undo2, Redo2, Scan, RotateCcw, Trash2, CheckCircle2, CircleDot, Plus } from 'lucide-react'
+import { Undo2, Redo2, Scan, RotateCcw, Trash2, CheckCircle2, CircleDot, Plus, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { extractNetlist } from '@/netlist/schNetlist'
 import NetlistDialog from '@/components/NetlistDialog'
@@ -51,6 +51,8 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
   const [status, setStatus] = useState('就绪')
   const [saveState, setSaveState] = useState<'saved' | 'dirty'>('saved')
   const [netlistOpen, setNetlistOpen] = useState(false)
+  const [leftCollapsed, setLeftCollapsed] = useState(false)
+  const [rightCollapsed, setRightCollapsed] = useState(false)
   const customs = useSyncExternalStore(subscribeCustomComponents, getCustomComponents)
   const allSymbols = useMemo(() => [...SCH_SYMBOLS, ...customSymbolDefs()], [customs]) // eslint-disable-line react-hooks/exhaustive-deps
   const [customOpen, setCustomOpen] = useState(false)
@@ -289,11 +291,28 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
         <span>{HINT[tool]} · 滚轮缩放 · 中键平移</span>
       </div>
       <div className="editor-body">
-        <div className="left-panel">
+        <div className={cn('left-panel', leftCollapsed && 'is-collapsed')}>
+          {leftCollapsed ? (
+            <button
+              type='button'
+              className='panel-rail'
+              title='展开原理图符号'
+              aria-label='展开原理图符号'
+              onClick={() => setLeftCollapsed(false)}
+            >
+              <PanelLeftOpen className='h-3.5 w-3.5' />
+              <span className='panel-rail-label'>原理图符号</span>
+            </button>
+          ) : (
           <div className='flex h-full min-h-0 flex-1 flex-col'>
             <div className='flex h-9 shrink-0 items-center justify-between border-b border-border px-3 text-xs font-semibold text-muted-foreground'>
               <span>原理图符号</span>
-              <span className='text-[11px] font-normal'>{allSymbols.length} 个</span>
+              <div className='flex items-center gap-1'>
+                <span className='text-[11px] font-normal'>{allSymbols.length} 个</span>
+                <Button variant='ghost' size='icon' className='h-6 w-6 p-0 text-muted-foreground' title='收起左栏' aria-label='收起左栏' onClick={() => setLeftCollapsed(true)}>
+                  <PanelLeftClose className='h-3.5 w-3.5' />
+                </Button>
+              </div>
             </div>
             <div className='flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-2.5'>
               <Button size='sm' variant='outline' disabled={readOnly} className='w-full' onClick={openCustomDialog}><Plus />添加自定义元件</Button>
@@ -319,6 +338,7 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
               })}
             </div>
           </div>
+          )}
         </div>
         <div className="canvas-wrap">
           <SchCanvas
@@ -337,9 +357,27 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
             readOnly={readOnly}
           />
         </div>
-        <div className="right-panel">
+        <div className={cn('right-panel', rightCollapsed && 'is-collapsed')}>
+          {rightCollapsed ? (
+            <button
+              type='button'
+              className='panel-rail'
+              title='展开属性面板'
+              aria-label='展开属性面板'
+              onClick={() => setRightCollapsed(false)}
+            >
+              <PanelRightOpen className='h-3.5 w-3.5' />
+              <span className='panel-rail-label'>属性与操作</span>
+            </button>
+          ) : (
+          <>
           <Card className='overflow-hidden shadow-none'>
-            <div className='flex h-9 items-center border-b border-border px-3 text-xs font-semibold text-muted-foreground'>属性</div>
+            <div className='flex h-9 items-center justify-between border-b border-border px-3 text-xs font-semibold text-muted-foreground'>
+              <span>属性</span>
+              <Button variant='ghost' size='icon' className='h-6 w-6 p-0 text-muted-foreground' title='收起右栏' aria-label='收起右栏' onClick={() => setRightCollapsed(true)}>
+                <PanelRightClose className='h-3.5 w-3.5' />
+              </Button>
+            </div>
             {selComp ? (
               <div className='space-y-1.5 p-3'>
                 <div className='flex items-center gap-2 text-xs'>
@@ -375,6 +413,8 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
               <Button size='sm' variant='outline' className='px-2 text-xs' onClick={() => setFitSignal((v) => v + 1)}><Scan />适应</Button>
             </div>
           </Card>
+          </>
+          )}
         </div>
       </div>
       <div className="statusbar">

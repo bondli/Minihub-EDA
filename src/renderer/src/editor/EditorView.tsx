@@ -6,7 +6,8 @@ import type { SchDocument } from '@/types/sch'
 import type { LibraryComponent } from '@/types/library'
 import SchView from '@/sch/SchView'
 import { pcbReducer, instantiateFootprint, normalizeImportedDoc, type PcbAction } from '@/store/pcbStore'
-import { findAnyComponent } from '@/library/custom'
+import { addCustomComponents, findAnyComponent, getCustomComponents, refreshProjectLibrary, setProjectComponents } from '@/library/custom'
+import { LIBRARY } from '@/library/catalog'
 import { schKindToPcbLibId } from '@/sch/symbols'
 import { extractNetlist } from '@/netlist/schNetlist'
 import { getPcbConnectivity } from '@/netlist/connectivity'
@@ -134,6 +135,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
   const [collabBusy, setCollabBusy] = useState(false)
   const [collabErr, setCollabErr] = useState('')
   const [codeCopied, setCodeCopied] = useState(false)
+  const [libNotice, setLibNotice] = useState<{ title: string; text: string } | null>(null)
   const readOnlyRef = useRef(false)
 
   const docRef = useRef(doc)
@@ -509,10 +511,41 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
     return () => window.removeEventListener('keydown', onKey)
   }, [selection, tool, grid, outlineShape, pourShape, saveNow, applyDispatch, undo, redo, changeTool])
 
+  useEffect(() => {
+    void refreshProjectLibrary(projectId)
+    return () => {
+      setProjectComponents([], '')
+    }
+  }, [projectId])
+
   const pickComponent = (c: LibraryComponent): void => {
     setPlaceComponent(c)
     setTool('place')
   }
+
+  // 右键「加入个人元件库」：已在个人库 / 内置元件给出提示，其余复制到账号级个人库
+  const addToPersonal = useCallback((libId: string): void => {
+    const lib = findAnyComponent(libId)
+    if (!lib) {
+      setLibNotice({ title: '找不到元件', text: '这个元件的封装定义已不存在，无法加入个人元件库。' })
+      return
+    }
+    if (getCustomComponents().some((c) => c.id === libId)) {
+      setLibNotice({ title: '已在个人元件库', text: '「' + lib.name + '」已在你的个人元件库中，无需重复添加。' })
+      return
+    }
+    if (LIBRARY.some((c) => c.id === libId)) {
+      setLibNotice({ title: '内置元件', text: '「' + lib.name + '」是软件内置元件，无需加入个人元件库。' })
+      return
+    }
+    void addCustomComponents([JSON.parse(JSON.stringify(lib)) as LibraryComponent]).then((res) => {
+      if (res.cloudOk) {
+        setLibNotice({ title: '已加入个人元件库', text: '「' + lib.name + '」已保存到你的个人元件库并同步到账号，在其它项目里也能使用。' })
+      } else {
+        setLibNotice({ title: '已加入个人元件库（仅本机）', text: '「' + lib.name + '」已保存在本机缓存，但暂未同步到账号：' + (res.error ?? '未知错误') })
+      }
+    })
+  }, [])
 
   const syncSchToPcb = useCallback((sch: SchDocument): void => {
     const netlist = extractNetlist(sch)
@@ -909,6 +942,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
               onPick={pickComponent}
               activeId={placeComponent?.id ?? null}
               onCollapse={() => setLibraryCollapsed(true)}
+              onAddToPersonal={addToPersonal}
             />
           )}
         </div>
@@ -936,6 +970,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
             zoomRequest={zoomRequest}
             showRatlines={showRatlines}
             pourNet={pourNet}
+            onAddToPersonal={addToPersonal}
           />
           )}
         </div>
@@ -1048,6 +1083,18 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
           ...(conn.noNetPads > 0 ? ['还有 ' + conn.noNetPads + ' 个焊盘没有网络：可从原理图点「更新到 PCB」同步网表，或在属性面板里手动填写。'] : [])
         ]}
       />
+
+      <Dialog open={!!libNotice} onOpenChange={(o) => { if (!o) setLibNotice(null) }}>
+        <DialogContent className='sm:max-w-[420px]'>
+          <DialogHeader>
+            <DialogTitle>{libNotice?.title ?? ''}</DialogTitle>
+            <DialogDescription>{libNotice?.text ?? ''}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button onClick={() => setLibNotice(null)}>知道了</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={leaveOpen} onOpenChange={setLeaveOpen}>
         <DialogContent className='sm:max-w-[440px]'>

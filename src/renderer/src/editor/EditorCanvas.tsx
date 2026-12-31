@@ -10,7 +10,7 @@ import { isTypingTarget } from '@/lib/dom'
 import { instantiateFootprint, type PcbAction } from '@/store/pcbStore'
 import { hoverInfoFor } from './hoverInfo'
 import { Button } from '@/components/ui/button'
-import { Minus, Plus, Scan, Trash2, X } from 'lucide-react'
+import { Minus, Plus, Scan, Trash2, X, UserPlus } from 'lucide-react'
 
 export type Tool = 'select' | 'place' | 'route' | 'via' | 'pad' | 'outlineRect' | 'outlinePoly' | 'pourRect' | 'pourPoly'
 export type RouteMode = '45' | '90' | 'any'
@@ -72,6 +72,8 @@ interface EditorCanvasProps {
   showRatlines?: boolean
   /** 铺铜所属网络（新建铺铜时使用） */
   pourNet?: string
+  /** 右键元件「加入个人元件库」（传入 footprint.libraryId） */
+  onAddToPersonal?: (libId: string) => void
 }
 
 export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
@@ -743,6 +745,24 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
       {menu && (
         <div className='absolute z-40 min-w-[168px] rounded-lg border border-border bg-popover p-1 shadow-xl animate-fade-in' style={{ left: menu.x, top: menu.y }} onPointerDown={(e) => e.stopPropagation()}>
           <div className='px-2.5 pb-1 pt-1.5 text-[11px] text-muted-foreground'>{menu.kind === 'trace' ? '走线' : menu.kind === 'footprint' ? '元件' : menu.kind === 'via' ? '过孔' : menu.kind === 'outline' ? '板框' : '铜区'}</div>
+          {menu.kind === 'footprint' && (() => {
+            const fp = props.doc.footprints.find((f) => f.id === menu.id)
+            if (!fp || !fp.libraryId) return null
+            const libId = fp.libraryId
+            return (
+              <Button
+                variant='ghost'
+                size='sm'
+                className='w-full justify-between'
+                onClick={() => {
+                  setMenu(null)
+                  propsRef.current.onAddToPersonal?.(libId)
+                }}
+              >
+                <span className='flex items-center gap-1.5'><UserPlus className='h-3.5 w-3.5' />加入个人元件库</span>
+              </Button>
+            )
+          })()}
           <Button
             variant='ghost'
             size='sm'

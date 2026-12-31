@@ -143,6 +143,19 @@ export function registerProjectIpc(): void {
     await api('DELETE', '/v1/projects/' + encodeURIComponent(id))
   })
 
+  // ---- 项目元件库（团队共用）----
+  ipcMain.handle('projects:library-get', async (_e, id: string): Promise<unknown[]> => {
+    if (!validId(id)) throw new Error('bad project id')
+    const r = (await api('GET', '/v1/projects/' + encodeURIComponent(id) + '/library')) as { components?: unknown[] }
+    return Array.isArray(r?.components) ? r.components : []
+  })
+
+  ipcMain.handle('projects:library-save', async (_e, id: string, components: unknown[]): Promise<boolean> => {
+    if (!validId(id)) throw new Error('bad project id')
+    await api('PUT', '/v1/projects/' + encodeURIComponent(id) + '/library', { components: Array.isArray(components) ? components : [] })
+    return true
+  })
+
   // ---- 多人协作 ----
   ipcMain.handle('projects:collab-info', async (_e, id: string): Promise<CollabInfo> => {
     if (!validId(id)) throw new Error('bad project id')
