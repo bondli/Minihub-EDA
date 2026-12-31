@@ -6,7 +6,8 @@ import type { SchDocument } from '@/types/sch'
 import type { LibraryComponent } from '@/types/library'
 import SchView from '@/sch/SchView'
 import { pcbReducer, instantiateFootprint, normalizeImportedDoc, type PcbAction } from '@/store/pcbStore'
-import { addCustomComponents, findAnyComponent, getCustomComponents, refreshProjectLibrary, setProjectComponents } from '@/library/custom'
+import { addCustomComponents, findAnyComponent, getCustomComponents, refreshProjectLibrary, setBoardComponents, setProjectComponents } from '@/library/custom'
+import { componentsUsedByBoard } from '@/library/projectComponents'
 import { LIBRARY } from '@/library/catalog'
 import { schKindToPcbLibId } from '@/sch/symbols'
 import { extractNetlist } from '@/netlist/schNetlist'
@@ -511,12 +512,21 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
     return () => window.removeEventListener('keydown', onKey)
   }, [selection, tool, grid, outlineShape, pourShape, saveNow, applyDispatch, undo, redo, changeTool])
 
+  // 项目库 = 项目库 JSON 里的条目 + 板上已放置、但还没入库的非内置元件（随项目自动归入，团队共用）
   useEffect(() => {
-    void refreshProjectLibrary(projectId)
+    setBoardComponents(componentsUsedByBoard(docRef.current), projectId)
+    void refreshProjectLibrary(projectId).then(() => {
+      setBoardComponents(componentsUsedByBoard(docRef.current), projectId)
+    })
     return () => {
       setProjectComponents([], '')
     }
   }, [projectId])
+
+  const boardLibKey = doc.footprints.map((f) => f.libraryId ?? '').join('|')
+  useEffect(() => {
+    setBoardComponents(componentsUsedByBoard(docRef.current), projectId)
+  }, [projectId, boardLibKey])
 
   const pickComponent = (c: LibraryComponent): void => {
     setPlaceComponent(c)
@@ -943,6 +953,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
               activeId={placeComponent?.id ?? null}
               onCollapse={() => setLibraryCollapsed(true)}
               onAddToPersonal={addToPersonal}
+              readOnly={readOnly}
             />
           )}
         </div>

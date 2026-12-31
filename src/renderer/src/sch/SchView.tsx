@@ -4,7 +4,7 @@ import type { SchDocument, SchKind } from '@/types/sch'
 import type { LibraryComponent } from '@/types/library'
 import { schReducer, type SchAction } from './schStore'
 import { SCH_SYMBOLS, findSymbol, customSymbolDefs, symbolLayout } from './symbols'
-import { addCustomComponents, getCustomComponents, subscribeCustomComponents } from '@/library/custom'
+import { addCustomComponents, getCustomComponents, removeCustomComponents, subscribeCustomComponents } from '@/library/custom'
 import { uid } from '@/lib/geo'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
@@ -14,7 +14,8 @@ import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Card } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Undo2, Redo2, Scan, RotateCcw, Trash2, CheckCircle2, CircleDot, Plus, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from 'lucide-react'
+import { Undo2, Redo2, Scan, RotateCcw, Trash2, CheckCircle2, CircleDot, Plus, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, AlertTriangle } from 'lucide-react'
+import { Alert } from '@/components/ui/alert'
 import { cn } from '@/lib/utils'
 import { extractNetlist } from '@/netlist/schNetlist'
 import NetlistDialog from '@/components/NetlistDialog'
@@ -63,6 +64,9 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
   const [cFootprint, setCFootprint] = useState('none')
   const [cErr, setCErr] = useState('')
   const [cBusy, setCBusy] = useState(false)
+  const [delSym, setDelSym] = useState<{ kind: string; name: string } | null>(null)
+  const [delBusy, setDelBusy] = useState(false)
+  const [delErr, setDelErr] = useState('')
   const footprintChoices = useMemo(() => customs.filter((c) => (c.footprint?.pads?.length ?? 0) > 0), [customs])
 
   const openCustomDialog = (): void => {
@@ -234,10 +238,28 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
     setTool('place')
   }
 
+  const confirmDeleteSymbol = async (): Promise<void> => {
+    if (!delSym) return
+    const { kind, name } = delSym
+    setDelBusy(true)
+    setDelErr('')
+    try {
+      const res = await removeCustomComponents([kind])
+      if (placement === kind) setPlacement(null)
+      setDelSym(null)
+      setStatus(res.cloudOk ? `已从个人元件库删除「${name}」` : `已从本机个人元件库移除「${name}」，但未同步到账号：${res.error ?? '未知原因'}`)
+    } catch (err) {
+      setDelErr(err instanceof Error ? err.message : String(err))
+    } finally {
+      setDelBusy(false)
+    }
+  }
+
   const netlist = useMemo(() => extractNetlist(doc), [doc])
   const selId = selection.size === 1 ? [...selection][0] : null
   const selComp = selId ? doc.components.find((c) => c.id === selId) : undefined
   const counts = '元件 ' + doc.components.length + ' · 导线 ' + doc.wires.length + ' · 标签 ' + doc.labels.length + ' · 网络 ' + netlist.nets.length
+  const delSymUsed = delSym ? doc.components.filter((c) => c.kind === delSym.kind).length : 0
 
   const SCH_TOOLS: { id: SchTool; label: string }[] = [
     { id: 'select', label: '选择' },
@@ -320,20 +342,40 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
                 const active = placement === s.kind && tool === 'place'
                 const isCustom = !SCH_SYMBOLS.some((b) => b.kind === s.kind)
                 return (
-                  <button
+                  <div
                     key={s.kind}
-                    disabled={readOnly}
                     className={cn(
-                      'flex w-full items-center rounded-lg border p-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60',
+                      'group relative flex w-full items-stretch rounded-lg border transition-colors',
                       active ? 'border-primary bg-[color:var(--accent-soft)]' : 'border-border bg-card hover:border-primary'
                     )}
-                    onClick={() => pickSymbol(s.kind)}
                   >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 text-[13px] font-semibold leading-tight"><span className='truncate'>{s.name}</span>{isCustom && <Badge variant='secondary' className='shrink-0 px-1.5 py-0 text-[10px] font-normal'>自定义</Badge>}</div>
-                      <div className="mt-0.5 text-[11.5px] text-muted-foreground">{s.pins.length} 引脚 · 位号前缀 {s.refPrefix}</div>
-                    </div>
-                  </button>
+                    <button
+                      type='button'
+                      disabled={readOnly}
+                      className='flex min-w-0 flex-1 items-center rounded-lg p-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60'
+                      onClick={() => pickSymbol(s.kind)}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 text-[13px] font-semibold leading-tight"><span className='truncate'>{s.name}</span>{isCustom && <Badge variant='secondary' className='shrink-0 px-1.5 py-0 text-[10px] font-normal group-hover:mr-5'>自定义</Badge>}</div>
+                        <div className="mt-0.5 text-[11.5px] text-muted-foreground">{s.pins.length} 引脚 · 位号前缀 {s.refPrefix}</div>
+                      </div>
+                    </button>
+                    {isCustom && (
+                      <button
+                        type='button'
+                        className='absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-md bg-card/95 text-muted-foreground opacity-0 shadow-sm transition-colors hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100'
+                        title='从个人元件库删除'
+                        aria-label='从个人元件库删除'
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setDelErr('')
+                          setDelSym({ kind: s.kind, name: s.name })
+                        }}
+                      >
+                        <Trash2 className='h-3.5 w-3.5' />
+                      </button>
+                    )}
+                  </div>
                 )
               })}
             </div>
@@ -469,6 +511,22 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
           <DialogFooter>
             <Button variant='outline' size='sm' onClick={() => setCustomOpen(false)}>取消</Button>
             <Button size='sm' disabled={cBusy} onClick={() => void saveCustomSymbol()}>{cBusy ? '保存中…' : '保存并放置'}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!delSym} onOpenChange={(o) => { if (!o && !delBusy) { setDelSym(null); setDelErr('') } }}>
+        <DialogContent className='sm:max-w-[440px]'>
+          <DialogHeader>
+            <DialogTitle>从个人元件库删除</DialogTitle>
+            <DialogDescription>
+              {'确定从你的个人元件库删除「' + (delSym?.name ?? '') + '」吗？会同时从账号云端和本机缓存移除'
+                + (delSymUsed > 0 ? '；当前原理图里已放置的 ' + delSymUsed + ' 个该元件不会被删掉，但会失去符号外观。' : '。')}
+            </DialogDescription>
+          </DialogHeader>
+          {delErr && <Alert variant='warning'><AlertTriangle /><span>{delErr}</span></Alert>}
+          <DialogFooter>
+            <Button variant='outline' size='sm' disabled={delBusy} onClick={() => { setDelSym(null); setDelErr('') }}>取消</Button>
+            <Button variant='destructive' size='sm' disabled={delBusy} onClick={() => void confirmDeleteSymbol()}>{delBusy ? '删除中…' : '确认删除'}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

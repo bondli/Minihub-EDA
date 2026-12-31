@@ -1,7 +1,7 @@
 // 用途：元件库面板：搜索、分类、封装缩略 SVG；自定义元件编辑器（画布上自己画封装：放焊盘 / 拖拽 / 画丝印 / 数值微调）。
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { LIBRARY } from '@/library/catalog'
-import { addCustomComponents, getCustomComponents, getProjectComponents, getProjectLibraryPid, refreshCustomComponents, refreshProjectLibrary, subscribeCustomComponents, subscribeProjectComponents } from '@/library/custom'
+import { addCustomComponents, getCustomComponents, getProjectComponents, getProjectLibraryPid, isBoardDerivedComponent, refreshCustomComponents, refreshProjectLibrary, removeCustomComponents, removeProjectComponents, subscribeCustomComponents, subscribeProjectComponents } from '@/library/custom'
 import { CATEGORIES, categoryName } from '@/library/schema'
 import type { LibraryComponent, LibraryPadSpec } from '@/types/library'
 import type { Point } from '@/types/pcb'
@@ -13,7 +13,7 @@ import { Alert } from '@/components/ui/alert'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Plus, Minus, X, Trash2, Undo2, Search, PanelLeftClose, RefreshCw, UserPlus } from 'lucide-react'
+import { Plus, Minus, X, Trash2, Undo2, Search, PanelLeftClose, RefreshCw, UserPlus, AlertTriangle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 interface LibraryPanelProps {
@@ -22,6 +22,8 @@ interface LibraryPanelProps {
   onCollapse?: () => void
   /** 右键「加入个人元件库」（传入元件 id） */
   onAddToPersonal?: (libId: string) => void
+  /** 只读成员：不能删除项目元件库条目 */
+  readOnly?: boolean
 }
 
 
@@ -511,7 +513,7 @@ const SOURCE_TABS: { id: 'all' | LibSource; label: string }[] = [
   { id: 'personal', label: '个人' }
 ]
 
-export default function LibraryPanel({ onPick, activeId, onCollapse, onAddToPersonal }: LibraryPanelProps): JSX.Element {
+export default function LibraryPanel({ onPick, activeId, onCollapse, onAddToPersonal, readOnly = false }: LibraryPanelProps): JSX.Element {
   const [query, setQuery] = useState('')
   const [cat, setCat] = useState('all')
   const [source, setSource] = useState<'all' | LibSource>('all')
@@ -519,6 +521,10 @@ export default function LibraryPanel({ onPick, activeId, onCollapse, onAddToPers
   const customs = useSyncExternalStore(subscribeCustomComponents, getCustomComponents)
   const projects = useSyncExternalStore(subscribeProjectComponents, getProjectComponents)
   const [modal, setModal] = useState(false)
+  const [del, setDel] = useState<{ c: LibraryComponent; src: LibSource } | null>(null)
+  const [delBusy, setDelBusy] = useState(false)
+  const [delErr, setDelErr] = useState('')
+  const [notice, setNotice] = useState('')
 
   useEffect(() => {
     void refreshCustomComponents()
@@ -572,6 +578,45 @@ export default function LibraryPanel({ onPick, activeId, onCollapse, onAddToPers
   const addCustom = (c: LibraryComponent): void => {
     void addCustomComponents([c])
     setModal(false)
+  }
+
+  const canDelete = (c: LibraryComponent, src: LibSource): boolean =>
+    src === 'personal' || (src === 'project' && !isBoardDerivedComponent(c.id) && !readOnly)
+
+  const askDelete = (c: LibraryComponent, src: LibSource): void => {
+    setNotice('')
+    setDelErr('')
+    setDel({ c, src })
+  }
+
+  const confirmDelete = async (): Promise<void> => {
+    if (!del) return
+    const { c, src } = del
+    setDelBusy(true)
+    setDelErr('')
+    if (src === 'personal') {
+      const res = await removeCustomComponents([c.id])
+      setDelBusy(false)
+      setDel(null)
+      setNotice(res.cloudOk ? '已从个人元件库删除「' + c.name + '」' : '已从本机个人元件库移除「' + c.name + '」，但未同步到账号：' + (res.error ?? '未知原因'))
+      return
+    }
+    if (src === 'project') {
+      const pid = getProjectLibraryPid()
+      if (!pid) {
+        setDelErr('当前没有打开的项目')
+        setDelBusy(false)
+        return
+      }
+      const res = await removeProjectComponents(pid, [c.id])
+      setDelBusy(false)
+      if (!res.ok) {
+        setDelErr(res.error ?? '删除失败')
+        return
+      }
+      setDel(null)
+      setNotice('已从项目元件库删除「' + c.name + '」')
+    }
   }
 
   return (
@@ -633,42 +678,72 @@ export default function LibraryPanel({ onPick, activeId, onCollapse, onAddToPers
         <Button variant='outline' size='sm' className='w-full' onClick={() => setModal(true)}><Plus />自定义元件（个人库）</Button>
       </div>
       <div className='flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-2.5 pb-2.5'>
-        {items.map(({ c, src }) => (
-          <button
-            key={c.id}
-            className={cn(
-              'flex w-full items-center gap-2.5 rounded-lg border p-2.5 text-left transition-colors',
-              activeId === c.id ? 'border-primary bg-[color:var(--accent-soft)]' : 'border-border bg-card hover:border-primary'
-            )}
-            onClick={() => onPick(c)}
-            onContextMenu={(e) => {
-              e.preventDefault()
-              e.stopPropagation()
-              setMenu({ x: e.clientX, y: e.clientY, c, src })
-            }}
-          >
-            <ComponentIcon comp={c} />
-            <div className="min-w-0 flex-1">
-              <div className="mb-1 flex items-center justify-between gap-1.5">
-                <span className="truncate text-[13px] font-semibold leading-tight">{c.name}</span>
-                <span className='flex shrink-0 items-center gap-1'>
-                  {src === 'project' && <Badge className='shrink-0 px-1.5 py-0 text-[10px]' title='项目元件库：团队成员共用'>项目</Badge>}
-                  {src === 'personal' && <Badge variant='secondary' className='shrink-0 px-1.5 py-0 text-[10px]' title='个人元件库：仅你的账号可见'>个人</Badge>}
-                  <Badge variant='outline' className='shrink-0 px-1.5 py-0 text-[10px] font-normal'>{categoryName(c.category)}</Badge>
-                </span>
-              </div>
-              <div className="text-[11.5px] text-muted-foreground">{c.footprint.name} · {c.params['封装'] ?? c.params['类型'] ?? ''}</div>
-              <div className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{Object.entries(c.params).map(([k, v]) => k + ' ' + v).join(' · ')}</div>
+        {items.map(({ c, src }) => {
+          const derived = src === 'project' && isBoardDerivedComponent(c.id)
+          const deletable = src !== 'builtin' && canDelete(c, src)
+          return (
+            <div
+              key={c.id}
+              className={cn(
+                'group relative flex w-full items-stretch rounded-lg border transition-colors',
+                activeId === c.id ? 'border-primary bg-[color:var(--accent-soft)]' : 'border-border bg-card hover:border-primary'
+              )}
+            >
+              <button
+                type='button'
+                className='flex min-w-0 flex-1 items-center gap-2.5 rounded-lg p-2.5 text-left'
+                onClick={() => onPick(c)}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setMenu({ x: e.clientX, y: e.clientY, c, src })
+                }}
+              >
+                <ComponentIcon comp={c} />
+                <div className="min-w-0 flex-1">
+                  <div className="mb-1 flex items-center justify-between gap-1.5">
+                    <span className="truncate text-[13px] font-semibold leading-tight">{c.name}</span>
+                    <span className='flex shrink-0 items-center gap-1 pr-0.5 group-hover:pr-5'>
+                      {src === 'project' && (
+                        <Badge className='shrink-0 px-1.5 py-0 text-[10px]' title={derived ? '板上已放置的元件，自动归入项目元件库（团队成员共用）' : '项目元件库：团队成员共用'}>
+                          {derived ? '项目·在用' : '项目'}
+                        </Badge>
+                      )}
+                      {src === 'personal' && <Badge variant='secondary' className='shrink-0 px-1.5 py-0 text-[10px]' title='个人元件库：仅你的账号可见'>个人</Badge>}
+                      <Badge variant='outline' className='shrink-0 px-1.5 py-0 text-[10px] font-normal'>{categoryName(c.category)}</Badge>
+                    </span>
+                  </div>
+                  <div className="text-[11.5px] text-muted-foreground">{c.footprint.name} · {c.params['封装'] ?? c.params['类型'] ?? ''}</div>
+                  <div className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{Object.entries(c.params).map(([k, v]) => k + ' ' + v).join(' · ')}</div>
+                </div>
+              </button>
+              {deletable && (
+                <button
+                  type='button'
+                  className='absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-md bg-card/95 text-muted-foreground opacity-0 shadow-sm transition-colors hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100'
+                  title={src === 'project' ? '从项目元件库删除' : '从个人元件库删除'}
+                  aria-label={src === 'project' ? '从项目元件库删除' : '从个人元件库删除'}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    askDelete(c, src)
+                  }}
+                >
+                  <Trash2 className='h-3.5 w-3.5' />
+                </button>
+              )}
             </div>
-          </button>
-        ))}
+          )
+        })}
         {items.length === 0 && (
           <div className="py-5 text-center text-xs text-muted-foreground">
-            {source === 'project' && projects.length === 0 ? '这个项目还没有项目元件库条目（导入 Gerber 反推出的封装会放在这里）' : '没有匹配的元件'}
+            {source === 'project' && projects.length === 0
+              ? '这个项目还没有元件：板上已放置的非内置元件会自动归入这里，导入 Gerber 反推出的封装也会放在这里'
+              : '没有匹配的元件'}
           </div>
         )}
       </div>
-      <div className='border-t border-border px-2.5 py-1.5 text-[11px] text-muted-foreground'>右键元件可「加入个人元件库」</div>
+      {notice && <div className='border-t border-border px-2.5 py-1.5 text-[11px] leading-snug text-muted-foreground'>{notice}</div>}
+      <div className='border-t border-border px-2.5 py-1.5 text-[11px] text-muted-foreground'>右键可加入个人库 / 删除自定义条目</div>
       {menu && (
         <>
           <div className='fixed inset-0 z-40' onClick={() => setMenu(null)} onContextMenu={(e) => { e.preventDefault(); setMenu(null) }} />
@@ -688,6 +763,31 @@ export default function LibraryPanel({ onPick, activeId, onCollapse, onAddToPers
             >
               <UserPlus className='h-3.5 w-3.5' />加入个人元件库
             </Button>
+            {menu.src !== 'builtin' && canDelete(menu.c, menu.src) && (
+              <Button
+                variant='ghost'
+                size='sm'
+                className='w-full justify-start gap-1.5 text-destructive hover:text-destructive'
+                onClick={() => {
+                  const c = menu.c
+                  const s = menu.src
+                  setMenu(null)
+                  askDelete(c, s)
+                }}
+              >
+                <Trash2 className='h-3.5 w-3.5' />{menu.src === 'project' ? '从项目元件库删除' : '从个人元件库删除'}
+              </Button>
+            )}
+            {menu.src === 'project' && isBoardDerivedComponent(menu.c.id) && (
+              <div className='max-w-[230px] px-2.5 pb-1.5 pt-0.5 text-[11px] leading-snug text-muted-foreground'>
+                来自板上已放置的元件，随项目自动归入项目元件库（团队共用）；把板上对应元件全部移除后自动消失。
+              </div>
+            )}
+            {menu.src === 'project' && !isBoardDerivedComponent(menu.c.id) && readOnly && (
+              <div className='max-w-[230px] px-2.5 pb-1.5 pt-0.5 text-[11px] leading-snug text-muted-foreground'>
+                你是只读成员，不能删除项目元件库条目。
+              </div>
+            )}
             <Button variant='ghost' size='sm' className='w-full justify-start gap-1.5' onClick={() => setMenu(null)}>
               <X className='h-3.5 w-3.5' />取消
             </Button>
@@ -695,6 +795,28 @@ export default function LibraryPanel({ onPick, activeId, onCollapse, onAddToPers
         </>
       )}
       {modal && <CustomModal onSave={addCustom} onClose={() => setModal(false)} existingNames={customs.map((c) => c.name)} />}
+      <Dialog open={!!del} onOpenChange={(o) => { if (!o && !delBusy) { setDel(null); setDelErr('') } }}>
+        <DialogContent className='sm:max-w-[440px]'>
+          <DialogHeader>
+            <DialogTitle>{del?.src === 'project' ? '从项目元件库删除' : '从个人元件库删除'}</DialogTitle>
+            <DialogDescription>
+              {del?.src === 'project'
+                ? '确定从本项目的项目元件库删除「' + (del?.c.name ?? '') + '」吗？团队成员将不再在项目元件库中看到它，板上已放置的元件不受影响。'
+                : '确定从你的个人元件库删除「' + (del?.c.name ?? '') + '」吗？会同时从账号云端和本机缓存移除，其它项目里已放置的元件不受影响。'}
+            </DialogDescription>
+          </DialogHeader>
+          {delErr && (
+            <Alert variant='warning'>
+              <AlertTriangle />
+              <span>{delErr}</span>
+            </Alert>
+          )}
+          <DialogFooter>
+            <Button variant='outline' disabled={delBusy} onClick={() => { setDel(null); setDelErr('') }}>取消</Button>
+            <Button variant='destructive' disabled={delBusy} onClick={() => void confirmDelete()}>{delBusy ? '删除中…' : '确认删除'}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

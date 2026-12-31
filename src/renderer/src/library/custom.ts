@@ -1,5 +1,5 @@
-// 用途：元件库运行时。个人元件库（账号云端 /v1/library + localStorage 缓存兜底）+ 项目元件库（随项目存服务器、团队共用）；
-// 供元件面板 / 属性 / 3D / 悬停 / 原理图 / Agent 统一查询（内置 > 项目 > 个人）。
+// 用途：元件库运行时。个人元件库（账号云端 /v1/library + localStorage 缓存兜底）+ 项目元件库（随项目存服务器、团队共用）+ 项目内已有元件（由板上 footprint 自动归入）；
+// 供元件面板 / 属性 / 3D / 悬停 / 原理图 / Agent 统一查询（内置 > 项目 > 项目内元件 > 个人）。
 import { LIBRARY, findComponent } from './catalog'
 import type { LibraryComponent } from '@/types/library'
 
@@ -48,6 +48,14 @@ function writeCache(list: LibraryComponent[]): void {
   }
 }
 
+// 读改写云端元件库的操作串行执行，避免并发（连续添加/删除）互相覆盖
+let libQueue: Promise<unknown> = Promise.resolve()
+function enqueue<T>(task: () => Promise<T>): Promise<T> {
+  const run = libQueue.then(task, task)
+  libQueue = run.then(() => undefined, () => undefined)
+  return run
+}
+
 // ---- 个人元件库（账号级） ----
 let customs: LibraryComponent[] = readCache()
 const listeners = new Set<() => void>()
@@ -69,14 +77,41 @@ export function subscribeCustomComponents(fn: () => void): () => void {
   }
 }
 
-// ---- 项目元件库（项目级，团队共用；Gerber 导入反推的封装写在这里） ----
+// ---- 项目元件库（项目级，团队共用） ----
+// projectLib：存在项目库里、随项目同步给团队的条目；boardLib：板上已放置、但项目库里还没有的非内置元件（随项目自动归入，不必单独存一份）。
 let projectLib: LibraryComponent[] = []
+let boardLib: LibraryComponent[] = []
+let projectMerged: LibraryComponent[] = []
 let projectPid = ''
 let requestedPid = ''
 const projectListeners = new Set<() => void>()
 
+function rebuildProject(): void {
+  if (boardLib.length === 0) {
+    projectMerged = projectLib
+    return
+  }
+  const seen = new Set(projectLib.map((c) => c.id))
+  const extra = boardLib.filter((c) => !seen.has(c.id))
+  projectMerged = extra.length ? [...projectLib, ...extra] : projectLib
+}
+function notifyProject(): void {
+  for (const l of projectListeners) l()
+}
+
+/** 项目页签展示用：项目库条目 + 板上已放置、尚未入库的非内置元件。 */
 export function getProjectComponents(): LibraryComponent[] {
+  return projectMerged
+}
+
+/** 真正存在项目库 JSON 里的条目（可删除/可同步给团队）。 */
+export function getStoredProjectComponents(): LibraryComponent[] {
   return projectLib
+}
+
+/** 这个 id 是否来自「板上已有元件」自动归入（而不是项目库 JSON 里的条目）。 */
+export function isBoardDerivedComponent(id: string): boolean {
+  return boardLib.some((c) => c.id === id) && !projectLib.some((c) => c.id === id)
 }
 
 export function getProjectLibraryPid(): string {
@@ -84,9 +119,22 @@ export function getProjectLibraryPid(): string {
 }
 
 export function setProjectComponents(list: LibraryComponent[], pid = projectPid): void {
-  if (pid !== projectPid) projectPid = pid
+  if (pid !== projectPid) {
+    projectPid = pid
+    projectLib = []
+    boardLib = []
+  }
   projectLib = validList(list)
-  for (const l of projectListeners) l()
+  rebuildProject()
+  notifyProject()
+}
+
+/** 设置「板上已有元件」自动归入的元件（只影响当前项目，不写云端）。 */
+export function setBoardComponents(list: LibraryComponent[], pid = projectPid): void {
+  if (pid !== projectPid) return
+  boardLib = validList(list)
+  rebuildProject()
+  notifyProject()
 }
 
 export function subscribeProjectComponents(fn: () => void): () => void {
@@ -96,9 +144,16 @@ export function subscribeProjectComponents(fn: () => void): () => void {
   }
 }
 
-/** 打开项目时调用：从服务器拉取项目元件库（失败保留当前内存）。 */
+/** 打开项目时调用：从服务器拉取项目元件库（失败保留当前内存；切换项目会清空旧数据）。 */
 export async function refreshProjectLibrary(pid: string): Promise<LibraryComponent[]> {
   requestedPid = pid
+  if (projectPid !== pid) {
+    projectPid = pid
+    projectLib = []
+    boardLib = []
+    rebuildProject()
+    notifyProject()
+  }
   try {
     const list = await window.minihub.projects.libraryGet(pid)
     // 期间已切换到别的项目时丢弃这次结果
@@ -106,11 +161,14 @@ export async function refreshProjectLibrary(pid: string): Promise<LibraryCompone
   } catch {
     /* 网络不可用：保持已有内容 */
   }
-  return projectLib
+  return getProjectComponents()
 }
 
 /** 整表保存项目元件库（新建项目导入后写入）。 */
-export async function saveProjectLibrary(pid: string, comps: LibraryComponent[]): Promise<{ ok: boolean; error?: string }> {
+export function saveProjectLibrary(pid: string, comps: LibraryComponent[]): Promise<{ ok: boolean; error?: string }> {
+  return enqueue(() => saveProjectLibraryNow(pid, comps))
+}
+async function saveProjectLibraryNow(pid: string, comps: LibraryComponent[]): Promise<{ ok: boolean; error?: string }> {
   try {
     await window.minihub.projects.librarySave(pid, comps)
     setProjectComponents(comps, pid)
@@ -121,7 +179,13 @@ export async function saveProjectLibrary(pid: string, comps: LibraryComponent[])
 }
 
 /** 合并新增到项目元件库：先读云端最新内容（避免覆盖队友的改动）再整表写回。 */
-export async function addProjectComponents(
+export function addProjectComponents(
+  pid: string,
+  added: LibraryComponent[]
+): Promise<{ components: LibraryComponent[]; ok: boolean; error?: string }> {
+  return enqueue(() => addProjectComponentsNow(pid, added))
+}
+async function addProjectComponentsNow(
   pid: string,
   added: LibraryComponent[]
 ): Promise<{ components: LibraryComponent[]; ok: boolean; error?: string }> {
@@ -145,15 +209,47 @@ export async function addProjectComponents(
   }
 }
 
-/** 内置 + 项目 + 个人统一查表（元件 id 全局唯一；同 id 时项目库优先于个人库）。 */
+/** 从项目元件库删除（读云端最新 → 过滤 → 写回，避免覆盖队友其它条目；只读成员会被服务器拒绝）。 */
+export function removeProjectComponents(pid: string, ids: string[]): Promise<{ components: LibraryComponent[]; ok: boolean; error?: string }> {
+  return enqueue(() => removeProjectComponentsNow(pid, ids))
+}
+async function removeProjectComponentsNow(pid: string, ids: string[]): Promise<{ components: LibraryComponent[]; ok: boolean; error?: string }> {
+  const drop = new Set(ids)
+  if (drop.size === 0) return { components: projectPid === pid ? projectLib : [], ok: true }
+  let remote: LibraryComponent[] | null = null
+  try {
+    const rec = await window.minihub.projects.libraryGet(pid)
+    if (Array.isArray(rec)) remote = validList(rec)
+  } catch {
+    /* 下面统一回报 */
+  }
+  if (!remote) return { components: projectPid === pid ? projectLib : [], ok: false, error: '读取项目元件库失败，请检查网络后重试' }
+  const next = remote.filter((c) => !drop.has(c.id))
+  try {
+    await window.minihub.projects.librarySave(pid, next)
+    if (projectPid === pid) setProjectComponents(next, pid)
+    return { components: next, ok: true }
+  } catch (e) {
+    return { components: remote, ok: false, error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+/** 内置 + 项目库 + 项目内已有元件 + 个人统一查表（同 id 时项目库优先于个人库）。 */
 export function findAnyComponent(id: string): LibraryComponent | undefined {
-  return LIBRARY.find((c) => c.id === id) ?? projectLib.find((c) => c.id === id) ?? customs.find((c) => c.id === id) ?? findComponent(id)
+  return (
+    LIBRARY.find((c) => c.id === id) ??
+    projectLib.find((c) => c.id === id) ??
+    boardLib.find((c) => c.id === id) ??
+    customs.find((c) => c.id === id) ??
+    findComponent(id)
+  )
 }
 
 export function listAllComponents(): LibraryComponent[] {
   const map = new Map<string, LibraryComponent>()
   for (const c of LIBRARY) map.set(c.id, c)
   for (const c of projectLib) if (!map.has(c.id)) map.set(c.id, c)
+  for (const c of boardLib) if (!map.has(c.id)) map.set(c.id, c)
   for (const c of customs) if (!map.has(c.id)) map.set(c.id, c)
   return [...map.values()]
 }
@@ -170,7 +266,12 @@ export async function refreshCustomComponents(): Promise<LibraryComponent[]> {
 }
 
 /** 合并新增（按 id 去重覆盖）：先写本机缓存，再整表同步到云端账号。 */
-export async function addCustomComponents(
+export function addCustomComponents(
+  added: LibraryComponent[]
+): Promise<{ components: LibraryComponent[]; cloudOk: boolean; error?: string }> {
+  return enqueue(() => addCustomComponentsNow(added))
+}
+async function addCustomComponentsNow(
   added: LibraryComponent[]
 ): Promise<{ components: LibraryComponent[]; cloudOk: boolean; error?: string }> {
   if (added.length === 0) return { components: customs, cloudOk: true }
@@ -193,6 +294,38 @@ export async function addCustomComponents(
   if (!cloudRead) {
     return { components: next, cloudOk: false, error: '读取云端元件库失败，已保存在本机，暂未同步' }
   }
+  try {
+    await window.minihub.library.save(next)
+    return { components: next, cloudOk: true }
+  } catch (e) {
+    return { components: next, cloudOk: false, error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+/** 从个人元件库删除（本机立即移除；读云端最新 → 过滤 → 写回账号，避免覆盖其它设备上的改动）。 */
+export function removeCustomComponents(
+  ids: string[]
+): Promise<{ components: LibraryComponent[]; cloudOk: boolean; error?: string }> {
+  return enqueue(() => removeCustomComponentsNow(ids))
+}
+async function removeCustomComponentsNow(
+  ids: string[]
+): Promise<{ components: LibraryComponent[]; cloudOk: boolean; error?: string }> {
+  const drop = new Set(ids)
+  if (drop.size === 0) return { components: customs, cloudOk: true }
+  setCustomComponents(customs.filter((c) => !drop.has(c.id)))
+  let remote: LibraryComponent[] | null = null
+  try {
+    const rec = await window.minihub.library.get()
+    if (Array.isArray(rec)) remote = validList(rec)
+  } catch {
+    /* 下面统一回报 */
+  }
+  if (!remote) {
+    return { components: customs, cloudOk: false, error: '读取云端元件库失败，已从本机移除，暂未同步到账号' }
+  }
+  const next = remote.filter((c) => !drop.has(c.id))
+  setCustomComponents(next)
   try {
     await window.minihub.library.save(next)
     return { components: next, cloudOk: true }
