@@ -178,7 +178,7 @@ export default function AccountDialog({ open, onOpenChange, user, onUserChange, 
                       ['注册时间', fmtDate(user.createdAt)],
                       ['存储位置', '云端账号库（Minihub 服务器）'],
                       ['账号同步', '已启用（可跨设备登录）'],
-                      ['Agent 模型服务', '在「设置 → Agent 模型」配置']
+                      ['Agent', '已停用']
                     ] as [string, string][]).map(([label, value]) => (
                       <div key={label} className='flex items-center justify-between gap-3 border-b border-border px-4 py-2.5 last:border-b-0'>
                         <span className='text-muted-foreground'>{label}</span>

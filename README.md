@@ -1,6 +1,6 @@
 # Minihub EDA
 
-简约的板级 EDA 桌面应用：桌面端画 PCB / 原理图、导入导出 Gerber，账号与项目云端同步，内置会调用工具的 PCB Agent，还有能看到别人作品的项目广场。
+简约的板级 EDA 桌面应用：桌面端画 PCB / 原理图、导入导出 Gerber，账号与项目云端同步，还有能看到别人作品的项目广场。（积分系统与内置 Agent 当前已封存停用，见下文）
 
 - **桌面端**：Electron 44 + React 18 + TypeScript + electron-vite + Tailwind CSS / shadcn-ui
 - **服务端**（`server/`，独立工程）：TypeScript + Express 5 + MySQL 8（mysql2）+ `@earendil-works/pi-agent-core` / `pi-ai`（服务端 Agent），SSE 流式
@@ -11,7 +11,7 @@
 ### 账号与云端同步
 - 注册 / 登录（scrypt + salt 密码哈希，会话 token 存本地 `data/session.json`）、退出、改名字、改密码（重名会被 409 拦下）
 - 项目（PCB `board` + 原理图 `sch` + 项目元件库 `library`）、聊天记录、个人自定义元件库都存云端 MySQL `minihub_eda`，换电脑登录同一账号即同步；首页提示「数据保存在云端（随账号同步）」
-- 积分与充值：每日签到、积分流水、兑换码、购买积分套餐、支付页（`/v1/points/*`、`/pay/:token`）；Agent 调用按 token 扣积分
+- 积分与充值（**已封存**）：左侧「积分」按钮保留，点进去只显示「积分系统正在开发中」占位；服务端 `/v1/points/*`、支付页 `/pay/:token`、广场激励 `POST /v1/showcase/:itemId/tip` 统一返回 403 `POINTS_UNDER_DEVELOPMENT`，不读写积分账本、不创建支付单；客户端积分页不再请求任何积分接口
 - 更新检测：设置里「检查更新」，先查自己服务器的更新源 `GET /v1/app-update`，失败回退 GitHub Releases API；显示版本说明 + 安装包下载（走自己服务器，国内直连）
 
 ### 多人协作
@@ -29,7 +29,7 @@
 
 ### 首页 / 项目管理
 - 项目卡片列表（新建 / 打开 / 重命名 / 删除，带 PCB 缩略图与 元件 / 走线 / 过孔 / 铜区 统计）、搜索
-- 新建项目、创建示例板、导入 Gerber、我的（账户）、积分、设置
+- 新建项目、创建示例板、导入 Gerber、我的（账户）、积分（保留按钮，页面显示开发中）、设置
 - 主题：浅色（默认）/ 深色 / 跟随系统；窗口背景：纯色 / 半透明 / 玻璃
 
 ### PCB 编辑器（Canvas 2D 自绘）
@@ -101,12 +101,12 @@
 - Gerber 文件：查看内容、单文件下载、下载全部 ZIP（`makeZip` store，UTF-8）；作者不允许下载时仅作者可下、其他人 403
 
 ### 广场点赞与激励
-- **列表卡片上可直接点赞 / 激励**（不用点进详情）：点赞后按钮变成红底白字「已点赞 · N」并带爱心粒子；激励弹确认框、成功后金币粒子；详情页同样有这两个按钮
+- **列表卡片上可直接点赞 / 激励**（不用点进详情）：点赞后按钮变成红底白字「已点赞 · N」并带爱心粒子；激励按钮保留但显示「激励 · 正在开发」/「激励作者 · 正在开发」，点击只弹出「积分系统正在开发中」提示，不再发起激励请求
 - **点赞**：详情页「点赞 · N」按钮，点一下点赞、再点取消（切换）；列表卡片显示赞数
-- **激励作者**：详情页「激励作者 · 15 积分」→ 确认弹窗 → 读者扣 **15** 积分，平台手续费 **6** 积分，作者到账 **9** 积分（同一事务内写 `mh_pub_tips` 两笔积分流水：`tip` -15、`tip_income` +9）；不能激励自己的项目（400），积分不足 402
-- 详情/列表返回 `liked / likeCount / tipCount / tipTotal`（作者已收到净额合计）
-- **粒子动效**（`components/ParticleBurst.tsx` + `home.css`）：点赞成功 → 爱心粒子扩散上浮；激励成功 → 金币/光点迸发 + 光环 + 光晕（纯 CSS 动画，播完自动消失）
-- 数据表：`mh_pub_likes(project_id,user_id)`、`mh_pub_tips`（migration `006_showcase_likes_tips.sql`）；接口 `POST /v1/showcase/:id/like`、`POST /v1/showcase/:id/tip`
+- **激励作者（已封存）**：按钮保留、点击弹「积分系统正在开发中」；服务端 `POST /v1/showcase/:itemId/tip` 返回 403 `POINTS_UNDER_DEVELOPMENT`（封存前规则：读者扣 15 积分，平台手续费 6，作者到账 9，事务内写 `mh_pub_tips` 与两笔流水）
+- 详情/列表仍返回 `liked / likeCount / tipCount / tipTotal`（历史数据只读展示：此前已收到的激励次数/净额）
+- **粒子动效**（`components/ParticleBurst.tsx` + `home.css`）：点赞成功 → 爱心粒子扩散上浮（激励封存期间不再触发金币粒子，纯 CSS 动画播完自动消散）
+- 数据表：`mh_pub_likes(project_id,user_id)`、`mh_pub_tips`（migration `006_showcase_likes_tips.sql`）；接口 `POST /v1/showcase/:id/like`（可用）、`POST /v1/showcase/:id/tip`（已封存，403）
 
 ### 广场「个人项目管理」与浏览数
 - 推荐页右上角「发布项目」左侧的「**个人项目管理**」按钮 → 列出我发布到广场的全部项目
@@ -115,14 +115,11 @@
 - 浏览数口径：**其他登录用户打开项目详情**才计 1 次；**作者本人查看不计**；**同一用户对同一项目每天最多计 1 次**（`mh_pub_views` 主键 `(project_id, viewer_id, day)` 去重 + `INSERT IGNORE`）；详情页元信息显示「N 次浏览」
 - 接口：`GET /v1/showcase/mine`（我的发布，含统计）；列表 / 用户主页 / 详情响应均带 `views`；migration `007_showcase_views.sql`（`mh_pub_projects.views`、`mh_pub_views`）
 
-### 内置 Agent（PCB 助手）
-- 编辑器顶栏 ✦ 打开，停靠右侧：流式回复、工具调用卡片（运行中 / 完成 / 失败）、设计检查（DRC）结果卡片
-- **每轮自动注入【当前 PCB 快照】**（板名、板框、铜层与当前层、网格、数量、规则、元件速览、网络、选中）→ 先看清再动手
-- **22 个工具**：`get_board_summary` `get_component` `list_components` `list_traces` `list_vias` `list_nets` `run_design_tests` `search_library` `zoom_to` `select_objects` `set_active_layer` `set_net_targets` `auto_assign_nets` `move_trace` `set_trace_points` `set_trace_point` `place_component` `move_component` `rotate_component` `add_trace` `add_via` `delete_objects`
-- 引擎：流式 `tool_calls`（SSE）、**最多 24 步**、结构化错误回执（`{ok:false,error}` 让模型自纠，坏 JSON / 未知工具 / 校验失败都会回给模型）、工具输出过长自动截断
-- **只读 / 计划模式**（📋）：禁止写工具，只分析给步骤；**停止**（AbortController）；**↩ 撤销本轮修改**（每轮开始快照，`host.checkpoint/rollback`）
-- 模型接入：设置里填 OpenAI 兼容地址 + 模型名 + API Key（填自己的 Key 可直接连 DeepSeek 等；留空用登录 token 调本服务器）；未配置时可用内置指令模式
-- 服务端 Agent：`POST /v1/agent/run`（SSE；pi-agent-core runtime + 内置 EDA 工具与 `skills/`，按 token 扣积分）；兼容旧版 `POST /v1/chat/completions`（OpenAI 兼容，支持 stream 透传）
+### 内置 Agent（已停用）
+- 编辑器顶栏 ✦ 按钮保留，点开面板只显示「Agent 已停用」：不显示输入框、不加载模型配置、不能发送消息或执行任何板图操作；设置 → Agent 与账户信息也显示「已停用」，不再提供自定义模型配置或模型探测
+- **停用与积分无关**：Agent 面板与设置不显示积分/余额/扣费文案，不调用任何积分接口；客户端 `runRemoteTurn / runLocalTurn / probeModels` 入口直接抛「Agent 功能已停用」
+- 服务端 `POST /v1/agent/run`、`GET /v1/agent/skills`、`POST /v1/chat/completions` 统一返回 503 `AGENT_DISABLED`，在触达上游模型、积分校验与扣费之前拦截（内置托管模型与自定义模型都不可用）
+- 旧实现（22 个工具、快照注入、计划模式等）代码仍保留在仓库中但已不可达；恢复时移除 `server/src/app.ts` 的 `agentDisabled` 中间件并重新启用 AgentPanel 即可
 
 ### 更新源与发版
 - 服务器托管更新源：`GET /v1/app-update`（读 `releases/app-update.json` 并补全下载 URL）、nginx 静态 `/minihub-agent/releases/`、`POST /v1/admin/upload`（header `X-Upload-Token` = `.env` 的 `UPLOAD_TOKEN`，流式写盘）

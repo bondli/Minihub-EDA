@@ -14,7 +14,7 @@ import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Alert } from '@/components/ui/alert'
 import ConfirmDialog from '@/components/ui/confirm-dialog'
 import ParticleBurst from '@/components/ParticleBurst'
@@ -179,6 +179,23 @@ function ThumbSvg({ preview }: { preview: ShowcasePreview }): JSX.Element {
 
 type FollowChangeResult = { following: boolean; followers: number } | null
 
+/** 积分系统封存中：激励按钮保留，点击只提示正在开发，不发起任何积分请求。 */
+function PointsComingSoonDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }): JSX.Element {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className='sm:max-w-[400px]'>
+        <DialogHeader>
+          <DialogTitle>积分系统正在开发中</DialogTitle>
+          <DialogDescription>敬请期待。</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button onClick={() => onOpenChange(false)}>知道了</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 function ShowcaseCard({
   p,
   onOpen,
@@ -262,9 +279,9 @@ function ShowcaseCard({
                   className='h-7 gap-1 px-2.5 text-xs'
                   disabled={tipBusy}
                   onClick={onTip}
-                  title='激励作者：花 15 积分，平台手续费 6，作者到账 9'
+                  title='积分系统正在开发中，敬请期待'
                 >
-                  <Gift className='h-3.5 w-3.5' />{tipBusy ? '处理中…' : '激励 · 15 积分'}
+                  <Gift className='h-3.5 w-3.5' />激励 · 正在开发
                 </Button>
               )}
             </div>
@@ -464,8 +481,7 @@ function DetailView({
   const [view3D, setView3D] = useState(false)
   const [removeOpen, setRemoveOpen] = useState(false)
   const [liking, setLiking] = useState(false)
-  const [tipBusy, setTipBusy] = useState(false)
-  const [tipConfirmOpen, setTipConfirmOpen] = useState(false)
+  const [tipComingOpen, setTipComingOpen] = useState(false)
   const [fx, setFx] = useState<{ key: number; kind: 'like' | 'tip' } | null>(null)
   // 板图查看：与编辑器同一套渲染器（canvasRenderer），这里只控制铜层/板框/钻孔
   const [viewLayer, setViewLayer] = useState<string>('all')
@@ -537,25 +553,6 @@ function DetailView({
       setErr(e instanceof Error ? e.message : String(e))
     } finally {
       setLiking(false)
-    }
-  }
-
-  // 激励作者：花 15 积分 = 平台手续费 6 + 作者到账 9；成功时放金币粒子
-  const tipProject = async (): Promise<void> => {
-    setTipConfirmOpen(false)
-    if (tipBusy) return
-    setTipBusy(true)
-    setNote('')
-    setErr('')
-    try {
-      const r = await window.minihub.showcase.tip(id)
-      setD((prev) => (prev ? { ...prev, tipCount: r.tipCount, tipTotal: r.tipTotal } : prev))
-      setNote('已激励 ' + r.cost + ' 积分：平台手续费 ' + r.fee + '，作者到账 ' + r.net + '；你的积分余额 ' + r.balance)
-      setFx({ key: Date.now(), kind: 'tip' })
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e))
-    } finally {
-      setTipBusy(false)
     }
   }
 
@@ -640,10 +637,10 @@ function DetailView({
             <Button size='sm' variant={d.liked ? 'default' : 'outline'} className='h-8 gap-1.5' disabled={liking} onClick={() => void toggleLike()} title={d.liked ? '取消点赞' : '点赞'}>
               <Heart className={'h-4 w-4' + (d.liked ? ' fill-current' : '')} />{d.liked ? '已点赞' : '点赞'} · {d.likeCount ?? 0}
             </Button>
-            <Button size='sm' variant='outline' className='h-8 gap-1.5' disabled={tipBusy} onClick={() => { if (d.mine) { setErr('不能激励自己发布的项目'); return } setTipConfirmOpen(true) }} title='激励作者：花 15 积分，平台手续费 6，作者到账 9'>
-              <Gift className='h-4 w-4' />{tipBusy ? '处理中…' : '激励作者 · 15 积分'}
+            <Button size='sm' variant='outline' className='h-8 gap-1.5' onClick={() => setTipComingOpen(true)} title='积分系统正在开发中，敬请期待'>
+              <Gift className='h-4 w-4' />激励作者 · 正在开发
             </Button>
-            <span className='text-[11.5px] text-muted-foreground'>激励 15 积分 = 平台手续费 6 + 作者到账 9{(d.tipCount ?? 0) > 0 ? ' · 已收到 ' + d.tipCount + ' 次激励，作者共到账 ' + (d.tipTotal ?? 0) + ' 积分' : ''}</span>
+            <span className='text-[11.5px] text-muted-foreground'>积分系统正在开发中，激励功能暂未开放{(d.tipCount ?? 0) > 0 ? ' · 此前已收到 ' + d.tipCount + ' 次激励' : ''}</span>
           </div>
           {fx && <ParticleBurst key={fx.key} kind={fx.kind} onDone={() => setFx(null)} />}
 
@@ -753,14 +750,7 @@ function DetailView({
           )}
         </>
       )}
-      <ConfirmDialog
-        open={tipConfirmOpen}
-        onOpenChange={setTipConfirmOpen}
-        title='激励这个项目'
-        description={'将花费 15 积分：其中平台手续费 6 积分，9 积分转给作者。确认激励？'}
-        confirmText='确认激励'
-        onConfirm={() => void tipProject()}
-      />
+      <PointsComingSoonDialog open={tipComingOpen} onOpenChange={setTipComingOpen} />
       <ConfirmDialog
         open={removeOpen}
         onOpenChange={setRemoveOpen}
@@ -1057,7 +1047,6 @@ export default function ExploreView(): JSX.Element {
   const [publishOpen, setPublishOpen] = useState(false)
   const [followBusy, setFollowBusy] = useState<number | null>(null)
   const [likeBusy, setLikeBusy] = useState<number | null>(null)
-  const [tipBusyId, setTipBusyId] = useState<number | null>(null)
   const [tipTarget, setTipTarget] = useState<ShowcaseItem | null>(null)
   const [listFx, setListFx] = useState<{ key: number; kind: 'like' | 'tip' } | null>(null)
 
@@ -1121,22 +1110,6 @@ export default function ExploreView(): JSX.Element {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
       setLikeBusy(null)
-    }
-  }
-
-  const tipItem = async (it: ShowcaseItem): Promise<void> => {
-    setTipTarget(null)
-    if (tipBusyId !== null) return
-    setTipBusyId(it.id)
-    setError('')
-    try {
-      const r = await window.minihub.showcase.tip(it.id)
-      setItems((prev) => prev.map((x) => (x.id === it.id ? { ...x, tipCount: r.tipCount, tipTotal: r.tipTotal } : x)))
-      setListFx({ key: Date.now(), kind: 'tip' })
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setTipBusyId(null)
     }
   }
 
@@ -1235,21 +1208,13 @@ export default function ExploreView(): JSX.Element {
               followBusy={followBusy}
               onLike={() => void likeItem(p)}
               likeBusy={likeBusy === p.id}
-              onTip={() => { if (p.mine) { setError('不能激励自己发布的项目'); return } setTipTarget(p) }}
-              tipBusy={tipBusyId === p.id}
+              onTip={() => setTipTarget(p)}
             />
           ))}
         </div>
       )}
 
-      <ConfirmDialog
-        open={!!tipTarget}
-        onOpenChange={(o) => { if (!o) setTipTarget(null) }}
-        title={'激励「' + (tipTarget?.name || '') + '」'}
-        description={'将花费 15 积分：其中平台手续费 6 积分，9 积分转给作者。确认激励？'}
-        confirmText='确认激励'
-        onConfirm={() => { if (tipTarget) void tipItem(tipTarget) }}
-      />
+      <PointsComingSoonDialog open={!!tipTarget} onOpenChange={(o) => { if (!o) setTipTarget(null) }} />
       {listFx && <ParticleBurst key={listFx.key} kind={listFx.kind} onDone={() => setListFx(null)} />}
 
       {publishOpen && (

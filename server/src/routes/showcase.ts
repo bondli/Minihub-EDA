@@ -464,6 +464,8 @@ router.post('/:itemId/like', async (req, res, next) => {
 // 激励项目作者：读者 -15 积分，平台手续费 6，作者 +9
 router.post('/:itemId/tip', async (req, res, next) => {
   try {
+    // 积分系统封存中：入口保留，直接提示开发中，不读写账本（恢复时删掉下面这行）
+    throw new ApiError(403, '积分系统正在开发中，敬请期待', 'POINTS_UNDER_DEVELOPMENT')
     const uid = uidOf(req)
     const itemId = parseId(String(req.params.itemId))
     const rows = await query<RowDataPacket[]>('SELECT id, user_id, name FROM mh_pub_projects WHERE id = ?', [itemId])

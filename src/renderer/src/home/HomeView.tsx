@@ -394,7 +394,7 @@ export default function HomeView({ theme, onThemeChange, bgStyle, onBgStyle, onO
           <div className='hero-main'>
             <Badge variant='secondary' className='mb-3 border-[#40f0d033] bg-[color:var(--accent-soft)] text-primary'>板级 EDA · 轻量 · 云端同步</Badge>
             <h1>{greet}，{user.name}</h1>
-            <p>画板、走线、放元件，导入导出 Gerber；内置 Agent 帮你看板、检查、改线 —— 都在一个窗口里完成。</p>
+            <p>画板、走线、放元件，导入导出 Gerber —— 都在一个窗口里完成。</p>
             <div className='hero-actions'>
               <Button size='lg' onClick={() => setNewOpen(true)}><Plus />新建项目</Button>
               <Button size='lg' variant='outline' onClick={() => setImportOpen(true)}><Upload />导入 Gerber / ZIP</Button>

@@ -12,6 +12,8 @@ import { AGENT_TOOLS, executeTool, isReadOnlyTool } from './tools'
 import { layersOf } from '@/types/layers'
 
 const CONFIG_KEY = 'minihub.agent.config'
+/** Agent 已停用：内置托管模型与自定义模型都不再发起任何请求。恢复时改为 false（或移除各入口守卫）。 */
+export const AGENT_DISABLED = true
 export function loadAgentConfig(): AgentConfig {
   try {
     const raw = localStorage.getItem(CONFIG_KEY)
@@ -36,6 +38,7 @@ export function isAgentConfigured(c: AgentConfig): boolean {
 
 /** 探测 OpenAI 兼容服务的可用模型列表：GET {baseUrl}/models，apiKey 为空时退回当前登录 token。 */
 export async function probeModels(baseUrl: string, apiKey: string): Promise<string[]> {
+  if (AGENT_DISABLED) throw new Error('Agent 功能已停用')
   const base = baseUrl.trim().replace(/\/+$/, '')
   if (!base) throw new Error('请先填写 Base URL')
   let token = apiKey.trim()
@@ -273,6 +276,7 @@ export async function runRemoteTurn(
   userText: string,
   opts: RemoteTurnOptions = {}
 ): Promise<string> {
+  if (AGENT_DISABLED) throw new Error('Agent 功能已停用')
   const { signal, onEvent, readOnly = false, maxSteps = 24 } = opts
   if (host.checkpoint) host.checkpoint()
   const snapshot = buildBoardSnapshot(host)
@@ -322,6 +326,7 @@ export async function runRemoteTurn(
 
 // ---- 未配置模型时的内置指令模式 ----
 export async function runLocalTurn(host: IAgentHost, input: string): Promise<AgentTurnResult> {
+  if (AGENT_DISABLED) throw new Error('Agent 功能已停用')
   const text = input.trim()
   const toolEvents: AgentToolEvent[] = []
   const run = (name: string, args: unknown): { text: string; data?: unknown } => {
@@ -466,7 +471,7 @@ export async function runLocalTurn(host: IAgentHost, input: string): Promise<Age
   }
 
   return {
-    text: '（当前使用内置模型）我能直接执行：测试当前 PCB、板子概况、元件库、放一个电阻 / 放一个 LED 在 30,20、移动 R1 到 20,20、旋转 R1、删除 R1、删除悬空走线、连线 (12,20) (30,20)、过孔 25,20、定位 R1。\n在 首页 → 设置 → Agent 模型 中开启自定义模型并填写地址后即可自由对话。',
+    text: 'Agent 功能已停用。',
     toolEvents
   }
 }
