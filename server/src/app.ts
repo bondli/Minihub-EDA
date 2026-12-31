@@ -59,13 +59,6 @@ export function createApp() {
   app.use('/v1/points', pointsSealed)
   app.use('/pay', pointsSealed)
 
-  // Agent 已停用：内置托管模型与自定义模型都不再提供，不触达上游模型、与积分无关
-  const agentDisabled = (_req: express.Request, _res: express.Response, next: express.NextFunction): void => {
-    next(new ApiError(503, 'Agent 功能已停用', 'AGENT_DISABLED'))
-  }
-  app.use('/v1/agent', agentDisabled)
-  app.use('/v1/chat/completions', agentDisabled)
-
   app.use('/v1/auth', authRouter)
   app.use('/v1/points', pointsRouter)
   app.use('/v1/projects', projectsRouter)

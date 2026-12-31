@@ -1,4 +1,4 @@
-// 用途：Agent 模型引擎：配置存取、系统提示、每轮自动注入的 PCB 快照、流式 OpenAI 兼容 tool-calling（可中止 / 只读计划模式 / 步数上限）、未配置模型时的本地指令模式。
+// 用途：Agent 模型引擎：配置存取、系统提示、每轮自动注入的 PCB 快照、流式 OpenAI 兼容 tool-calling（可中止 / 只读计划模式 / 步数上限）。只直连用户自备密钥的模型服务，不使用 Minihub 账号凭据或服务端托管模型。
 import type {
   AgentChatMessage,
   AgentConfig,
@@ -12,8 +12,6 @@ import { AGENT_TOOLS, executeTool, isReadOnlyTool } from './tools'
 import { layersOf } from '@/types/layers'
 
 const CONFIG_KEY = 'minihub.agent.config'
-/** Agent 已停用：内置托管模型与自定义模型都不再发起任何请求。恢复时改为 false（或移除各入口守卫）。 */
-export const AGENT_DISABLED = true
 export function loadAgentConfig(): AgentConfig {
   try {
     const raw = localStorage.getItem(CONFIG_KEY)
@@ -33,24 +31,16 @@ export function saveAgentConfig(c: AgentConfig): void {
 }
 
 export function isAgentConfigured(c: AgentConfig): boolean {
-  return c.enabled === true && !!c.baseUrl.trim() && !!c.model.trim()
+  return c.enabled === true && !!c.baseUrl.trim() && !!c.apiKey.trim() && !!c.model.trim()
 }
 
-/** 探测 OpenAI 兼容服务的可用模型列表：GET {baseUrl}/models，apiKey 为空时退回当前登录 token。 */
+/** 探测 OpenAI 兼容服务的可用模型列表：GET {baseUrl}/models，只使用用户自己的 API Key。 */
 export async function probeModels(baseUrl: string, apiKey: string): Promise<string[]> {
-  if (AGENT_DISABLED) throw new Error('Agent 功能已停用')
   const base = baseUrl.trim().replace(/\/+$/, '')
   if (!base) throw new Error('请先填写 Base URL')
-  let token = apiKey.trim()
-  if (!token) {
-    try {
-      token = await window.minihub.auth.token()
-    } catch {
-      token = ''
-    }
-  }
-  const headers: Record<string, string> = { Accept: 'application/json' }
-  if (token) headers.Authorization = 'Bearer ' + token
+  const token = apiKey.trim()
+  if (!token) throw new Error('请填写你自己的 API Key')
+  const headers: Record<string, string> = { Accept: 'application/json', Authorization: 'Bearer ' + token }
   const url = base + '/models'
   let res: Response
   try {
@@ -217,10 +207,8 @@ function readEventStream(res: Response, onDelta?: (d: string) => void): Promise<
 
 export async function callModel(cfg: AgentConfig, messages: AgentChatMessage[], opts: { signal?: AbortSignal; onDelta?: (d: string) => void } = {}): Promise<ModelReply> {
   const url = cfg.baseUrl.trim().replace(/\/+$/, '') + '/chat/completions'
-  const apiKey = cfg.apiKey.trim()
-  const userToken = await window.minihub.auth.token()
-  const token = apiKey || userToken
-  if (!token) throw new Error('请先登录，或在 Agent 设置里填你自己的 API Key')
+  const token = cfg.apiKey.trim()
+  if (!token) throw new Error('请先在 Agent 设置里填你自己的 API Key')
   const headers: Record<string, string> = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, Accept: 'text/event-stream, application/json' }
   let res: Response
   try {
@@ -276,7 +264,6 @@ export async function runRemoteTurn(
   userText: string,
   opts: RemoteTurnOptions = {}
 ): Promise<string> {
-  if (AGENT_DISABLED) throw new Error('Agent 功能已停用')
   const { signal, onEvent, readOnly = false, maxSteps = 24 } = opts
   if (host.checkpoint) host.checkpoint()
   const snapshot = buildBoardSnapshot(host)
@@ -326,7 +313,6 @@ export async function runRemoteTurn(
 
 // ---- 未配置模型时的内置指令模式 ----
 export async function runLocalTurn(host: IAgentHost, input: string): Promise<AgentTurnResult> {
-  if (AGENT_DISABLED) throw new Error('Agent 功能已停用')
   const text = input.trim()
   const toolEvents: AgentToolEvent[] = []
   const run = (name: string, args: unknown): { text: string; data?: unknown } => {
@@ -471,7 +457,7 @@ export async function runLocalTurn(host: IAgentHost, input: string): Promise<Age
   }
 
   return {
-    text: 'Agent 功能已停用。',
+    text: '没有匹配到可在本地直接执行的指令。',
     toolEvents
   }
 }

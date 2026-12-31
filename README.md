@@ -1,6 +1,6 @@
 # Minihub EDA
 
-简约的板级 EDA 桌面应用：桌面端画 PCB / 原理图、导入导出 Gerber，账号与项目云端同步，还有能看到别人作品的项目广场。（积分系统与内置 Agent 当前已封存停用，见下文）
+简约的板级 EDA 桌面应用：桌面端画 PCB / 原理图、导入导出 Gerber，账号与项目云端同步，还有能看到别人作品的项目广场。（积分系统当前已封存并显示「正在开发中」；Agent 只能使用你自备密钥的模型，服务端内置托管模型已停用，见下文）
 
 - **桌面端**：Electron 44 + React 18 + TypeScript + electron-vite + Tailwind CSS / shadcn-ui
 - **服务端**（`server/`，独立工程）：TypeScript + Express 5 + MySQL 8（mysql2）+ `@earendil-works/pi-agent-core` / `pi-ai`（服务端 Agent），SSE 流式
@@ -115,11 +115,12 @@
 - 浏览数口径：**其他登录用户打开项目详情**才计 1 次；**作者本人查看不计**；**同一用户对同一项目每天最多计 1 次**（`mh_pub_views` 主键 `(project_id, viewer_id, day)` 去重 + `INSERT IGNORE`）；详情页元信息显示「N 次浏览」
 - 接口：`GET /v1/showcase/mine`（我的发布，含统计）；列表 / 用户主页 / 详情响应均带 `views`；migration `007_showcase_views.sql`（`mh_pub_projects.views`、`mh_pub_views`）
 
-### 内置 Agent（已停用）
-- 编辑器顶栏 ✦ 按钮保留，点开面板只显示「Agent 已停用」：不显示输入框、不加载模型配置、不能发送消息或执行任何板图操作；设置 → Agent 与账户信息也显示「已停用」，不再提供自定义模型配置或模型探测
-- **停用与积分无关**：Agent 面板与设置不显示积分/余额/扣费文案，不调用任何积分接口；客户端 `runRemoteTurn / runLocalTurn / probeModels` 入口直接抛「Agent 功能已停用」
-- 服务端 `POST /v1/agent/run`、`GET /v1/agent/skills`、`POST /v1/chat/completions` 统一返回 503 `AGENT_DISABLED`，在触达上游模型、积分校验与扣费之前拦截（内置托管模型与自定义模型都不可用）
-- 旧实现（22 个工具、快照注入、计划模式等）代码仍保留在仓库中但已不可达；恢复时移除 `server/src/app.ts` 的 `agentDisabled` 中间件并重新启用 AgentPanel 即可
+### Agent（仅自备模型；内置托管模型已停用）
+- 编辑器顶栏 ✦ 按钮打开 Agent 面板：支持流式对话、工具卡片（运行中/成功/失败）、只读计划模式、停止生成、撤销整轮修改（22 个工具、快照注入保留不变）
+- **只能使用你自备的模型**：在 设置 → Agent 模型（或面板右上角 ⋯ → 设置）填写自己的 OpenAI 兼容服务 Base URL、API Key，探测并选择默认模型；三项均必填，`enabled` 恒为真。请求由客户端**直连**你填写的 Base URL（`{baseUrl}/models`、`{baseUrl}/chat/completions`），不经过 Minihub 服务器、不使用登录账号 token，也不回退到服务端托管模型或本地离线兜底
+- 未配置时面板显示「未配置模型」，发送只给出配置引导、不发任何网络请求；**Agent 与积分无关**：面板与设置不显示积分/余额/扣费文案，对话过程不调用任何积分/激励 IPC
+- 服务端内置托管模型（`UPSTREAM_API_KEY`）已停用：`POST /v1/agent/run` 与 `POST /v1/chat/completions` 在触达上游、积分校验与扣费之前直接返回 503 `AGENT_HOSTED_MODEL_DISABLED`（文案不含积分）；`GET /v1/agent/skills` 仍返回静态技能列表。积分系统封存（`/v1/points/*`、`/pay/:token`、广场激励均 403 `POINTS_UNDER_DEVELOPMENT`）与 Agent 停用相互独立
+- API Key 仅保存在本机（`minihub.agent.config`）；`src/renderer/src/agent/llm.ts` 中 `probeModels` / `callModel` 只读取配置里的用户 API Key
 
 ### 更新源与发版
 - 服务器托管更新源：`GET /v1/app-update`（读 `releases/app-update.json` 并补全下载 URL）、nginx 静态 `/minihub-agent/releases/`、`POST /v1/admin/upload`（header `X-Upload-Token` = `.env` 的 `UPLOAD_TOKEN`，流式写盘）

@@ -11,6 +11,11 @@ import { charLen } from '../db/pool.js'
 const router = Router()
 const limiter = createRateLimiter(config.rateLimitPerMin).middleware
 
+// 服务端托管模型封存：不触达上游模型、不读写积分；Agent 只允许用户在客户端配置自己的模型直连
+function rejectHostedModel(): void {
+  throw new ApiError(503, '内置托管模型已停用，请在 Agent 设置中配置你自己的模型', 'AGENT_HOSTED_MODEL_DISABLED')
+}
+
 function modelFor(name: unknown): string {
   if (!name || name === 'minihub-agent' || name === 'minihub') return config.upstreamModel
   return String(name)
@@ -18,6 +23,7 @@ function modelFor(name: unknown): string {
 
 router.post('/v1/chat/completions', limiter, requireUser, async (req, res, next) => {
   try {
+    rejectHostedModel()
     const uid = uidOf(req)
     if (!config.upstreamKey) throw new ApiError(503, 'server 未配置 UPSTREAM_API_KEY 环境变量')
     const rawBody = req.body

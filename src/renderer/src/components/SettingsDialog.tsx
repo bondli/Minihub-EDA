@@ -1,13 +1,17 @@
-// 用途：设置弹窗（首页左侧栏「设置」进入）：左侧导航，右侧内容（外观 / Agent（已停用，仅展示说明）/ 应用更新）。
+// 用途：设置弹窗（首页左侧栏「设置」进入）：左侧导航，右侧内容（外观 / Agent 模型（仅用户自备模型）/ 应用更新）。
 // 主题与应用背景的唯一入口。
 import { useEffect, useState } from 'react'
 import type { UpdateInfo } from '@/types/ipc'
+import { loadAgentConfig, saveAgentConfig, probeModels } from '@/agent/llm'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import OptionCard from '@/components/ui/option-card'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Palette, Bot, RefreshCw, Sun, Moon, Monitor, Square, Layers, Sparkles, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { Palette, Bot, RefreshCw, Sun, Moon, Monitor, Square, Layers, Sparkles, AlertCircle, CheckCircle2, Info } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 type SettingsTabKey = 'appearance' | 'agent' | 'update'
@@ -23,7 +27,7 @@ interface SettingsDialogProps {
 
 const NAV_ITEMS: { key: SettingsTabKey; label: string; icon: typeof Palette }[] = [
   { key: 'appearance', label: '外观', icon: Palette },
-  { key: 'agent', label: 'Agent', icon: Bot },
+  { key: 'agent', label: 'Agent 模型', icon: Bot },
   { key: 'update', label: '应用更新', icon: RefreshCw }
 ]
 
@@ -56,9 +60,68 @@ function cleanErr(e: unknown): string {
 
 export default function SettingsDialog({ open, onOpenChange, theme, onThemeChange, bgStyle, onBgStyle }: SettingsDialogProps): JSX.Element {
   const [tab, setTab] = useState<SettingsTabKey>('appearance')
+  const [draft, setDraft] = useState(() => loadAgentConfig())
+  const [agentMsg, setAgentMsg] = useState('')
+  const [agentErr, setAgentErr] = useState('')
+  const [probing, setProbing] = useState(false)
+  const [probeErr, setProbeErr] = useState('')
   const [upd, setUpd] = useState<UpdateInfo | null>(null)
   const [updErr, setUpdErr] = useState('')
   const [checking, setChecking] = useState(false)
+
+  useEffect(() => {
+    if (!open) return
+    setDraft(loadAgentConfig())
+    setAgentMsg('')
+    setAgentErr('')
+    setProbeErr('')
+    setProbing(false)
+  }, [open])
+
+  const detectModels = async (): Promise<void> => {
+    if (!draft.baseUrl.trim()) {
+      setProbeErr('请先填写 Base URL')
+      return
+    }
+    if (!draft.apiKey.trim()) {
+      setProbeErr('请填写你自己的 API Key')
+      return
+    }
+    setProbing(true)
+    setProbeErr('')
+    setAgentMsg('')
+    setAgentErr('')
+    try {
+      const list = await probeModels(draft.baseUrl, draft.apiKey)
+      setDraft((prev) => ({ ...prev, models: list, model: list.includes(prev.model.trim()) ? prev.model.trim() : list[0] }))
+    } catch (e) {
+      setProbeErr(e instanceof Error ? e.message : String(e))
+    } finally {
+      setProbing(false)
+    }
+  }
+
+  const saveAgent = (): void => {
+    if (!draft.baseUrl.trim() || !draft.apiKey.trim() || !draft.model.trim()) {
+      setAgentMsg('')
+      setAgentErr('需要填写 Base URL、API Key 并探测选择一个默认模型')
+      return
+    }
+    const c = {
+      enabled: true,
+      baseUrl: draft.baseUrl.trim(),
+      apiKey: draft.apiKey.trim(),
+      model: draft.model.trim(),
+      models: draft.models ?? []
+    }
+    saveAgentConfig(c)
+    setDraft(c)
+    setAgentErr('')
+    setProbeErr('')
+    setAgentMsg('自定义模型设置已保存')
+  }
+
+  const modelOptions = Array.from(new Set([...(draft.models ?? []), ...(draft.model.trim() ? [draft.model.trim()] : [])]))
 
   const checkUpd = async (): Promise<void> => {
     setChecking(true)
@@ -155,18 +218,92 @@ export default function SettingsDialog({ open, onOpenChange, theme, onThemeChang
             {tab === 'agent' && (
               <div className='flex flex-col gap-4'>
                 <div>
-                  <h2 className='text-[14px] font-semibold'>Agent</h2>
-                  <p className='mt-0.5 text-xs text-muted-foreground'>Agent 功能当前已停用</p>
+                  <h2 className='text-[14px] font-semibold'>模型</h2>
+                  <p className='mt-0.5 text-xs text-muted-foreground'>Agent 使用你自备密钥的 OpenAI 兼容模型；请在下方填写自己的模型服务（不内置托管模型）。</p>
                 </div>
-                <div className='flex items-start gap-3 rounded-xl border border-border px-4 py-4'>
-                  <span className='flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[color:var(--chip-bg)] text-muted-foreground'>
-                    <Bot className='h-[18px] w-[18px]' />
-                  </span>
-                  <div className='min-w-0 flex-1'>
-                    <p className='text-[13px] font-medium'>Agent 已停用</p>
-                    <p className='mt-1 text-[12px] leading-relaxed text-muted-foreground'>当前版本已停用 Minihub Agent：内置模型与自定义模型均不可用。</p>
+
+                <div className='rounded-xl border border-border'>
+                  <div className='flex items-center gap-3 border-b border-border px-4 py-3'>
+                    <span className='flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[color:var(--accent-soft)] text-primary'>
+                      <Bot className='h-[18px] w-[18px]' />
+                    </span>
+                    <div className='min-w-0 flex-1'>
+                      <p className='text-[13px] font-medium'>自定义模型</p>
+                      <p className='mt-0.5 truncate text-[11.5px] text-muted-foreground'>{draft.baseUrl.trim() || '未填写 Base URL'}</p>
+                    </div>
+                    <Badge variant='secondary' className={cn('font-medium', draft.enabled && draft.baseUrl.trim() && draft.apiKey.trim() && draft.model.trim() ? 'text-[color:var(--ok)]' : 'text-muted-foreground')}>
+                      {draft.enabled && draft.baseUrl.trim() && draft.apiKey.trim() && draft.model.trim() ? '已配置' : '未配置'}
+                    </Badge>
                   </div>
-                  <Badge variant='secondary' className='font-medium text-muted-foreground'>已停用</Badge>
+
+                  <div className='grid grid-cols-2 gap-4 p-4'>
+                    <div className='grid content-start gap-1.5'>
+                      <Label htmlFor='set-apikey'>API Key</Label>
+                      <Input id='set-apikey' type='password' placeholder='sk-...' value={draft.apiKey} onChange={(e) => { setDraft({ ...draft, apiKey: e.target.value }); setAgentMsg(''); setAgentErr('') }} />
+                    </div>
+                    <div className='grid content-start gap-1.5'>
+                      <Label htmlFor='set-baseurl'>Base URL</Label>
+                      <Input
+                        id='set-baseurl'
+                        placeholder='https://api.deepseek.com'
+                        value={draft.baseUrl}
+                        onChange={(e) => { setDraft({ ...draft, baseUrl: e.target.value, models: [] }); setProbeErr(''); setAgentMsg(''); setAgentErr('') }}
+                      />
+                    </div>
+                    <div className='col-span-2 grid gap-1.5'>
+                      <div className='flex items-center justify-between gap-2'>
+                        <Label htmlFor='set-model'>默认模型</Label>
+                        <Button
+                          variant='outline'
+                          size='sm'
+                          className='h-7 px-2 text-xs'
+                          disabled={probing || !draft.baseUrl.trim() || !draft.apiKey.trim()}
+                          onClick={() => void detectModels()}
+                        >
+                          <RefreshCw className={cn('h-3.5 w-3.5', probing && 'animate-spin')} />
+                          {probing ? '正在探测…' : '探测可用模型'}
+                        </Button>
+                      </div>
+                      <Select
+                        value={draft.model}
+                        onValueChange={(v) => { setDraft({ ...draft, model: v }); setAgentMsg(''); setAgentErr('') }}
+                        disabled={probing}
+                      >
+                        <SelectTrigger id='set-model'><SelectValue placeholder={probing ? '正在探测可用模型…' : '填写 Base URL 与 API Key 后点击「探测可用模型」'} /></SelectTrigger>
+                        <SelectContent>
+                          {modelOptions.map((id) => (
+                            <SelectItem key={id} value={id}>{id}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <p className='text-[11px] text-muted-foreground'>
+                        {probing
+                          ? '正在请求 Base URL + /models 获取可用模型…'
+                          : (draft.models && draft.models.length > 0)
+                            ? '已探测到 ' + draft.models.length + ' 个可用模型，请选择一个作为默认模型'
+                            : '填写 Base URL 与 API Key 后点击「探测可用模型」，从列表中选一个作为默认模型'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className='flex items-center justify-between gap-3 border-t border-border px-4 py-2.5'>
+                    <p className='min-w-0 truncate text-[11.5px] text-muted-foreground'>设置仅保存在本机；请求直连你填写的 Base URL，不经过 Minihub 服务器</p>
+                    <div className='flex shrink-0 items-center gap-2'>
+                      <Button variant='outline' size='sm' onClick={() => { setDraft(loadAgentConfig()); setAgentMsg(''); setAgentErr(''); setProbeErr('') }}>还原</Button>
+                      <Button size='sm' onClick={saveAgent}>保存设置</Button>
+                    </div>
+                  </div>
+                </div>
+
+                {probeErr && <Alert variant='destructive'><AlertCircle /><span>{probeErr}</span></Alert>}
+                {agentErr && <Alert variant='destructive'><AlertCircle /><span>{agentErr}</span></Alert>}
+                {agentMsg && <Alert variant='success'><CheckCircle2 /><span>{agentMsg}</span></Alert>}
+
+                <div className='flex items-start gap-2 rounded-lg border border-dashed border-border px-3 py-2.5'>
+                  <Info className='mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground' />
+                  <p className='text-[11.5px] leading-relaxed text-muted-foreground'>
+                    探测请求发往 <code className='rounded bg-[color:var(--accent-soft)] px-1 py-0.5 font-mono text-[11px] text-primary'>Base URL + /models</code>，对话请求发往 <code className='rounded bg-[color:var(--accent-soft)] px-1 py-0.5 font-mono text-[11px] text-primary'>Base URL + /chat/completions</code>。请使用你自己的模型服务与 API Key；保存后可在项目右上角的 Agent 面板中开始对话。
+                  </p>
                 </div>
               </div>
             )}

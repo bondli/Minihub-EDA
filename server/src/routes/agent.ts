@@ -17,6 +17,11 @@ import type { LibraryComponent, PcbDocument } from '../domain/pcb/types.js'
 const router = Router()
 const limiter = createRateLimiter(config.agentRunsPerMin, 'agent:').middleware
 
+// 服务端托管模型封存：只保留历史实现供日后恢复，当前所有运行请求在触达上游/积分之前被拒绝
+function rejectHostedModel(): void {
+  throw new ApiError(503, '内置托管模型已停用，请在 Agent 设置中配置你自己的模型', 'AGENT_HOSTED_MODEL_DISABLED')
+}
+
 router.get('/skills', limiter, requireUser, (_req, res, next) => {
   try {
     res.json(skillsListOut())
@@ -30,6 +35,7 @@ router.post('/run', limiter, requireUser, async (req, res, next) => {
   let runId = ''
   let runStartedAt = nowUtcSql()
   try {
+    rejectHostedModel()
     const uid = uidOf(req)
     const body = (req.body || {}) as Record<string, unknown>
     const mode: 'execute' | 'plan' = body.mode === 'plan' ? 'plan' : 'execute'

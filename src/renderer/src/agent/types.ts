@@ -82,7 +82,7 @@ export interface AgentChatMessage {
 }
 
 export interface AgentConfig {
-  /** 是否启用个人自定义模型；默认 false 使用内置模型 */
+  /** 是否启用个人自定义模型；Agent 只直连用户自备的模型服务 */
   enabled: boolean
   baseUrl: string
   apiKey: string
