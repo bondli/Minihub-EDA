@@ -1,6 +1,7 @@
 // 用途：从 EasyEDA 导出的 FlyingProbeTesting.json（飞针测试文件）读取元件位号、所在层、引脚坐标/焊盘/网络——
 // 这些是纯 Gerber 里没有的真实信息。zip 带这个文件时直接按它生成元件（位号/引脚号/网络准确），否则退回几何反推。
-import type { Drill, PadShape, Point } from '@/types/pcb'
+import type { Drill, PadShape, Point, PcbDocument } from '@/types/pcb'
+import { fpPoint, footprintSide } from '@/lib/geo'
 import type { LibraryComponent, LibraryPadSpec } from '@/types/library'
 import { silkIslands, type RawPad, type SilkStroke, type InferredPart, type GerberInferenceResult } from './importComponents'
 
@@ -28,6 +29,46 @@ interface ProbeComp {
 
 export interface FlyingProbeData {
   comps: ProbeComp[]
+}
+
+/**
+ * 把 PCB 元件/焊盘导出成 EasyEDA 飞针测试文件（FlyingProbeTesting.json）：位号、所在层、元件坐标、引脚号/坐标/焊盘尺寸/钻孔/网络。
+ * 坐标与 Gerber 一样 Y 向上（内部 Y 取负），长度单位 mm；重新导入时 flyingProbe.ts 能据此还原位号/引脚/网络。
+ */
+export function buildFlyingProbeJson(doc: PcbDocument): string {
+  const R3 = (v: number): number => Math.round(v * 1000) / 1000
+  const compRows: unknown[][] = []
+  const pinRows: unknown[][] = []
+  let cno = 0
+  let pno = 0
+  for (const fp of doc.footprints) {
+    const side = footprintSide(fp)
+    const layer = side === 'bottom' ? 'B' : 'T'
+    compRows.push([cno++, fp.ref, layer, R3(fp.x), R3(-fp.y), R3(fp.rotation)])
+    fp.pads.forEach((pad, i) => {
+      const w = fpPoint(fp, { x: pad.x, y: pad.y })
+      const pin = pad.pin && pad.pin.trim() ? pad.pin.trim() : String(i + 1)
+      const shape = pad.shape === 'rect' ? 'R' : pad.shape === 'circle' ? 'C' : 'O'
+      const drill = pad.drill && pad.drill > 0 ? pad.drill : 0
+      pinRows.push([
+        pno++, `${fp.ref}_${pin}`, R3(w.x), R3(-w.y), layer,
+        drill > 0 ? 'DIP' : 'SMD', pad.net ?? '', '', shape,
+        R3(pad.w), R3(pad.h), drill > 0 ? R3(drill) : 0, drill > 0 ? R3(drill) : 0, 0
+      ])
+    })
+  }
+  return JSON.stringify({
+    lengthUnit: 'mm',
+    version: '1.1.0',
+    components: {
+      fields: ['COMPONENT_NO', 'COMPONENT_NAME', 'LAYER', 'X_COORDINATE', 'Y_COORDINATE', 'ANGLE'],
+      rows: compRows
+    },
+    pins: {
+      fields: ['PIN_NO', 'PIN_NAME', 'PIN_X', 'PIN_Y', 'LAYER', 'PIN_TYPE', 'NET_NAME', 'NET_TYPE', 'PAD_SHAPE', 'PAD_SIZEX', 'PAD_SIZEY', 'HOLE_SIZE', 'HOLE_LEN', 'PAD_ANGLE'],
+      rows: pinRows
+    }
+  })
 }
 
 interface Box {

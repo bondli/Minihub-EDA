@@ -19,6 +19,12 @@ export interface LibraryFootprint {
   silkscreen: Point[][]
 }
 
+export interface LibrarySymbol {
+  width: number
+  height: number
+  pins: { name: string; x: number; y: number }[]
+}
+
 export interface LibraryComponent {
   id: string
   category: string
@@ -28,6 +34,8 @@ export interface LibraryComponent {
   footprint: LibraryFootprint
   params: Record<string, string>
   tags: string[]
+  /** 原理图符号（自定义元件可选）：引脚坐标为相对元件原点、旋转前的原理图单位 */
+  symbol?: LibrarySymbol
 }
 
 export interface LibraryCategory {

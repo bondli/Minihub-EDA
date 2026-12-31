@@ -32,7 +32,8 @@ function projectOut(r: RowDataPacket, uid: number): Record<string, unknown> {
     preview: preview || { outline: [], parts: [] },
     role,
     collab: Boolean(Number(r.collab || 0)),
-    teamCode: r.team_code ? String(r.team_code) : null,
+    // 团队码只给所有者：成员的项目界面不展示团队码
+    teamCode: role === 'owner' && r.team_code ? String(r.team_code) : null,
     ownerId,
     ownerName: r.owner_name ? String(r.owner_name) : undefined,
     memberCount: 1 + Number(r.member_count || 0)
@@ -162,8 +163,9 @@ router.post('/join', limiter, async (req, res, next) => {
     if (Number(p.user_id) === uid) return res.json({ id: pid, name: String(p.name), role: 'owner' })
     const ex = await query<RowDataPacket[]>('SELECT role FROM mh_project_members WHERE pid = ? AND user_id = ? LIMIT 1', [pid, uid])
     if (ex[0]) return res.json({ id: pid, name: String(p.name), role: ex[0].role === 'read' ? 'read' : 'edit' })
-    await execute('INSERT INTO mh_project_members (pid, user_id, role, joined_at) VALUES (?,?,?,?)', [pid, uid, 'edit', nowUtcSql()])
-    res.json({ id: pid, name: String(p.name), role: 'edit' })
+    // 新加入的成员默认只读，所有者可在成员列表里再授予「可编辑」
+    await execute('INSERT INTO mh_project_members (pid, user_id, role, joined_at) VALUES (?,?,?,?)', [pid, uid, 'read', nowUtcSql()])
+    res.json({ id: pid, name: String(p.name), role: 'read' })
   } catch (e) {
     next(e)
   }
@@ -178,7 +180,8 @@ router.get('/:pid/collab', async (req, res, next) => {
     if (!acc) throw new ApiError(404, '项目不存在')
     const info = await collabInfo(pid)
     if (!info) throw new ApiError(404, '项目不存在')
-    res.json({ ...info, myRole: acc.role })
+    // 非所有者不下发团队码
+    res.json({ ...info, teamCode: acc.role === 'owner' ? info.teamCode : null, myRole: acc.role })
   } catch (e) {
     next(e)
   }
@@ -253,7 +256,8 @@ router.delete('/:pid/members/:userId', async (req, res, next) => {
     if (target !== uid && acc.role !== 'owner') throw new ApiError(403, '没有权限移除成员')
     await execute('DELETE FROM mh_project_members WHERE pid = ? AND user_id = ?', [pid, target])
     const info = await collabInfo(pid)
-    res.json({ ok: true, ...(info || {}) })
+    // 退出协作的成员拿不到团队码
+    res.json({ ok: true, ...(info || {}), teamCode: acc.role === 'owner' ? info?.teamCode ?? null : null })
   } catch (e) {
     next(e)
   }

@@ -24,6 +24,8 @@ interface SchCanvasProps {
   requestRef: (prefix: string) => string
   onToolChange: (t: SchTool) => void
   fitSignal: number
+  /** 只读成员：不弹右键删除菜单 */
+  readOnly?: boolean
 }
 
 const PAL = {
@@ -32,6 +34,16 @@ const PAL = {
 }
 
 function bboxOf(kind: SchKind): { w: number; h: number } {
+  const custom = findSymbol(kind)
+  if (custom && !['resistor', 'capacitor', 'inductor', 'diode', 'led', 'gnd', 'vcc', 'ic', 'connector2', 'connector4', 'switch', 'crystal', 'testpoint'].includes(kind)) {
+    let w = custom.width
+    let h = custom.height
+    for (const p of custom.pins) {
+      w = Math.max(w, 2 * Math.abs(p.x))
+      h = Math.max(h, 2 * Math.abs(p.y))
+    }
+    return { w, h }
+  }
   switch (kind) {
     case 'ic': return { w: 22, h: 26 }
     case 'connector2': return { w: 15, h: 10 }
@@ -51,7 +63,7 @@ function rot(p: SchPoint, deg: number): SchPoint {
   return { x: p.x * c - p.y * s, y: p.x * s + p.y * c }
 }
 
-function drawSymbolBody(ctx: CanvasRenderingContext2D, kind: SchKind, k: number): void {
+function drawSymbolBody(ctx: CanvasRenderingContext2D, kind: SchKind, k: number, def?: { width: number; height: number; pins: { name: string; x: number; y: number }[] }): void {
   ctx.lineWidth = 1.6 / k
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
@@ -137,6 +149,16 @@ function drawSymbolBody(ctx: CanvasRenderingContext2D, kind: SchKind, k: number)
     case 'testpoint':
       ci(0, 0, 1.2)
       break
+    default: {
+      // 自定义元件：矩形本体 + 引脚引线（引脚伸出本体的部分画成线）
+      if (!def) break
+      bx(-def.width / 2, -def.height / 2, def.width, def.height)
+      for (const pin of def.pins) {
+        if (Math.abs(pin.x) > def.width / 2 + 1e-6) ln(Math.sign(pin.x) * (def.width / 2), pin.y, pin.x, pin.y)
+        else if (Math.abs(pin.y) > def.height / 2 + 1e-6) ln(pin.x, Math.sign(pin.y) * (def.height / 2), pin.x, pin.y)
+      }
+      break
+    }
   }
 }
 
@@ -151,7 +173,7 @@ export default function SchCanvas(props: SchCanvasProps): JSX.Element {
   const panning = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null)
   const wireDrag = useRef<{ sx: number; sy: number; moved: boolean } | null>(null)
   const pointDrag = useRef<{ id: string; index: number } | null>(null)
-  const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; id: string; kind: 'component' | 'wire' | 'label' } | null>(null)
 
   const toWorld = (cx: number, cy: number): SchPoint => {
     const r = (canvasRef.current as HTMLCanvasElement).getBoundingClientRect()
@@ -287,6 +309,7 @@ export default function SchCanvas(props: SchCanvasProps): JSX.Element {
       // components
       for (const c of p.doc.components) {
         const sel = p.selection.has(c.id)
+        const symDef = findSymbol(c.kind)
         ctx.save()
         ctx.translate(sx(c.x), sy(c.y))
         ctx.rotate((c.rotation * Math.PI) / 180)
@@ -303,7 +326,7 @@ export default function SchCanvas(props: SchCanvasProps): JSX.Element {
             ctx.stroke()
           }
         }
-        drawSymbolBody(ctx, c.kind, v.scale)
+        drawSymbolBody(ctx, c.kind, v.scale, symDef)
         // pin dots
         ctx.fillStyle = sel ? pal.sel : pal.pin
         for (const pin of c.pins) {
@@ -348,7 +371,7 @@ export default function SchCanvas(props: SchCanvasProps): JSX.Element {
               ctx.beginPath(); ctx.moveTo(pin.x, 0); ctx.lineTo(Math.sign(pin.x) * half[ghostComp.kind], 0); ctx.stroke()
             }
           }
-          drawSymbolBody(ctx, ghostComp.kind, v.scale)
+          drawSymbolBody(ctx, ghostComp.kind, v.scale, def)
           ctx.restore()
           ctx.globalAlpha = 1
         }
@@ -438,29 +461,47 @@ export default function SchCanvas(props: SchCanvasProps): JSX.Element {
     const p = propsRef.current
     setMenu(null)
     if (e.button === 2) {
-      if (p.tool === 'wire') { commitWire(hover.current ? snap(hover.current) : undefined); return }
-      if (p.tool === 'place') { p.onToolChange('select'); return }
-      const w = toWorld(e.clientX, e.clientY)
-      for (const c of p.doc.components) {
-        const b = bboxOf(c.kind)
-        const d = rot({ x: w.x - c.x, y: w.y - c.y }, -c.rotation)
-        if (Math.abs(d.x) <= b.w / 2 && Math.abs(d.y) <= b.h / 2) {
-          p.setSelection(new Set([c.id]))
-          const r = (canvasRef.current as HTMLCanvasElement).getBoundingClientRect()
-          setMenu({ x: e.clientX - r.left, y: e.clientY - r.top, id: c.id })
-          return
-        }
-      }
-      for (const ww of p.doc.wires) {
-        for (let i = 0; i < ww.points.length - 1; i++) {
-          if (segDist(w, ww.points[i], ww.points[i + 1]) <= 8 / view.current.scale) {
-            p.setSelection(new Set([ww.id]))
-            const r = (canvasRef.current as HTMLCanvasElement).getBoundingClientRect()
-            setMenu({ x: e.clientX - r.left, y: e.clientY - r.top, id: ww.id })
+      // 正在画导线时，右键先完成当前导线
+      if (p.tool === 'wire' && anchors.current) { commitWire(hover.current ? snap(hover.current) : undefined); return }
+      if (!p.readOnly) {
+        const w = toWorld(e.clientX, e.clientY)
+        const r = (canvasRef.current as HTMLCanvasElement).getBoundingClientRect()
+        const at = { x: Math.max(4, Math.min(e.clientX - r.left, r.width - 180)), y: Math.max(4, Math.min(e.clientY - r.top, r.height - 92)) }
+        // 命中已有对象就弹删除菜单 —— 不管当前是选择 / 放置 / 导线工具（放置后 tool 仍停在 place，以前右键只退出放置，删不掉）
+        for (const c of p.doc.components) {
+          const b = bboxOf(c.kind)
+          const d = rot({ x: w.x - c.x, y: w.y - c.y }, -c.rotation)
+          if (Math.abs(d.x) <= b.w / 2 && Math.abs(d.y) <= b.h / 2) {
+            p.setSelection(new Set([c.id]))
+            if (p.tool === 'place') p.onToolChange('select')
+            setMenu({ x: at.x, y: at.y, id: c.id, kind: 'component' })
             return
           }
         }
+        for (const ww of p.doc.wires) {
+          for (let i = 0; i < ww.points.length - 1; i++) {
+            if (segDist(w, ww.points[i], ww.points[i + 1]) <= 10 / view.current.scale) {
+              p.setSelection(new Set([ww.id]))
+              if (p.tool === 'place') p.onToolChange('select')
+              setMenu({ x: at.x, y: at.y, id: ww.id, kind: 'wire' })
+              return
+            }
+          }
+        }
+        for (const l of p.doc.labels) {
+          const lw = Math.max(2, l.text.length * 0.95)
+          if (w.x >= l.x - 0.5 && w.x <= l.x + lw && Math.abs(w.y - l.y) <= 1.4) {
+            p.setSelection(new Set([l.id]))
+            if (p.tool === 'place') p.onToolChange('select')
+            setMenu({ x: at.x, y: at.y, id: l.id, kind: 'label' })
+            return
+          }
+          // 旋转过的画布不参与标签命中，保持简单
+        }
       }
+      // 右键没命中任何对象：退出放置 / 结束导线
+      if (p.tool === 'place') { p.onToolChange('select'); return }
+      if (p.tool === 'wire') { commitWire(hover.current ? snap(hover.current) : undefined); return }
       return
     }
     if (e.button === 1) { panning.current = { sx: e.clientX, sy: e.clientY, ox: view.current.offsetX, oy: view.current.offsetY }; return }
@@ -583,8 +624,9 @@ export default function SchCanvas(props: SchCanvasProps): JSX.Element {
         onDoubleClick={onDbl}
         onContextMenu={(e) => e.preventDefault()}
       />
-      {menu && (
+      {menu && !props.readOnly && (
         <div className='absolute z-40 min-w-[168px] rounded-lg border border-border bg-popover p-1 shadow-xl animate-fade-in' style={{ left: menu.x, top: menu.y }} onPointerDown={(e) => e.stopPropagation()}>
+          <div className='px-2.5 pb-1 pt-1.5 text-[11px] text-muted-foreground'>{menu.kind === 'component' ? '元件' : menu.kind === 'wire' ? '导线' : '网络标签'}</div>
           <Button
             variant='ghost'
             size='sm'

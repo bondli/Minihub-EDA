@@ -2,6 +2,7 @@
 import type { PcbDocument, Point, Pad, Footprint } from '@/types/pcb'
 import { fpPoint, footprintSide } from '@/lib/geo'
 import { layersOf } from '@/types/layers'
+import { buildFlyingProbeJson } from './flyingProbe'
 
 export interface ExportFile {
   name: string
@@ -503,6 +504,7 @@ function buildReadme(doc: PcbDocument, format: 'x1' | 'x2'): string {
     '  ' + base + '-NETLIST.csv 网表（Net,Reference,Pin,Footprint,Side；由 PCB 焊盘的网络标注导出）',
     '  ' + base + '-BOM.csv 物料清单（Reference,Value,Footprint,Side,Description）',
     '  ' + base + '-CPL.csv 贴片坐标（Designator,Val,Package,Mid X,Mid Y,Rotation,Layer；Y 与 Gerber 同向）',
+    '  FlyingProbeTesting.json 飞针测试文件（元件位号/层/坐标 + 引脚坐标/焊盘尺寸/钻孔/网络，单位 mm，Y 与 Gerber 同向；重新导入本包时会自动还原位号与网络）',
     '',
     '工艺约定:',
     '  - 过孔盖油：过孔不开阻焊窗；通孔焊盘（含钻孔）正反两面均开阻焊窗与铜环。',
@@ -544,6 +546,8 @@ export function exportManufacturing(doc: PcbDocument, format: 'x1' | 'x2'): Expo
     { name: base + '-NETLIST.csv', content: exportNetlist(doc) },
     { name: base + '-BOM.csv', content: exportBom(doc) },
     { name: base + '-CPL.csv', content: exportCpl(doc) },
+    // 飞针文件：位号/层/引脚坐标/焊盘/钻孔/网络，便于导入回来或做飞针测试
+    { name: 'FlyingProbeTesting.json', content: buildFlyingProbeJson(doc) },
     { name: 'README.txt', content: buildReadme(doc, format) }
   ]
 }

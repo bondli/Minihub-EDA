@@ -1,5 +1,7 @@
-// 用途：13 种原理图符号定义（引脚坐标/前缀/默认值）与 符号→PCB 封装 映射表。
+// 用途：13 种内置原理图符号定义（引脚坐标/前缀/默认值）、自定义元件符号推导、符号→PCB 封装 映射表。
 import type { SchKind } from '@/types/sch'
+import type { LibraryComponent, LibrarySymbol } from '@/types/library'
+import { getCustomComponents } from '@/library/custom'
 
 export interface SchSymbolDef {
   kind: SchKind
@@ -27,11 +29,59 @@ export const SCH_SYMBOLS: SchSymbolDef[] = [
   { kind: 'testpoint', name: '测试点', refPrefix: 'TP', value: 'TP', width: 4, height: 4, pins: [{ name: '1', x: -6.5, y: 0 }] }
 ]
 
-export function findSymbol(kind: SchKind): SchSymbolDef | undefined {
-  return SCH_SYMBOLS.find((s) => s.kind === kind)
+/** 自定义元件没有 symbol 时，按引脚数生成一个通用矩形符号（1~2 脚横向，3 脚以上左右两列 IC 形）。 */
+export function symbolLayout(pinNames: string[]): LibrarySymbol {
+  const n = Math.max(1, pinNames.length)
+  if (n <= 2) {
+    const pins = pinNames.map((name, i) => ({ name, x: n === 1 ? 0 : i === 0 ? -6.5 : 6.5, y: 0 }))
+    return { width: n === 1 ? 6 : 8, height: 5, pins }
+  }
+  const rows = Math.ceil(n / 2)
+  const left = Math.ceil(n / 2)
+  const height = Math.max(8, rows * 3 + 4)
+  const yOf = (row: number): number => (row - (rows - 1) / 2) * 3
+  const pins: LibrarySymbol['pins'] = []
+  for (let i = 0; i < n; i++) {
+    if (i < left) pins.push({ name: pinNames[i], x: -10, y: yOf(i) })
+    else pins.push({ name: pinNames[i], x: 10, y: yOf(left - 1 - (i - left)) })
+  }
+  return { width: 14, height, pins }
 }
 
-const KIND_TO_PCB: Record<SchKind, string | null> = {
+/** 从自定义库元件得到原理图符号定义（优先用保存的 symbol，否则按封装焊盘/默认引脚生成）。 */
+export function customSymbolDef(lib: LibraryComponent): SchSymbolDef {
+  let sym = lib.symbol
+  if (!sym || !Array.isArray(sym.pins) || sym.pins.length === 0) {
+    const names = lib.footprint?.pads?.length ? lib.footprint.pads.map((p, i) => p.pin ?? String(i + 1)) : ['1', '2']
+    sym = symbolLayout(names)
+  }
+  return {
+    kind: lib.id,
+    name: lib.name,
+    refPrefix: lib.refPrefix || 'U',
+    value: lib.value || '',
+    width: sym.width,
+    height: sym.height,
+    pins: sym.pins.map((p) => ({ name: p.name, x: p.x, y: p.y }))
+  }
+}
+
+/** 内置 + 自定义（带 symbol 或作为封装元件）统一查找原理图符号。 */
+export function findSymbol(kind: SchKind): SchSymbolDef | undefined {
+  const builtin = SCH_SYMBOLS.find((s) => s.kind === kind)
+  if (builtin) return builtin
+  const lib = getCustomComponents().find((c) => c.id === kind)
+  return lib ? customSymbolDef(lib) : undefined
+}
+
+/** 自定义元件里可作为原理图符号放置的条目。 */
+export function customSymbolDefs(): SchSymbolDef[] {
+  return getCustomComponents()
+    .filter((c) => c.symbol || (c.footprint?.pads?.length ?? 0) > 0)
+    .map(customSymbolDef)
+}
+
+const KIND_TO_PCB: Record<string, string | null> = {
   resistor: 'r-0603',
   capacitor: 'c-0603',
   inductor: 'l-0805',
@@ -48,5 +98,7 @@ const KIND_TO_PCB: Record<SchKind, string | null> = {
 }
 
 export function schKindToPcbLibId(kind: SchKind): string | null {
-  return KIND_TO_PCB[kind] ?? null
+  if (kind in KIND_TO_PCB) return KIND_TO_PCB[kind]
+  // 自定义符号：kind 就是自定义库元件 id
+  return getCustomComponents().some((c) => c.id === kind) ? kind : null
 }

@@ -464,7 +464,7 @@ export default function HomeView({ theme, onThemeChange, bgStyle, onBgStyle, onO
                   {p.collab && (
                     <div className='mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px] text-muted-foreground'>
                       {p.ownerName && <span>所有者 {p.ownerName}</span>}
-                      {p.teamCode && <span>团队码 <b className='font-mono tracking-wider text-foreground'>{p.teamCode}</b></span>}
+                      {p.role === 'owner' && p.teamCode && <span>团队码 <b className='font-mono tracking-wider text-foreground'>{p.teamCode}</b></span>}
                       {p.role === 'read' ? (
                         <Badge variant='secondary' className='h-4 px-1.5 text-[10px] font-normal text-muted-foreground'>只读</Badge>
                       ) : p.role === 'edit' ? (

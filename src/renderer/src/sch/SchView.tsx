@@ -1,15 +1,20 @@
 // 用途：原理图工作区：工具栏/选项栏、符号库面板、属性面板、撤销重做、自动保存、更新到 PCB。
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 import type { SchDocument, SchKind } from '@/types/sch'
+import type { LibraryComponent } from '@/types/library'
 import { schReducer, type SchAction } from './schStore'
-import { SCH_SYMBOLS } from './symbols'
+import { SCH_SYMBOLS, findSymbol, customSymbolDefs, symbolLayout } from './symbols'
+import { addCustomComponents, getCustomComponents, subscribeCustomComponents } from '@/library/custom'
+import { uid } from '@/lib/geo'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Label } from '@/components/ui/label'
 import SchCanvas, { type SchTool } from './SchCanvas'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Card } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Undo2, Redo2, Scan, RotateCcw, Trash2, CheckCircle2, CircleDot } from 'lucide-react'
+import { Undo2, Redo2, Scan, RotateCcw, Trash2, CheckCircle2, CircleDot, Plus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { extractNetlist } from '@/netlist/schNetlist'
 import NetlistDialog from '@/components/NetlistDialog'
@@ -46,6 +51,61 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
   const [status, setStatus] = useState('就绪')
   const [saveState, setSaveState] = useState<'saved' | 'dirty'>('saved')
   const [netlistOpen, setNetlistOpen] = useState(false)
+  const customs = useSyncExternalStore(subscribeCustomComponents, getCustomComponents)
+  const allSymbols = useMemo(() => [...SCH_SYMBOLS, ...customSymbolDefs()], [customs]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [customOpen, setCustomOpen] = useState(false)
+  const [cName, setCName] = useState('')
+  const [cRef, setCRef] = useState('U')
+  const [cValue, setCValue] = useState('')
+  const [cPins, setCPins] = useState('1, 2')
+  const [cFootprint, setCFootprint] = useState('none')
+  const [cErr, setCErr] = useState('')
+  const [cBusy, setCBusy] = useState(false)
+  const footprintChoices = useMemo(() => customs.filter((c) => (c.footprint?.pads?.length ?? 0) > 0), [customs])
+
+  const openCustomDialog = (): void => {
+    setCName('')
+    setCRef('U')
+    setCValue('')
+    setCPins('1, 2')
+    setCFootprint('none')
+    setCErr('')
+    setCustomOpen(true)
+  }
+
+  const saveCustomSymbol = async (): Promise<void> => {
+    const name = cName.trim()
+    if (!name) { setCErr('请填写元件名称'); return }
+    const pinNames = cPins.split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean)
+    const pins = pinNames.length ? pinNames : ['1', '2']
+    const refPrefix = cRef.trim().toUpperCase() || 'U'
+    const src = cFootprint !== 'none' ? customs.find((c) => c.id === cFootprint) : undefined
+    const footprint = src ? JSON.parse(JSON.stringify(src.footprint)) : { name: '', pads: [], silkscreen: [] }
+    const sym = symbolLayout(pins)
+    const lib: LibraryComponent = {
+      id: uid('sym-'),
+      category: 'custom',
+      refPrefix,
+      name,
+      value: cValue.trim(),
+      footprint,
+      params: { 来源: '自定义原理图符号', 引脚数: String(pins.length) },
+      tags: ['自定义', '原理图符号'],
+      symbol: { width: sym.width, height: sym.height, pins: sym.pins }
+    }
+    setCBusy(true)
+    try {
+      const r = await addCustomComponents([lib])
+      setCustomOpen(false)
+      pickSymbol(lib.id)
+      const fpTip = src ? `，封装沿用「${src.name}」` : '，未关联封装（不会同步到 PCB）'
+      setStatus(`已添加自定义元件「${name}」${fpTip}` + (r.cloudOk ? '，已同步到你的账号元件库' : '（' + (r.error || '云端暂不可用') + '）'))
+    } catch (err) {
+      setCErr(err instanceof Error ? err.message : String(err))
+    } finally {
+      setCBusy(false)
+    }
+  }
 
   const docRef = useRef(doc)
   docRef.current = doc
@@ -199,7 +259,7 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
         {tool === 'place' && (
           <>
             <span className="opt-label">符号</span>
-            <span className="opt-value">{placement ? SCH_SYMBOLS.find((s) => s.kind === placement)?.name : '未选择'}</span>
+            <span className="opt-value">{placement ? findSymbol(placement)?.name : '未选择'}</span>
             <span className="opt-sep" />
           </>
         )}
@@ -231,21 +291,27 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
       <div className="editor-body">
         <div className="left-panel">
           <div className='flex h-full min-h-0 flex-1 flex-col'>
-            <div className='flex h-9 shrink-0 items-center border-b border-border px-3 text-xs font-semibold text-muted-foreground'>原理图符号</div>
+            <div className='flex h-9 shrink-0 items-center justify-between border-b border-border px-3 text-xs font-semibold text-muted-foreground'>
+              <span>原理图符号</span>
+              <span className='text-[11px] font-normal'>{allSymbols.length} 个</span>
+            </div>
             <div className='flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-2.5'>
-              {SCH_SYMBOLS.map((s) => {
+              <Button size='sm' variant='outline' disabled={readOnly} className='w-full' onClick={openCustomDialog}><Plus />添加自定义元件</Button>
+              {allSymbols.map((s) => {
                 const active = placement === s.kind && tool === 'place'
+                const isCustom = !SCH_SYMBOLS.some((b) => b.kind === s.kind)
                 return (
                   <button
                     key={s.kind}
+                    disabled={readOnly}
                     className={cn(
-                      'flex w-full items-center rounded-lg border p-2.5 text-left transition-colors',
+                      'flex w-full items-center rounded-lg border p-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60',
                       active ? 'border-primary bg-[color:var(--accent-soft)]' : 'border-border bg-card hover:border-primary'
                     )}
                     onClick={() => pickSymbol(s.kind)}
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="text-[13px] font-semibold leading-tight">{s.name}</div>
+                      <div className="flex items-center gap-1.5 text-[13px] font-semibold leading-tight"><span className='truncate'>{s.name}</span>{isCustom && <Badge variant='secondary' className='shrink-0 px-1.5 py-0 text-[10px] font-normal'>自定义</Badge>}</div>
                       <div className="mt-0.5 text-[11.5px] text-muted-foreground">{s.pins.length} 引脚 · 位号前缀 {s.refPrefix}</div>
                     </div>
                   </button>
@@ -268,6 +334,7 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
             requestRef={requestRef}
             onToolChange={changeTool}
             fitSignal={fitSignal}
+            readOnly={readOnly}
           />
         </div>
         <div className="right-panel">
@@ -277,7 +344,7 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
               <div className='space-y-1.5 p-3'>
                 <div className='flex items-center gap-2 text-xs'>
                   <span className='w-[52px] shrink-0 text-muted-foreground'>类型</span>
-                  <span className='text-foreground'>{SCH_SYMBOLS.find((s) => s.kind === selComp.kind)?.name}</span>
+                  <span className='text-foreground'>{findSymbol(selComp.kind)?.name ?? selComp.kind}</span>
                 </div>
                 <div className='flex items-center gap-2 text-xs'>
                   <span className='w-[52px] shrink-0 text-muted-foreground'>位号</span>
@@ -319,6 +386,52 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
           {saveState === 'saved' ? '已保存' : '保存中…'}
         </Badge>
       </div>
+      <Dialog open={customOpen} onOpenChange={(o) => { if (!o) setCustomOpen(false) }}>
+        <DialogContent className='sm:max-w-md'>
+          <DialogHeader>
+            <DialogTitle>添加自定义元件</DialogTitle>
+            <DialogDescription>新建一个原理图符号（自动生成为矩形本体 + 引脚）。可选择关联到个人元件库里的封装，这样「更新到 PCB」时会同步带封装；不关联则只用于原理图。</DialogDescription>
+          </DialogHeader>
+          <div className='space-y-2.5'>
+            <div className='grid grid-cols-2 gap-2'>
+              <div className='space-y-1'>
+                <Label className='text-xs'>名称</Label>
+                <Input className='h-8 text-xs' placeholder='如：LM358 运放' value={cName} onChange={(e) => setCName(e.target.value)} />
+              </div>
+              <div className='space-y-1'>
+                <Label className='text-xs'>位号前缀</Label>
+                <Input className='h-8 text-xs' placeholder='U / IC / R …' value={cRef} onChange={(e) => setCRef(e.target.value)} />
+              </div>
+            </div>
+            <div className='space-y-1'>
+              <Label className='text-xs'>默认值（可留空）</Label>
+              <Input className='h-8 text-xs' placeholder='如：LM358' value={cValue} onChange={(e) => setCValue(e.target.value)} />
+            </div>
+            <div className='space-y-1'>
+              <Label className='text-xs'>引脚名称（逗号或换行分隔，按顺序对应 1..N 脚）</Label>
+              <textarea className='min-h-[64px] w-full rounded-md border border-input bg-transparent px-2 py-1.5 text-xs outline-none focus-visible:border-primary' placeholder='OUT, IN-, IN+' value={cPins} onChange={(e) => setCPins(e.target.value)} />
+              <p className='text-[11px] text-muted-foreground'>1~2 脚画成横向元件；3 脚以上画成左右两列 IC（左列自上而下，右列自下而上）。</p>
+            </div>
+            <div className='space-y-1'>
+              <Label className='text-xs'>关联封装（个人元件库里的 PCB 封装）</Label>
+              <Select value={cFootprint} onValueChange={setCFootprint}>
+                <SelectTrigger className='h-8 text-xs'><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value='none'>不关联（仅原理图符号）</SelectItem>
+                  {footprintChoices.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>{c.name}（{c.footprint.pads.length} 焊盘）</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {cErr && <p className='text-xs text-destructive'>{cErr}</p>}
+          </div>
+          <DialogFooter>
+            <Button variant='outline' size='sm' onClick={() => setCustomOpen(false)}>取消</Button>
+            <Button size='sm' disabled={cBusy} onClick={() => void saveCustomSymbol()}>{cBusy ? '保存中…' : '保存并放置'}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <NetlistDialog
         open={netlistOpen}
         onClose={() => setNetlistOpen(false)}

@@ -3,7 +3,9 @@ export interface SchPoint {
   x: number
   y: number
 }
-export type SchKind = 'resistor' | 'capacitor' | 'inductor' | 'diode' | 'led' | 'gnd' | 'vcc' | 'ic' | 'connector2' | 'connector4' | 'switch' | 'crystal' | 'testpoint'
+/** 内置符号 kind（13 种）；自定义元件的符号直接用 libraryId 作为 kind */
+export type BuiltinSchKind = 'resistor' | 'capacitor' | 'inductor' | 'diode' | 'led' | 'gnd' | 'vcc' | 'ic' | 'connector2' | 'connector4' | 'switch' | 'crystal' | 'testpoint'
+export type SchKind = BuiltinSchKind | (string & {})
 export interface SchPin {
   id: string
   name: string

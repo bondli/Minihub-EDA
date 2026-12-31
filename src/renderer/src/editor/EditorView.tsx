@@ -341,6 +341,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
     }
   }
   const copyTeamCode = (): void => {
+    if (collab && collab.myRole !== 'owner') return
     const code = collab?.teamCode
     if (!code) return
     void navigator.clipboard.writeText(code).then(() => {
@@ -546,6 +547,8 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
       }
       const lib = findAnyComponent(libId)
       if (!lib) continue
+      // 只关联了原理图符号、没有封装焊盘的自定义元件不同步到 PCB
+      if (lib.footprint.pads.length === 0) continue
       const x = 24 + (idx % 6) * 18
       const y = 20 + Math.floor(idx / 6) * 16
       idx++
@@ -688,14 +691,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
                   <div className='mt-2 text-muted-foreground'>你的权限</div>
                   <div className='mt-0.5'>{collab.myRole === 'read' ? '只读（可查看，不能修改）' : '可编辑'}</div>
                 </div>
-                {collab.collab && collab.teamCode && (
-                  <div className='flex items-center gap-2 rounded-lg border border-border p-2.5 text-xs'>
-                    <span className='text-muted-foreground'>团队码</span>
-                    <span className='font-mono text-sm font-semibold tracking-widest'>{collab.teamCode}</span>
-                    <div className='flex-1' />
-                    <Button size='sm' variant='outline' className='h-7 px-2 text-xs' onClick={copyTeamCode}><Copy className='h-3.5 w-3.5' />{codeCopied ? '已复制' : '复制'}</Button>
-                  </div>
-                )}
+                <div className='text-[11px] leading-relaxed text-muted-foreground'>只有项目所有者能看到团队码；新成员加入后默认只读，需要所有者把你改为「可编辑」才能修改。</div>
                 <div className='flex flex-wrap items-center gap-2'>
                   <Button size='sm' variant='outline' disabled={collabBusy} onClick={() => void leaveCollab()}>退出该协作项目</Button>
                   <div className='flex-1' />
@@ -996,7 +992,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
         <DialogContent className='sm:max-w-[500px]'>
           <DialogHeader>
             <DialogTitle>导出制造文件</DialogTitle>
-            <DialogDescription>可直接交板厂打样的文件包：Gerber + Excellon 钻孔 + 网表 + BOM + 贴片坐标；导出前先做制造前检查。</DialogDescription>
+            <DialogDescription>可直接交板厂打样的文件包：Gerber + Excellon 钻孔 + 网表 + BOM + 贴片坐标 + 飞针测试文件（FlyingProbeTesting.json）；导出前先做制造前检查。</DialogDescription>
           </DialogHeader>
           <div className='grid gap-2'>
             <Button variant='outline' className='h-auto flex-col items-start gap-1 whitespace-normal p-3 text-left' onClick={() => beginExport('x2', 'package')}>
