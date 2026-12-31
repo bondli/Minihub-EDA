@@ -1,6 +1,6 @@
 // 用途：原理图画布：符号与引脚绘制、导线（正交拐角+引脚吸附）、网络标签、选择/拖动、导线顶点与端头拖动、缩放平移、标尺。
 import { useEffect, useRef, useState } from 'react'
-import type { SchDocument, SchKind, SchPoint, SchComponent } from '@/types/sch'
+import type { SchDocument, SchKind, SchPoint, SchComponent, SchLabel } from '@/types/sch'
 import { findSymbol } from './symbols'
 import type { SchAction } from './schStore'
 import { instantiateSchComp } from './schStore'
@@ -173,6 +173,7 @@ export default function SchCanvas(props: SchCanvasProps): JSX.Element {
   const panning = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null)
   const wireDrag = useRef<{ sx: number; sy: number; moved: boolean } | null>(null)
   const pointDrag = useRef<{ id: string; index: number } | null>(null)
+  const labelDrag = useRef<{ id: string } | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; id: string; kind: 'component' | 'wire' | 'label' } | null>(null)
 
   const toWorld = (cx: number, cy: number): SchPoint => {
@@ -198,6 +199,40 @@ export default function SchCanvas(props: SchCanvasProps): JSX.Element {
     const p = pinAt(w)
     if (p) return p
     return snapPoint(w, propsRef.current.grid)
+  }
+
+  // 标签命中区：锚点在左中，文字向右延伸
+  const labelAt = (w: SchPoint): SchLabel | null => {
+    for (const l of propsRef.current.doc.labels) {
+      const lw = Math.max(2, l.text.length * 0.95)
+      if (w.x >= l.x - 0.5 && w.x <= l.x + lw && Math.abs(w.y - l.y) <= 1.4) return l
+    }
+    return null
+  }
+
+  // 标签锚点吸附：优先引脚 → 线段上最近点（保持导线连接精确）→ 栅格
+  const snapLabel = (w: SchPoint): SchPoint => {
+    const p = propsRef.current
+    const pin = pinAt(w)
+    if (pin) return pin
+    const tol = 8 / view.current.scale
+    let best: SchPoint | null = null
+    let bestD = tol
+    for (const ww of p.doc.wires) {
+      for (let i = 0; i < ww.points.length - 1; i++) {
+        const a = ww.points[i]
+        const b = ww.points[i + 1]
+        const dx = b.x - a.x
+        const dy = b.y - a.y
+        const l2 = dx * dx + dy * dy
+        let t = l2 === 0 ? 0 : ((w.x - a.x) * dx + (w.y - a.y) * dy) / l2
+        t = Math.max(0, Math.min(1, t))
+        const q = { x: a.x + t * dx, y: a.y + t * dy }
+        const d = Math.hypot(w.x - q.x, w.y - q.y)
+        if (d < bestD) { bestD = d; best = q }
+      }
+    }
+    return best ?? snapPoint(w, p.grid)
   }
 
   const fit = (): void => {
@@ -299,11 +334,23 @@ export default function SchCanvas(props: SchCanvasProps): JSX.Element {
 
       // labels
       for (const l of p.doc.labels) {
-        ctx.fillStyle = p.selection.has(l.id) ? pal.sel : pal.wire
+        const color = p.selection.has(l.id) ? pal.sel : pal.wire
+        const tx = sx(l.x)
+        const ty = sy(l.y)
         ctx.font = Math.max(11, 1.3 * v.scale) + 'px system-ui, sans-serif'
         ctx.textAlign = 'left'
         ctx.textBaseline = 'middle'
-        ctx.fillText(l.text, sx(l.x), sy(l.y))
+        // 底色描边：标签贴在导线上时文字仍可读
+        ctx.lineWidth = 4
+        ctx.lineJoin = 'round'
+        ctx.strokeStyle = pal.bg
+        ctx.strokeText(l.text, tx, ty)
+        ctx.fillStyle = color
+        ctx.fillText(l.text, tx, ty)
+        // 锚点圆点：标明标签实际吸附位置（画在文字上层）
+        ctx.beginPath()
+        ctx.arc(tx, ty, p.selection.has(l.id) ? 3.2 : 2.2, 0, Math.PI * 2)
+        ctx.fill()
       }
 
       // components
@@ -393,6 +440,21 @@ export default function SchCanvas(props: SchCanvasProps): JSX.Element {
         ctx.setLineDash([])
         ctx.globalAlpha = 1
       }
+      // label ghost：放置前显示吸附后的实际位置
+      if (p.tool === 'label' && hover.current && !p.readOnly) {
+        const hp = snapLabel(hover.current)
+        ctx.save()
+        ctx.globalAlpha = 0.7
+        ctx.fillStyle = pal.sel
+        ctx.font = Math.max(11, 1.3 * v.scale) + 'px system-ui, sans-serif'
+        ctx.textAlign = 'left'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(p.labelText, sx(hp.x), sy(hp.y))
+        ctx.beginPath()
+        ctx.arc(sx(hp.x), sy(hp.y), 3.2, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.restore()
+      }
       drawRulers(ctx, v, W, H, p.theme)
       raf = requestAnimationFrame(loop)
     }
@@ -468,6 +530,14 @@ export default function SchCanvas(props: SchCanvasProps): JSX.Element {
         const r = (canvasRef.current as HTMLCanvasElement).getBoundingClientRect()
         const at = { x: Math.max(4, Math.min(e.clientX - r.left, r.width - 180)), y: Math.max(4, Math.min(e.clientY - r.top, r.height - 92)) }
         // 命中已有对象就弹删除菜单 —— 不管当前是选择 / 放置 / 导线工具（放置后 tool 仍停在 place，以前右键只退出放置，删不掉）
+        // 标签文字区域小且常压在元件/导线上，优先命中标签
+        const lb0 = labelAt(w)
+        if (lb0) {
+          p.setSelection(new Set([lb0.id]))
+          if (p.tool === 'place') p.onToolChange('select')
+          setMenu({ x: at.x, y: at.y, id: lb0.id, kind: 'label' })
+          return
+        }
         for (const c of p.doc.components) {
           const b = bboxOf(c.kind)
           const d = rot({ x: w.x - c.x, y: w.y - c.y }, -c.rotation)
@@ -487,16 +557,6 @@ export default function SchCanvas(props: SchCanvasProps): JSX.Element {
               return
             }
           }
-        }
-        for (const l of p.doc.labels) {
-          const lw = Math.max(2, l.text.length * 0.95)
-          if (w.x >= l.x - 0.5 && w.x <= l.x + lw && Math.abs(w.y - l.y) <= 1.4) {
-            p.setSelection(new Set([l.id]))
-            if (p.tool === 'place') p.onToolChange('select')
-            setMenu({ x: at.x, y: at.y, id: l.id, kind: 'label' })
-            return
-          }
-          // 旋转过的画布不参与标签命中，保持简单
         }
       }
       // 右键没命中任何对象：退出放置 / 结束导线
@@ -528,8 +588,16 @@ export default function SchCanvas(props: SchCanvasProps): JSX.Element {
       return
     }
     if (p.tool === 'label') {
-      const sp = snapPoint(w, p.grid)
+      if (p.readOnly) return
+      const sp = snapLabel(w)
       p.dispatch({ type: 'add-label', label: { id: uid('sl-'), text: p.labelText, x: sp.x, y: sp.y } })
+      return
+    }
+    // select: 标签优先（文字区域小，可能压在元件引脚附近）
+    const lb = labelAt(w)
+    if (lb) {
+      p.setSelection(new Set([lb.id]))
+      labelDrag.current = { id: lb.id }
       return
     }
     // select: wire vertex handles (index 0 = root locked, like PCB)
@@ -576,6 +644,10 @@ export default function SchCanvas(props: SchCanvasProps): JSX.Element {
       view.current.offsetY = panning.current.oy + (e.clientY - panning.current.sy)
       return
     }
+    if (labelDrag.current) {
+      const sp = snapLabel(w)
+      p.dispatch({ type: 'move-label', id: labelDrag.current.id, x: sp.x, y: sp.y })
+    }
     if (drag.current) {
       const sp = snapPoint(w, p.grid)
       p.dispatch({ type: 'move-component', id: drag.current.id, x: sp.x + drag.current.dx, y: sp.y + drag.current.dy })
@@ -606,6 +678,7 @@ export default function SchCanvas(props: SchCanvasProps): JSX.Element {
     }
     drag.current = null
     pointDrag.current = null
+    labelDrag.current = null
     panning.current = null
   }
 

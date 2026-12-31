@@ -36,7 +36,7 @@ const HINT: Record<SchTool, string> = {
   select: '选择：左键选中 / 拖动元件 · 右键删除 · R 旋转 · Delete 删除',
   place: '放置：在左侧选符号，左键放在画布 · 右键 / Esc 退出',
   wire: '导线：点引脚或空白开始 · 按住拖到终点松手完成 · 右键 / 双击 完成（留在导线工具）· Backspace 回退 · Esc 回选择',
-  label: '网络标签：左键放置 · Esc 退出'
+  label: '网络标签：左键放置（自动吸附引脚 / 导线，否则栅格）· 选择工具可拖动标签 · Esc 退出'
 }
 
 export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onDirtyChange, registerSaver, readOnly = false }: SchViewProps): JSX.Element {
