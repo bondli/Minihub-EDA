@@ -47,14 +47,23 @@ function layersAllowFootprint(fp: Footprint, layers: HitTestOptions['layers']): 
 }
 
 export function findPadAt(doc: PcbDocument, world: Point, tol: number, opts?: HitTestOptions): PadHit | null {
+  // 密脚封装（SOIC / TSSOP / QFN 等）焊盘宽、间距小，容差范围内会同时命中相邻焊盘：
+  // 取离点击点最近的焊盘，避免点 4 脚却连到 3 脚（网络也跟着错）。
+  let best: PadHit | null = null
+  let bestScore = Infinity
   for (const fp of doc.footprints) {
     if (!layersAllowFootprint(fp, opts?.layers)) continue
     const local = fpLocalPoint(fp, world)
     for (const pad of fp.pads) {
-      if (padLocalHit(pad, local, tol)) return { fp, pad, at: fpPoint(fp, { x: pad.x, y: pad.y }) }
+      if (!padLocalHit(pad, local, tol)) continue
+      const score = Math.hypot(local.x - pad.x, local.y - pad.y)
+      if (score < bestScore) {
+        bestScore = score
+        best = { fp, pad, at: fpPoint(fp, { x: pad.x, y: pad.y }) }
+      }
     }
   }
-  return null
+  return best
 }
 
 export function hitTest(doc: PcbDocument, world: Point, tol: number, opts?: HitTestOptions): HitResult | null {

@@ -24,7 +24,8 @@ interface FlashSpec {
 }
 
 function sanitizeName(name: string): string {
-  const s = name.replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '')
+  // 保留中英文、数字（只替换文件名里不允许的字符）；以前只保留 \w，中文项目名会被截成 "LED" 或 "board"
+  const s = String(name || '').replace(/[^\p{L}\p{N}_.-]+/gu, '_').replace(/^_+|_+$/g, '').slice(0, 60)
   return s || 'board'
 }
 

@@ -4,6 +4,7 @@ import { promises as fs } from 'fs'
 import { join } from 'path'
 import { AUTH_BASE, currentToken, notifyUnauthorized } from './auth'
 import { dataDir } from './dataDir'
+import { makeZip, type ZipFile } from './zip'
 
 async function showApi(method: string, path: string, body?: unknown): Promise<unknown> {
   const token = await currentToken()
@@ -36,76 +37,6 @@ async function showApi(method: string, path: string, body?: unknown): Promise<un
   } catch {
     return {}
   }
-}
-
-interface ZipFile {
-  name: string
-  data: Buffer
-}
-
-function crc32(buf: Buffer): number {
-  let c = 0xffffffff
-  for (let i = 0; i < buf.length; i++) {
-    c ^= buf[i]
-    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1))
-  }
-  return (c ^ 0xffffffff) >>> 0
-}
-
-// 纯 Node 实现的最小 ZIP（store 不压缩 + UTF-8 文件名），不依赖第三方库
-function makeZip(files: ZipFile[]): Buffer {
-  const parts: Buffer[] = []
-  const central: Buffer[] = []
-  let offset = 0
-  for (const f of files) {
-    const nameBuf = Buffer.from(f.name, 'utf8')
-    const crc = crc32(f.data)
-    const size = f.data.length
-    const local = Buffer.alloc(30)
-    local.writeUInt32LE(0x04034b50, 0)
-    local.writeUInt16LE(20, 4)
-    local.writeUInt16LE(0x0800, 6)
-    local.writeUInt16LE(0, 8)
-    local.writeUInt16LE(0, 10)
-    local.writeUInt16LE(0x21, 12)
-    local.writeUInt32LE(crc, 14)
-    local.writeUInt32LE(size, 18)
-    local.writeUInt32LE(size, 22)
-    local.writeUInt16LE(nameBuf.length, 26)
-    local.writeUInt16LE(0, 28)
-    parts.push(local, nameBuf, f.data)
-    const cd = Buffer.alloc(46)
-    cd.writeUInt32LE(0x02014b50, 0)
-    cd.writeUInt16LE(20, 4)
-    cd.writeUInt16LE(20, 6)
-    cd.writeUInt16LE(0x0800, 8)
-    cd.writeUInt16LE(0, 10)
-    cd.writeUInt16LE(0, 12)
-    cd.writeUInt16LE(0x21, 14)
-    cd.writeUInt32LE(crc, 16)
-    cd.writeUInt32LE(size, 20)
-    cd.writeUInt32LE(size, 24)
-    cd.writeUInt16LE(nameBuf.length, 28)
-    cd.writeUInt16LE(0, 30)
-    cd.writeUInt16LE(0, 32)
-    cd.writeUInt16LE(0, 34)
-    cd.writeUInt16LE(0, 36)
-    cd.writeUInt32LE(0, 38)
-    cd.writeUInt32LE(offset, 42)
-    central.push(cd, nameBuf)
-    offset += 30 + nameBuf.length + size
-  }
-  const centralBuf = Buffer.concat(central)
-  const eocd = Buffer.alloc(22)
-  eocd.writeUInt32LE(0x06054b50, 0)
-  eocd.writeUInt16LE(0, 4)
-  eocd.writeUInt16LE(0, 6)
-  eocd.writeUInt16LE(files.length, 8)
-  eocd.writeUInt16LE(files.length, 10)
-  eocd.writeUInt32LE(centralBuf.length, 12)
-  eocd.writeUInt32LE(offset, 16)
-  eocd.writeUInt16LE(0, 20)
-  return Buffer.concat([...parts, centralBuf, eocd])
 }
 
 export function registerShowcaseIpc(): void {
@@ -144,6 +75,9 @@ export function registerShowcaseIpc(): void {
   })
   ipcMain.handle('showcase:refresh', async (_e, id: number): Promise<unknown> => {
     return await showApi('POST', '/v1/showcase/' + encodeURIComponent(String(id)) + '/refresh')
+  })
+  ipcMain.handle('showcase:update', async (_e, id: number, payload: unknown): Promise<unknown> => {
+    return await showApi('PATCH', '/v1/showcase/' + encodeURIComponent(String(id)), payload)
   })
   ipcMain.handle('showcase:gerber', async (_e, id: number, gid: number): Promise<unknown> => {
     return await showApi('GET', '/v1/showcase/' + encodeURIComponent(String(id)) + '/gerbers/' + encodeURIComponent(String(gid)))

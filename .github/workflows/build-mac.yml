@@ -42,12 +42,12 @@ jobs:
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Minihub-EDA-macos-0.3.2
+          name: Minihub-EDA-macos-1.0.0
           path: |
             dist/*.dmg
             dist/*.zip
           if-no-files-found: error
-      - name: Attach DMGs to GitHub Release 0.3.2
+      - name: Attach DMGs to GitHub Release 1.0.0
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload 0.3.2 dist/*.dmg --clobber --repo "$GITHUB_REPOSITORY"
+        run: gh release upload 1.0.0 dist/*.dmg --clobber --repo "$GITHUB_REPOSITORY"

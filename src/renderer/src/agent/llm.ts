@@ -8,8 +8,11 @@ import type {
   IAgentHost,
   AgentTurnResult
 } from './types'
-import { AGENT_TOOLS, executeTool, isReadOnlyTool } from './tools'
+import { allAgentTools, executeBuiltinTool, executeTool, isReadOnlyTool, type AgentToolDef } from './tools'
 import { layersOf } from '@/types/layers'
+import type { SchDocument } from '@/types/sch'
+import { findSymbol } from '@/sch/symbols'
+import { extractNetlist } from '@/netlist/schNetlist'
 
 const CONFIG_KEY = 'minihub.agent.config'
 export function loadAgentConfig(): AgentConfig {
@@ -94,17 +97,25 @@ export async function probeModels(baseUrl: string, apiKey: string): Promise<stri
 }
 
 export const AGENT_SYSTEM_PROMPT = [
-  '你是 Minihub EDA（板级 EDA 桌面应用）内置的 PCB 设计助手，直接操作当前打开的 PCB 编辑器。',
+  '你是 Minihub EDA（板级 EDA 桌面应用）内置的电路设计助手：直接操作当前打开的项目。同一个编辑器有「原理图」和「PCB」两个视图——原理图里画符号、连线、网络标签、网表；PCB 里放封装、画板框、走线、过孔、铺铜、改规则；两边用「更新到 PCB」（sync_schematic_to_pcb）同步。',
   '',
   '【坐标与约定】',
   '- 单位 mm；原点在左上，X 向右、Y 向下；板框是 outline 多边形数组。',
   '- 元件用位号 ref 指代（如 R1、C2），走线/过孔用 id；焊盘世界坐标已由工具给出（world）。',
   '- 铜层名称：top / bottom / inner1 / inner2 …（当前板子的层堆叠见每轮附带的【当前 PCB 快照】）。',
+  '- 原理图画布坐标与 PCB 不同：x 约 −45…45、y 约 −35…35，建议放在 2.5 的格点上；符号引脚的世界坐标用 list_schematic_components 查（每项 pins 里有 name 与 x,y）。',
+  '',
+  '【工作原理图】',
+  '- 可用符号：resistor 电阻 / capacitor 电容 / inductor 电感 / diode 二极管 / led LED / gnd 地 GND / vcc 电源 VCC / ic 芯片 IC 8脚 / connector2 排针 2P / connector4 排针 4P / switch 按键开关 / crystal 晶振 / testpoint 测试点（list_schematic_symbols 可查全部 kind、中文名和默认值；gnd/vcc 是电源符号，不会同步到 PCB）。',
+  '- 画原理图的标准步骤：list_schematic_symbols（可选）→ place_schematic_component 逐个放符号（同时用 value 写上值，如 330Ω / 10kΩ / 100nF/50V）→ add_schematic_wire 用 from/to 引脚（如 "R1.2" → "D1.1"）连线，或用 add_net_label 在引脚上打网络标签（同名标签 / 电源符号自动合并为同一网络，pin 写 "R1.1" 或给 x,y）→ update_schematic_component 改值/位号/位置 → get_schematic_netlist 核对网络与警告 → sync_schematic_to_pcb 把元件和网络同步到 PCB（会自动切到 PCB 视图）。',
+  '- 用户说「画原理图 / 画电路 / 设计一个 XX 电路」时：直接动手在原理图里放符号、连线、打标签、填值，再同步到 PCB；不要说找不到原理图界面，也不要只给文字方案。switch_view(view="sch"|"pcb") 可切换界面让用户看到。',
+  '- 原理图连线优先用 from/to 指定两个引脚（坐标最准）；同名网络可用 add_net_label；不确定引脚名时先 list_schematic_components。',
   '',
   '【工作方式：先看清 → 再动手 → 改完复核】',
-  '1. 先看：每次用户消息末尾都会附带【当前 PCB 快照】（板框、层、数量、规则、选中、元件速览）。需要细节时调用只读工具：list_components / get_component / list_traces / list_vias / list_nets / run_design_tests / search_library。不要凭空猜坐标、id、位号或数量。',
-  '2. 动手：place_component / move_component / rotate_component / add_trace / add_via / delete_objects / move_trace / set_trace_points / set_trace_point / set_net_targets / auto_assign_nets / select_objects / set_active_layer。修改立即生效并进入撤销历史。',
-  '3. 复核：改动后用 run_design_tests 再检查一次并汇报剩余问题。不要声称没调用工具就完成的修改。',
+  '1. 先看：每次用户消息末尾会附带【当前 PCB 快照】和【当前原理图快照】（板框、层、数量、规则、元件速览、网络）。需要细节时调用只读工具：list_components / get_component / list_traces / list_vias / list_nets / run_design_tests / search_library / get_schematic_summary / list_schematic_components / get_schematic_netlist / list_schematic_symbols。不要凭空猜坐标、id、位号或数量。',
+  '2. 动手（PCB）：place_component / move_component / rotate_component / update_component / add_trace / add_via / update_trace / delete_objects / move_trace / set_trace_points / set_trace_point / set_net_targets / auto_assign_nets / set_board_outline / set_layer_count / add_copper_region / set_design_rules / select_objects / set_active_layer。',
+  '   动手（原理图）：place_schematic_component / update_schematic_component / add_schematic_wire / add_net_label / delete_schematic_objects / sync_schematic_to_pcb / switch_view。修改立即生效并进入撤销 / 回撤历史。',
+  '3. 复核：改动后用 run_design_tests 再检查一次并汇报剩余问题；原理图改动用 get_schematic_netlist 确认网络。不要声称没调用工具就完成的修改。',
   '4. 可以一次并行发起多个互不依赖的只读工具调用；修改类调用请按依赖顺序逐个来。',
   '',
   '【约束】',
@@ -114,7 +125,8 @@ export const AGENT_SYSTEM_PROMPT = [
   '- 不要拆掉已有的正确布线，不要删除用户没让删的东西；大改动前先简述计划。',
   '- 如果用户消息带【只读/计划模式】：只能调用只读工具（修改工具会被拒绝）；请给出可执行的步骤计划（用哪些元件/坐标/层）。',
   '- 用户看不到你的内部思考，只看到最终文字与工具卡片。最终答复用简体中文，简明列出改了什么（位号、坐标、id）、检查结果、剩余风险。',
-  '- 用户要求「帮我设计/画一个 XX 电路」时：先问清或按常见方案确定元件清单 → 放元件 → 标网络 → 布线 → DRC → 汇报；不要只给文字方案而不动手。',
+  '- 用户要求「帮我设计/画一个 XX 电路」时：先按常见方案确定元件清单 → 画原理图（放符号、连线/标签、写值）→ sync_schematic_to_pcb → 画板框/布局/布线 → DRC → 汇报；不要只给文字方案而不动手。',
+  '- 已安装插件可能提供额外工具（描述末尾注明「来自插件」）；用户需求正好匹配时优先使用它们，同样遵守只读/修改约束。',
 ].join('\n')
 
 function buildBoardSnapshot(host: IAgentHost): string {
@@ -141,7 +153,29 @@ function buildBoardSnapshot(host: IAgentHost): string {
   if (nets.size > 0) lines.push('网络(' + nets.size + '): ' + [...nets].slice(0, 40).join(', ') + (nets.size > 40 ? ' …' : ''))
   lines.push('当前选中(' + ctx.selection.length + '): ' + (ctx.selection.slice(0, 20).join(', ') || '无'))
   lines.push('提示: 详细坐标/id 用 list_components / get_component / list_traces / list_vias / list_nets / run_design_tests 读取；改完用 run_design_tests 复核。')
+  if (ctx.sch) lines.push(...buildSchSnapshot(ctx))
+  lines.push('当前视图: ' + ui.mode + '（' + (ui.mode === 'sch' ? '原理图' : 'PCB') + '）')
   return lines.join('\n')
+}
+
+function buildSchSnapshot(ctx: { sch?: SchDocument }): string[] {
+  const sch = ctx.sch
+  if (!sch) return []
+  const nl = extractNetlist(sch)
+  const lines: string[] = []
+  lines.push('【当前原理图快照（自动生成）】')
+  lines.push('符号 ' + sch.components.length + ' · 导线 ' + sch.wires.length + ' · 网络标签 ' + sch.labels.length + ' · 网络 ' + nl.nets.length)
+  if (sch.components.length > 0) {
+    const brief = sch.components.slice(0, 48).map((c) => c.ref + '(' + (findSymbol(c.kind)?.name ?? c.kind) + ' ' + (c.value || '') + ')@(' + c.x + ',' + c.y + ')' + (c.rotation ? 'r' + c.rotation : '')).join(' ')
+    lines.push('符号速览: ' + brief + (sch.components.length > 48 ? ' …（其余用 list_schematic_components 查看）' : ''))
+  }
+  if (nl.nets.length > 0) {
+    const ns = nl.nets.slice(0, 30).map((n) => n.name + '[' + n.pins.map((p) => p.ref + '.' + p.pin).join(',') + ']')
+    lines.push('原理图网络(' + nl.nets.length + '): ' + ns.join(' | ') + (nl.nets.length > 30 ? ' …' : ''))
+  }
+  if (nl.warnings.length > 0) lines.push('原理图警告: ' + nl.warnings.slice(0, 8).join('；'))
+  lines.push('提示: 原理图细节用 list_schematic_components / get_schematic_netlist / list_schematic_symbols；放符号用 place_schematic_component、连线用 add_schematic_wire / add_net_label，改完用 sync_schematic_to_pcb 同步到 PCB。')
+  return lines
 }
 
 interface ModelReply {
@@ -205,7 +239,7 @@ function readEventStream(res: Response, onDelta?: (d: string) => void): Promise<
   })
 }
 
-export async function callModel(cfg: AgentConfig, messages: AgentChatMessage[], opts: { signal?: AbortSignal; onDelta?: (d: string) => void } = {}): Promise<ModelReply> {
+export async function callModel(cfg: AgentConfig, messages: AgentChatMessage[], opts: { signal?: AbortSignal; onDelta?: (d: string) => void; tools?: AgentToolDef[] } = {}): Promise<ModelReply> {
   const url = cfg.baseUrl.trim().replace(/\/+$/, '') + '/chat/completions'
   const token = cfg.apiKey.trim()
   if (!token) throw new Error('请先在 Agent 设置里填你自己的 API Key')
@@ -216,7 +250,7 @@ export async function callModel(cfg: AgentConfig, messages: AgentChatMessage[], 
       method: 'POST',
       headers,
       signal: opts.signal,
-      body: JSON.stringify({ model: cfg.model.trim(), messages, tools: AGENT_TOOLS, tool_choice: 'auto', temperature: 0.2, stream: true })
+      body: JSON.stringify({ model: cfg.model.trim(), messages, tools: opts.tools ?? allAgentTools(), tool_choice: 'auto', temperature: 0.2, stream: true })
     })
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') throw e
@@ -292,7 +326,7 @@ export async function runRemoteTurn(
         }
         if (argErr) res = { text: JSON.stringify({ ok: false, error: argErr }), ok: false }
         else if (readOnly && !isReadOnlyTool(name)) res = { text: JSON.stringify({ ok: false, error: '当前是只读/计划模式，禁止调用修改工具 ' + name + '；只能用只读工具。' }), ok: false }
-        else res = executeTool(host, name, parsedArgs)
+        else res = await executeTool(host, name, parsedArgs)
         const text = res.text.length > 14000 ? res.text.slice(0, 14000) + '…（输出过长已截断，请缩小查询范围）' : res.text
         apiMessages.push({ role: 'tool', tool_call_id: id, content: text })
         if (onEvent) onEvent({ type: 'tool-end', id, name, args, ok: res.ok !== false, result: res.text, data: res.data })
@@ -316,7 +350,7 @@ export async function runLocalTurn(host: IAgentHost, input: string): Promise<Age
   const text = input.trim()
   const toolEvents: AgentToolEvent[] = []
   const run = (name: string, args: unknown): { text: string; data?: unknown } => {
-    const r = executeTool(host, name, args)
+    const r = executeBuiltinTool(host, name, args)
     toolEvents.push({ name, args: JSON.stringify(args), result: r.text, data: r.data })
     return r
   }
@@ -329,6 +363,21 @@ export async function runLocalTurn(host: IAgentHost, input: string): Promise<Age
     const warns = rep.findings.filter((f) => f.severity === 'warn').length
     const infos = rep.findings.filter((f) => f.severity === 'info').length
     return { text: '已检查当前 PCB：' + (rep.ok ? '无阻断问题' : '发现 ' + errs + ' 个错误') + '，' + warns + ' 个警告，' + infos + ' 条提示。详见下方检查结果。', toolEvents }
+  }
+
+  if (/原理图/.test(text) && /(更新到\s*PCB|同步到\s*PCB|同步到板子|转\s*PCB)/i.test(text)) {
+    const r = run('sync_schematic_to_pcb', {})
+    return { text: r.text, toolEvents }
+  }
+
+  if (/(切换|打开|回到|去|看看).*原理图/.test(text) && !/放|画|连/.test(text)) {
+    const r = run('switch_view', { view: 'sch' })
+    return { text: '已切换到原理图视图。', toolEvents }
+  }
+
+  if (/原理图/.test(text) && /概况|统计|信息|有哪些|看看|列表/.test(text)) {
+    const r = run('get_schematic_summary', {})
+    return { text: '当前原理图概况：\n' + r.text, toolEvents }
   }
 
   if (/概况|概况|统计|板子|板框尺寸|多大|信息/.test(text) && !/放|移|删/.test(text)) {

@@ -46,7 +46,7 @@ const BG_OPTIONS: { value: 'black' | 'soft' | 'glass'; label: string; descriptio
 function SettingsSection({ title, description, children }: { title: string; description: string; children: React.ReactNode }): JSX.Element {
   return (
     <section>
-      <h3 className='text-[14px] font-semibold'>{title}</h3>
+      <h3 className='text-sm font-semibold'>{title}</h3>
       <p className='mt-0.5 text-xs text-muted-foreground'>{description}</p>
       <div className='mt-3'>{children}</div>
     </section>
@@ -145,9 +145,9 @@ export default function SettingsDialog({ open, onOpenChange, theme, onThemeChang
           <DialogTitle className='text-base font-semibold'>设置</DialogTitle>
         </DialogHeader>
 
-        <div className='flex h-[560px] min-h-0 overflow-hidden rounded-lg border border-border'>
+        <div className='flex min-h-[360px] overflow-hidden rounded-lg border border-border'>
           <nav className='flex w-[200px] shrink-0 flex-col border-r border-border bg-muted p-3'>
-            <p className='px-3 pb-2 pt-1 text-[11px] font-medium tracking-wider text-muted-foreground'>设置</p>
+            <p className='px-3 pb-2 pt-1 text-xs font-medium tracking-wider text-muted-foreground'>设置</p>
             {NAV_ITEMS.map((item, index) => {
               const Icon = item.icon
               const active = item.key === tab
@@ -218,7 +218,7 @@ export default function SettingsDialog({ open, onOpenChange, theme, onThemeChang
             {tab === 'agent' && (
               <div className='flex flex-col gap-4'>
                 <div>
-                  <h2 className='text-[14px] font-semibold'>模型</h2>
+                  <h2 className='text-sm font-semibold'>模型</h2>
                   <p className='mt-0.5 text-xs text-muted-foreground'>Agent 使用你自备密钥的 OpenAI 兼容模型；请在下方填写自己的模型服务（不内置托管模型）。</p>
                 </div>
 
@@ -229,7 +229,7 @@ export default function SettingsDialog({ open, onOpenChange, theme, onThemeChang
                     </span>
                     <div className='min-w-0 flex-1'>
                       <p className='text-[13px] font-medium'>自定义模型</p>
-                      <p className='mt-0.5 truncate text-[11.5px] text-muted-foreground'>{draft.baseUrl.trim() || '未填写 Base URL'}</p>
+                      <p className='mt-0.5 truncate text-xs text-muted-foreground'>{draft.baseUrl.trim() || '未填写 Base URL'}</p>
                     </div>
                     <Badge variant='secondary' className={cn('font-medium', draft.enabled && draft.baseUrl.trim() && draft.apiKey.trim() && draft.model.trim() ? 'text-[color:var(--ok)]' : 'text-muted-foreground')}>
                       {draft.enabled && draft.baseUrl.trim() && draft.apiKey.trim() && draft.model.trim() ? '已配置' : '未配置'}
@@ -276,7 +276,7 @@ export default function SettingsDialog({ open, onOpenChange, theme, onThemeChang
                           ))}
                         </SelectContent>
                       </Select>
-                      <p className='text-[11px] text-muted-foreground'>
+                      <p className='text-xs text-muted-foreground'>
                         {probing
                           ? '正在请求 Base URL + /models 获取可用模型…'
                           : (draft.models && draft.models.length > 0)
@@ -287,7 +287,7 @@ export default function SettingsDialog({ open, onOpenChange, theme, onThemeChang
                   </div>
 
                   <div className='flex items-center justify-between gap-3 border-t border-border px-4 py-2.5'>
-                    <p className='min-w-0 truncate text-[11.5px] text-muted-foreground'>设置仅保存在本机；请求直连你填写的 Base URL，不经过 Minihub 服务器</p>
+                    <p className='min-w-0 truncate text-xs text-muted-foreground'>设置仅保存在本机；请求直连你填写的 Base URL，不经过 Minihub 服务器</p>
                     <div className='flex shrink-0 items-center gap-2'>
                       <Button variant='outline' size='sm' onClick={() => { setDraft(loadAgentConfig()); setAgentMsg(''); setAgentErr(''); setProbeErr('') }}>还原</Button>
                       <Button size='sm' onClick={saveAgent}>保存设置</Button>
@@ -301,8 +301,8 @@ export default function SettingsDialog({ open, onOpenChange, theme, onThemeChang
 
                 <div className='flex items-start gap-2 rounded-lg border border-dashed border-border px-3 py-2.5'>
                   <Info className='mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground' />
-                  <p className='text-[11.5px] leading-relaxed text-muted-foreground'>
-                    探测请求发往 <code className='rounded bg-[color:var(--accent-soft)] px-1 py-0.5 font-mono text-[11px] text-primary'>Base URL + /models</code>，对话请求发往 <code className='rounded bg-[color:var(--accent-soft)] px-1 py-0.5 font-mono text-[11px] text-primary'>Base URL + /chat/completions</code>。请使用你自己的模型服务与 API Key；保存后可在项目右上角的 Agent 面板中开始对话。
+                  <p className='text-xs leading-relaxed text-muted-foreground'>
+                    探测请求发往 <code className='rounded bg-[color:var(--accent-soft)] px-1 py-0.5 font-mono text-xs text-primary'>Base URL + /models</code>，对话请求发往 <code className='rounded bg-[color:var(--accent-soft)] px-1 py-0.5 font-mono text-xs text-primary'>Base URL + /chat/completions</code>。请使用你自己的模型服务与 API Key；保存后可在项目右上角的 Agent 面板中开始对话。
                   </p>
                 </div>
               </div>
@@ -313,7 +313,7 @@ export default function SettingsDialog({ open, onOpenChange, theme, onThemeChang
                 <SettingsSection title='检查更新' description='优先从自建更新源检查，也可打开发布页（GitHub：bondli/Minihub-EDA）手动下载'>
                   <div className='grid gap-2'>
                     <div className='flex flex-wrap items-center gap-3 text-[13px]'>
-                      <span>当前版本 v{upd ? upd.current : '0.3.2'}</span>
+                      <span>当前版本 v{upd ? upd.current : '1.0.0'}</span>
                       <Button variant='outline' size='sm' disabled={checking} onClick={() => void checkUpd()}>
                         <RefreshCw className={checking ? 'animate-spin' : ''} />
                         {checking ? '检查中…' : '检查更新'}

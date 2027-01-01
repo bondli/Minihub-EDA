@@ -340,8 +340,45 @@ router.post('/', async (req, res, next) => {
   }
 })
 
+// 读取发布记录对应的云端项目最新内容（板图 / 原理图 / 预览）。发布记录记录了源项目 id 时按 id 找；旧发布没有记录时按同用户同名项目匹配。
+async function loadProjectSnapshot(uid: number, pub: RowDataPacket): Promise<{ sourceName: string; dtxt: string; stxt: string | null; preview: string }> {
+  const sourcePid = pub.source_pid ? String(pub.source_pid) : ''
+  let proj: RowDataPacket | undefined
+  if (sourcePid) {
+    const pr = await query<RowDataPacket[]>('SELECT name, board, sch FROM mh_projects WHERE user_id = ? AND pid = ? LIMIT 1', [uid, sourcePid])
+    proj = pr[0]
+    if (!proj) throw new ApiError(404, '原项目已不存在（可能已被删除），无法更新')
+  } else {
+    const pr = await query<RowDataPacket[]>('SELECT name, board, sch FROM mh_projects WHERE user_id = ? AND name = ? LIMIT 1', [uid, String(pub.name)])
+    proj = pr[0]
+    if (!proj) throw new ApiError(404, `找不到原项目「${String(pub.name)}」（可能已被删除或改名），无法更新`)
+  }
+  const dtxt = typeof proj.board === 'string' ? proj.board : ''
+  if (!dtxt.trim()) throw new ApiError(400, '原项目内容为空，无法更新')
+  if (charLen(dtxt) > 1024 * 1024) throw new ApiError(413, '原项目数据超过 1MB，无法更新')
+  let doc: Record<string, unknown>
+  try {
+    const v = JSON.parse(dtxt) as unknown
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('bad')
+    doc = v as Record<string, unknown>
+  } catch {
+    throw new ApiError(400, '原项目数据已损坏，无法更新')
+  }
+  let stxt: string | null = null
+  if (typeof proj.sch === 'string' && proj.sch.trim()) {
+    try {
+      const sv = JSON.parse(proj.sch) as unknown
+      if (sv && typeof sv === 'object' && !Array.isArray(sv)) stxt = JSON.stringify(sv)
+    } catch {
+      stxt = null
+    }
+  }
+  if (stxt && charLen(stxt) > 2 * 1024 * 1024) throw new ApiError(413, '原理图数据超过 2MB，无法更新')
+  return { sourceName: String(proj.name || ''), dtxt, stxt, preview: JSON.stringify(buildPreviewFromDoc(doc)) }
+}
+
 // 更新到目前项目：把广场发布的内容（板图 / 原理图 / 预览）刷新为该用户云端项目的最新版本。
-// 发布记录记录了源项目 id 时按 id 找；旧发布没有记录时按同用户同名项目匹配。找不到原项目 → 404（客户端弹失败提示）。
+// 找不到原项目 → 404（客户端弹失败提示）。
 router.post('/:itemId/refresh', async (req, res, next) => {
   try {
     const uid = uidOf(req)
@@ -350,42 +387,88 @@ router.post('/:itemId/refresh', async (req, res, next) => {
     const pub = rows[0]
     if (!pub) throw new ApiError(404, '发布项目不存在')
     if (Number(pub.user_id) !== uid) throw new ApiError(403, '只能更新自己发布的项目')
-    const sourcePid = pub.source_pid ? String(pub.source_pid) : ''
-    let proj: RowDataPacket | undefined
-    if (sourcePid) {
-      const pr = await query<RowDataPacket[]>('SELECT name, board, sch FROM mh_projects WHERE user_id = ? AND pid = ? LIMIT 1', [uid, sourcePid])
-      proj = pr[0]
-      if (!proj) throw new ApiError(404, '原项目已不存在（可能已被删除），无法更新')
-    } else {
-      const pr = await query<RowDataPacket[]>('SELECT name, board, sch FROM mh_projects WHERE user_id = ? AND name = ? LIMIT 1', [uid, String(pub.name)])
-      proj = pr[0]
-      if (!proj) throw new ApiError(404, `找不到原项目「${String(pub.name)}」（可能已被删除或改名），无法更新`)
-    }
-    const dtxt = typeof proj.board === 'string' ? proj.board : ''
-    if (!dtxt.trim()) throw new ApiError(400, '原项目内容为空，无法更新')
-    if (charLen(dtxt) > 1024 * 1024) throw new ApiError(413, '原项目数据超过 1MB，无法更新')
-    let doc: Record<string, unknown>
-    try {
-      const v = JSON.parse(dtxt) as unknown
-      if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('bad')
-      doc = v as Record<string, unknown>
-    } catch {
-      throw new ApiError(400, '原项目数据已损坏，无法更新')
-    }
-    let stxt: string | null = null
-    if (typeof proj.sch === 'string' && proj.sch.trim()) {
-      try {
-        const sv = JSON.parse(proj.sch) as unknown
-        if (sv && typeof sv === 'object' && !Array.isArray(sv)) stxt = JSON.stringify(sv)
-      } catch {
-        stxt = null
+    const snap = await loadProjectSnapshot(uid, pub)
+    const now = nowUtcSql()
+    await execute('UPDATE mh_pub_projects SET doc = ?, sch = ?, preview = ?, updated_at = ? WHERE id = ? AND user_id = ?', [snap.dtxt, snap.stxt, snap.preview, now, itemId, uid])
+    res.json({ ok: true, id: itemId, sourceName: snap.sourceName, updatedAt: sqlDateToMs(now) })
+  } catch (e) {
+    next(e)
+  }
+})
+
+// 修改发布：重新编辑名称 / 说明 / 标签 / 是否允许下载 Gerber / Gerber 文件；refresh=true 时同时把板图与原理图刷新为云端项目最新内容
+router.patch('/:itemId', async (req, res, next) => {
+  try {
+    const uid = uidOf(req)
+    const itemId = parseId(String(req.params.itemId))
+    const body = (req.body || {}) as Record<string, unknown>
+    const rows = await query<RowDataPacket[]>('SELECT id, user_id, name, description, tags, allow_download, source_pid FROM mh_pub_projects WHERE id = ? LIMIT 1', [itemId])
+    const pub = rows[0]
+    if (!pub) throw new ApiError(404, '发布项目不存在')
+    if (Number(pub.user_id) !== uid) throw new ApiError(403, '只能修改自己发布的项目')
+
+    const sets: string[] = []
+    const params: unknown[] = []
+    let name = String(pub.name)
+    if (body.name !== undefined) {
+      name = String(body.name || '').trim()
+      if (!name || [...name].length > 100) throw new ApiError(400, '项目名称需为 1-100 个字符')
+      if (name !== String(pub.name)) {
+        const dup = await query<RowDataPacket[]>('SELECT id FROM mh_pub_projects WHERE user_id = ? AND name = ? AND id <> ? LIMIT 1', [uid, name, itemId])
+        if (dup[0]) throw new ApiError(409, `你已经发布过同名项目「${name}」`)
+        sets.push('name = ?')
+        params.push(name)
       }
     }
-    if (stxt && charLen(stxt) > 2 * 1024 * 1024) throw new ApiError(413, '原理图数据超过 2MB，无法更新')
-    const pv = JSON.stringify(buildPreviewFromDoc(doc))
+    if (body.description !== undefined) {
+      const desc = String(body.description || '').trim()
+      if ([...desc].length > 5000) throw new ApiError(400, '说明最多 5000 字')
+      sets.push('description = ?')
+      params.push(desc)
+    }
+    if (body.tags !== undefined) {
+      let tagsRaw: unknown = body.tags || ''
+      if (Array.isArray(tagsRaw)) tagsRaw = tagsRaw.map((x) => String(x)).join(',')
+      sets.push('tags = ?')
+      params.push([...String(tagsRaw).trim()].slice(0, 200).join(''))
+    }
+    if (body.allowDownload !== undefined) {
+      sets.push('allow_download = ?')
+      params.push(body.allowDownload ? 1 : 0)
+    }
+    if (body.gerbers !== undefined) {
+      const rawGerbers = body.gerbers
+      if (!Array.isArray(rawGerbers)) throw new ApiError(400, 'gerbers 必须是数组')
+      const clean: [string, string][] = []
+      let total = 0
+      for (const g of rawGerbers.slice(0, 40)) {
+        if (!g || typeof g !== 'object') continue
+        const go = g as Record<string, unknown>
+        const base = String(go.name || 'gerber.txt').replace(/\\/g, '/').split('/').pop() || 'gerber.txt'
+        const gn = [...base].slice(0, 150).join('') || 'gerber.txt'
+        const gc = String(go.content || '')
+        if (charLen(gc) > 4 * 1024 * 1024) throw new ApiError(413, '单个 Gerber 文件超过 4MB')
+        total += charLen(gc)
+        clean.push([gn, gc])
+      }
+      if (total > 8 * 1024 * 1024) throw new ApiError(413, 'Gerber 总大小超过 8MB')
+      await withTransaction(async (conn) => {
+        await conn.query('DELETE FROM mh_pub_gerbers WHERE project_id = ?', [itemId])
+        for (const [gn, gc] of clean) {
+          await conn.query('INSERT INTO mh_pub_gerbers (project_id, name, size, content) VALUES (?,?,?,?)', [itemId, gn, Buffer.byteLength(gc, 'utf8'), gc])
+        }
+      })
+    }
+    if (body.refresh) {
+      const snap = await loadProjectSnapshot(uid, pub)
+      sets.push('doc = ?', 'sch = ?', 'preview = ?')
+      params.push(snap.dtxt, snap.stxt, snap.preview)
+    }
     const now = nowUtcSql()
-    await execute('UPDATE mh_pub_projects SET doc = ?, sch = ?, preview = ?, updated_at = ? WHERE id = ? AND user_id = ?', [dtxt, stxt, pv, now, itemId, uid])
-    res.json({ ok: true, id: itemId, sourceName: String(proj.name || ''), updatedAt: sqlDateToMs(now) })
+    sets.push('updated_at = ?')
+    params.push(now, itemId, uid)
+    await execute('UPDATE mh_pub_projects SET ' + sets.join(', ') + ' WHERE id = ? AND user_id = ?', params)
+    res.json({ ok: true, id: itemId, name, updatedAt: sqlDateToMs(now) })
   } catch (e) {
     next(e)
   }

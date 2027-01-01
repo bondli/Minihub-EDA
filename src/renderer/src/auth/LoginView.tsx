@@ -102,13 +102,13 @@ export default function LoginView({ onDone }: LoginViewProps): JSX.Element {
             {busy ? <Loader2 className='animate-spin' /> : mode === 'login' ? <LogIn /> : <UserPlus />}
             {busy ? '处理中…' : mode === 'login' ? '登录' : '注册并登录'}
           </Button>
-          <div className='text-center text-[11.5px] leading-relaxed text-muted-foreground'>
+          <div className='text-center text-xs leading-relaxed text-muted-foreground'>
             首次使用请点上面的「注册」创建账号
             <br />
             <Button
               variant='link'
               size='sm'
-              className='mt-1 h-auto p-0 text-[11.5px] font-normal text-muted-foreground'
+              className='mt-1 h-auto p-0 text-xs font-normal text-muted-foreground'
               onClick={() => {
                 void window.minihub.auth.reset().then(() => {
                   setErr('')

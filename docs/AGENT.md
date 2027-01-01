@@ -9,10 +9,10 @@ Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器�
   - `src/renderer/src/agent/types.ts` —— 接口与类型（IAgentHost、AgentAction、报告、对话消息）
   - `src/renderer/src/agent/host.ts` —— IAgentHost 实现：读文档、执行动作、跑测试、缩放定位
   - `src/renderer/src/agent/drc.ts` —— 设计检查规则引擎
-  - `src/renderer/src/agent/tools.ts` —— 18 个工具定义 + 执行器
+  - `src/renderer/src/agent/tools.ts` —— 39 个工具定义 + 执行器（PCB 22 个 + 原理图 11 个 + 通用读取/定位等）
   - `src/renderer/src/agent/llm.ts` —— 模型接入（配置、系统提示、/chat/completions、tool-calling 循环、本地指令模式）
   - `src/renderer/src/editor/AgentPanel.tsx` —— 面板 UI（消息、工具卡片、检查结果、⚙ 设置、快捷指令）
-  - `src/renderer/src/editor/EditorView.tsx` —— 接线：创建 host、传 selection/zoomTo/requestRef、渲染 AgentPanel
+  - `src/renderer/src/editor/EditorView.tsx` —— 接线：创建 host（PCB + 原理图：getSch / dispatchSch / switchMode / syncSchToPcb）、持有原理图文档（切视图不丢）、渲染 AgentPanel（原理图 / PCB 两个视图都常驻，切换视图不卸载）
 
 ## 两种模式
 
@@ -24,13 +24,21 @@ Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器�
 ⚙ 设置三项：模型服务地址（如 `https://api.deepseek.com/`）、模型名（如 `deepseek-flash`）、API Key（可选）。
 常见报错 `HTTP 400 invalid model` = 模型名写错，按报错里列出的可用模型名填写。配置文件保存在 localStorage `minihub.agent.config`。
 
-## 工具（18 个）
+## 工具（39 个）
 
-读：`get_board_summary`、`list_components`（焊盘世界坐标）、`list_traces`（完整折线点）、`list_vias`、`list_nets`、`run_design_tests`、`search_library`
+PCB 读：`get_board_summary`、`list_components`（焊盘世界坐标）、`get_component`、`list_traces`（完整折线点）、`list_vias`、`list_nets`、`run_design_tests`、`search_library`
 
-写：`place_component`、`move_component`、`rotate_component`、`add_trace`、`add_via`、`delete_objects`、`set_net_targets`、`auto_assign_nets`、`set_trace_point`、`set_trace_points`、`move_trace`、`zoom_to`
+PCB 写：`place_component`、`move_component`、`rotate_component`、`update_component`（value/newRef/desc/side）、`add_trace`、`add_via`、`update_trace`（layer/width/net/desc）、`delete_objects`、`set_net_targets`、`auto_assign_nets`、`set_trace_point`、`set_trace_points`、`move_trace`、`set_board_outline`（rect 或 points）、`set_layer_count`（2–32 偶数）、`add_copper_region`（多边形铺铜）、`set_design_rules`（traceWidth/clearance/viaDrill/viaDiameter）
 
-所有改动都走编辑器的 dispatch（`applyDispatch`），可 Ctrl+Z 撤销、会自动保存。
+PCB 视图操作（只读）：`zoom_to`、`select_objects`、`set_active_layer`
+
+原理图读：`get_schematic_summary`、`list_schematic_components`（引脚世界坐标）、`get_schematic_netlist`、`list_schematic_symbols`
+
+原理图写：`place_schematic_component`（kind 或中文名 + x/y + 可选 rotation/ref/value）、`update_schematic_component`（value/newRef/x/y/rotation）、`add_schematic_wire`（from/to 引脚如 `R1.2`→`D1.1`，自动正交拐角；也可 points）、`add_net_label`（text + pin 或 x/y；同名标签合并网络）、`delete_schematic_objects`
+
+视图与同步：`switch_view`（sch/pcb，只读）、`sync_schematic_to_pcb`（等价于「更新到 PCB」并切到 PCB 视图）
+
+所有改动都走编辑器的 dispatch（PCB：`applyDispatch`；原理图：EditorView 持有的 `schReducer`），可 Ctrl+Z 撤销、会自动保存；Agent 每轮前做 PCB + 原理图双快照，支持整轮撤销和按消息回撤（原理图一起还原）。
 
 ## 设计检查（run_design_tests / drc.ts）
 
@@ -49,7 +57,7 @@ Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器�
 
 ## 接自己的模型服务器
 
-服务器实现 OpenAI 兼容的 `POST /chat/completions`，支持 `tools` / `tool_calls` 即可；返回的 `tool_calls[].function.name` 用上面 18 个工具名，`arguments` 是 JSON 字符串。
+服务器实现 OpenAI 兼容的 `POST /chat/completions`，支持 `tools` / `tool_calls` 即可；返回的 `tool_calls[].function.name` 用上面 39 个工具名，`arguments` 是 JSON 字符串。
 客户端把 `model`、`messages`（含 system）、`tools` 原样发出，收到 `role: tool` 的结果后继续对话。无需改前端代码，填地址/模型名即可。
 
 ## 扩展
@@ -147,3 +155,28 @@ Agent 不是独立程序，也不做本地 LLM 推理：它是 **PCB 编辑器�
 - 数据库 `server/migrations/007_showcase_views.sql`：`mh_pub_projects.views INT NOT NULL DEFAULT 0`；`mh_pub_views(project_id, viewer_id, day DATE, created_at, PRIMARY KEY(project_id, viewer_id, day))`。
 - 客户端：主进程 `showcase:mine` IPC → 预加载 `window.minihub.showcase.mine()`；`ShowcaseItem/ShowcaseDetail` 增加 `views: number`；`ExploreView.tsx` 新增 `ExploreNav` 的 `mine`、`MyProjectsView`（4 个汇总卡 + 每项统计徽章 + 查看/删除）、推荐页头部「个人项目管理」按钮、详情返回文案「返回个人项目管理」、详情元信息「N 次浏览」。
 - 浏览数口径：他人打开详情、同一用户每天同一项目计 1 次、作者自己不计。线上部署：ECS `/root/Minihub-EDA`（pm2 `minihub-agent`，node v20.19.5，origin 为 SSH 的 git@github.com:bondli/Minihub-EDA.git）`git fetch/reset` → `server/` 内 `npm ci && npm run build && node dist/cli/migrate.js` → `pm2 restart minihub-agent --update-env`。
+
+## 插件生态（插件市场 + Agent 开发插件 + 云端个人插件）
+
+- 首页左侧栏新增「插件」入口（`HomeView`，Puzzle 图标）：`plugins/PluginsView.tsx` 三个标签页——「插件市场」（公开插件：搜索/分类/排序/卡片/详情 README/安装/更新）、「已安装」（本机插件：启停、卸载、查看注册的 Agent 工具、运行插件命令）、「我的插件」（云端仓库：公开 + 仅自己使用）。
+- 插件格式：源码 zip 内含 `minihub-plugin.json`（id/name/version/description/author/category/tags/entry/icon 等）+ 入口 JS（默认 `src/index.js`，普通脚本 `module.exports = { apply(ctx) {...} }`）+ 可选 README.md / 图标。`ctx.registerTool({name,description,parameters,readOnly?,execute})` 给内置 PCB Agent 增加工具（`agent/tools.ts` 的 `allAgentTools()` 合并插件工具、`executeTool` 优先分发插件工具、`isReadOnlyTool` 识别插件只读工具）；`ctx.registerCommand({id,title,run})` 注册命令（`run` 可为 async，返回字符串或 `Promise<string>`）；`ctx.board.getDoc()/summary()/applyActions()` 访问当前板子（`EditorView` 通过 `setPluginBoardHost(host)` 注入，离开编辑器后保留最后一块板子的只读快照）。
+- 插件界面扩展（`plugins/uiHost.ts` + `runtime.ts` 的 ctx.ui / ctx.storage）：沙箱没有 window/document，插件改界面一律走宿主 API——`ctx.ui.setStyle(id, css)/removeStyle/clearStyles` 注入全局 CSS；`ctx.ui.setWallpaper(spec)/clearWallpaper` 设置铺在页面底层的壁纸图层（`#minihub-plugin-wallpaper`，`z-index:0`，`theme.css` 把 `#root` 抬到 `z-index:1`；spec 支持 `image/color/size/position/repeat/blur/dim/opacity/tint`，image 可为 CSS 渐变、url(...)、data:/https 地址）；`ctx.ui.setZoom(factor)` 调 `window.minihub.windowCtl.setZoom`（主进程 `window:zoom` → `webContents.setZoomFactor`，0.5~2，启动时重置为 1）；`ctx.ui.pickImage({maxSide?})` 经主进程 `plugins:pick-image` 选本地图片并在渲染层压缩成 JPEG dataURL；`ctx.storage.get/set/remove/getJSON/setJSON` 为按插件 id 隔离的 localStorage 键值存储。`reloadPlugins()` 开头调用 `resetPluginUi()` 撤掉全部插件的样式/壁纸/缩放，再由启用中的插件按存储状态重新应用；插件加载出错时 `clearPluginUi(id)` 兜底。插件开发指南（`pluginAgent.ts` 的 `PLUGIN_API_GUIDE`）已同步这些 API。
+- 界面类插件（`plugins-catalog/`，category=other，tags 含「界面美化」）：`wallpaper-studio` 壁纸工坊（8 套 CSS 壁纸 + 本地图片壁纸 + 遮罩 + 关闭）、`theme-styles` 界面风格包（10 套配色/圆角/字体风格，覆盖 `--accent` 等主题变量，底色类变量只在 `data-bg="black"` 下覆盖）、`eye-care-mode` 护眼模式（暖色柔光遮罩，三档强度）、`ui-zoom` 界面缩放（90%~140% 五档）。
+- 可视界面面板 / 插件前端（`ctx.ui.registerPanel`，`plugins/PluginPanels.tsx`）：插件可注册声明式面板——`describe()` 返回 `{ status?, blocks }`（`gallery` 画廊 / `swatches` 色板 / `choices` 分段选项 / `actions` 操作按钮 / `stats` 指标卡 / `table` 表格 / `list` 列表 / `text` 文本），`interact(blockId, itemId)` 响应用户点选；`ctx.ui.copyText(text)` 复制到剪贴板（「复制 CSV」按钮用）。**插件前端**（配 `button` 短文字、`icon` 图标名、`order`）的 `placement` = **页面区域**（`runtime.ts` 的 `PAGE_REGIONS` / `resolvePlacement`）：不强制、不限制，不写时——写了 button / icon 当 `'editor.bar'`，否则当 `'appearance'`（外观页常驻面板，`home/AppearanceView.tsx`；「外观」页与「插件生态 → 已安装」插件卡片都只渲染 `appearance` 位置的面板）。区域：`'editor.bar'`（旧名 `editor` / `toolbar` 等价；编辑器顶栏下方插件栏，`<PluginFrontendBar placement='editor.bar' />`，`.plugin-bar`，原理图 / PCB 都在）/ `'editor.topbar'`（并进编辑器顶栏，`<PluginTopbarButtons placement='editor.topbar' />`）/ `'editor.tools'`（工具选项栏）/ `'editor.left'`、`'editor.right'`（左 / 右侧面板顶部流式区块 `<PluginRegion region='editor.left' />`，`.plugin-region-block`）/ `'editor.canvas'`（覆盖在 `.canvas-wrap` 里 `position: absolute`，相对画布容器：`at` 九宫格方位默认 top-left，或 px 偏移 `{ left?, top?, right?, bottom? }`）/ `'home.bar'`（旧名 `home` 等价）/ `'home.topbar'` / `'home.main'`（主界面内容区顶部，随 `.home-main` 滚动）/ `'home.sidebar'`（主界面侧边导航项，`.plugin-region-sidebar`）/ `'appearance'`。别名（`REGION_ALIASES`）：`sidebar`→`home.sidebar`、`canvas`→`editor.canvas`、`left`→`editor.left`、`right`→`editor.right`、`topbar`→`editor.topbar` 等；不认识的 placement 名字按 `'editor.bar'` 处理。也支持对象 `placement: { region, at?, direction? }`（`region` 缺省时若 `at` 是区域名就用它，否则默认 `editor.canvas`）。每个区域的按钮组由 `PluginRegion` / `PluginFrontendBar` / `PluginTopbarButtons`（`plugins/PluginFrontendBar.tsx` 的 `PluginFrontendLauncher`，按 `regionInfo(region).kind` 渲染 bar / inline / block / sidebar / overlay）直接嵌在对应页面的 JSX 里 —— 像原生按钮一样随页面布局、滚动、切换页面变化（只属于那个页面，不再有全局窗口浮层）。插件栏只有按钮本身，不加「插件」标题前缀。**用户改位置**：弹窗底部「显示位置」下拉（`PANEL_PLACEMENTS` + 「跟随插件默认」），按 `pluginId:panelId` 存在 localStorage `minihub.pluginPanelPlacement.v1`（`effectivePlacement(panel, overrides)` 生效于 `PluginPanels` 与各栏过滤），改到别处后弹窗自动关闭、按钮立刻出现在新位置，选回「跟随插件默认」即清除覆盖。任何已安装并启用的插件（含「Agent 开发插件」里创建的草稿通过 `plugins:draft-install` 安装的）走同一套 `runPlugin` → snapshot → 工具栏，无需区分来源。
+- 插件格式校验唯一实现：`src/shared/pluginManifest.ts`（`validatePluginManifest` / `PLUGIN_CATEGORIES` / 大小上限 / `normalizeZipPath`）——主进程上传解析 `src/main/pluginFormat.ts` 原样转出，渲染层创造模式草稿校验 `plugins/pluginAgent.ts` 的 `validateDraftFiles` 直接调用同一函数，再额外检查：文件路径合法、文件数 ≤60、单文件 ≤200KB（比上传解析的 512KB/文件更严，方向安全）、所有文件合计 ≤3MB−8KB（store-only zip 上限 3MB）、入口存在且语法正确。`/tmp/mh/format_consistency_test.ts` 的用例对 30 组清单/文件逐一比对草稿校验与 `parsePluginZip` 结果一致（草稿通过 ⇒ 上传解析必通过，且规范化清单逐字节相同）。`pluginAgent.ts` 的开发指南/模板/提示已同步：placement 可不写、页面区域名（`editor.bar` / `editor.topbar` / `editor.tools` / `editor.left` / `editor.right` / `editor.canvas` / `home.bar` / `home.topbar` / `home.main` / `home.sidebar` / `appearance`）、对象 `{ region, at?, direction? }`（`at` 相对画布容器）、别名，以及用户也能在弹窗里改、新块类型、`ctx.ui.copyText` 与大小限制。
+- v1.1.0 起 10 个目录插件带上了工具栏前端：bom-export（BOM：表格 + 复制 CSV）、design-review-kit（设计审查）、board-card（板子名片）、board-health-score（健康评分）、drill-table（钻孔表）、trace-length-stats（走线长度）、net-list-report（网络清单）、component-inventory（元件清单 + 复制 CSV）、preflight-checklist（出图自检）、fabrication-notes（打样备注 + 复制）。界面类插件 v1.1.0 起都注册了面板：壁纸工坊=8 张壁纸缩略图 + 醒目的「上传自定义壁纸…」按钮 + 随机一张 / 关闭壁纸 + 压暗遮罩；界面风格包=11 个配色色板；护眼模式=开启/关闭 + 三档强度；界面缩放=五档比例。
+- 上传 ZIP：`PluginsView` 的「上传插件 ZIP」对话框（`plugins:pick-zip` 选包校验 → 填写插件详情：名称/版本号（必填，手写，覆盖 zip 清单里的 version）/分类/标签/简介（必填，手写）/更新内容介绍（必填，手写）/主页 → 选择「发布到插件市场」public 或「不上传市场，仅自己使用」private → `plugins:publish` 上传并安装到本机；也支持仅安装到本机不上传）。插件简介、使用说明（文字介绍，写入 readme）、更新内容介绍都不放在 zip / README.md 里，全部在表单里手写（「使用说明 / 文字介绍」文本域，可选；「修改介绍」对话框里也能编辑）；版本号同样在表单里手写（`POST /v1/plugins` 的 `version` 字段，格式 `x.y.z[-pre]`），主进程在表单版本号与 zip 清单不一致时用 `zipWithVersion()` 重新打包清单再上传（兼容未升级的旧服务端）；发布新版本（`POST /v1/plugins/:id/versions` 的 `version`）同样以表单填写的版本号为准并校验必须大于当前版本。插件详情页「使用说明」区展示手写的文字介绍。
+- 「Agent 开发插件」按钮 → 全屏创造模式工作区 `plugins/PluginStudioView.tsx`：左侧与插件开发 Agent 对话（`plugins/pluginAgent.ts` 的工具 `get_plugin_guide/list_files/read_file/write_file/delete_file/validate_plugin/install_plugin/upload_plugin`，复用 `callModel` 流式 tool-calling 与 `AgentTranscript`），中间草稿文件列表，右侧源码编辑器（可手动编辑），顶部校验/导出 ZIP/安装到本机/上传（public|private）。草稿存在 `data/plugin-dev/<draftId>.json`；首次进入自动创建示例插件「板子统计报告」。
+- 仅自己使用（不上传市场）也会上传到服务器：`mh_plugins`（migration 011）按 (user_id, plugin_key) 保存 zip 源码、manifest、readme、图标、visibility、downloads；`POST /v1/plugins` 传 `{zip: base64, visibility}`。`server/src/domain/plugins/{zip,manifest}.ts` 负责 zip 解包（路径穿越/大小/数量限制）、清单校验与入口语法检查。
+- 下载量与市场去重：`GET /v1/plugins/:id/download` 每次下载（安装 / 更新）都 `downloads + 1`，作者自己下载也计入（不再排除 owner）；插件卡片/详情安装成功后 `PluginsView.doDownload` 会把列表里该插件的 downloads 立即 +1 并刷新详情，不用手动刷新。同一 `plugin_key` 只应保留一条市场记录（目录插件统一由 admin 账号上传 / seed），重复条目会导致「已安装却显示 0 下载」的错觉。
+- 异地登录下载标志：`HomeView` 登录后拉取 `plugins:mine` 与本机 `plugins:installed` 比对（pluginKey/version），未安装/版本不同的云端插件在侧栏「插件」按钮显示数字角标，并在「插件市场 / 我的插件」卡片图标上显示下载标志、按钮变「下载到本机」，「我的插件」顶部显示「检测到云端 N 个插件尚未安装到本机 · 全部下载」；详情页也有未安装提示。点击下载 → `plugins:download` 拉取 zip → 解到 `data/plugins/installed/<id>/` → 写入 `data/plugins/installed.json` → `reloadPlugins()` 立即生效。
+- 主进程：`src/main/plugins.ts`（IPC `plugins:*`）、`src/main/pluginFormat.ts`（与服务器一致的清单/zip 校验）、`src/main/zip.ts`（新增 `makeZip`/`readZipRaw`/`safeZipPath`，`showcase.ts` 改为复用）。预加载 `window.minihub.plugins.*`。
+- 测试：`server/tests/plugins.test.ts`（清单校验 / zip 解析 / 路径穿越 / 语法检查）、`server/tests/pluginsRoute.test.ts`（内存 DB 的路由测试：上传、市场、我的、私有可见性、下载计数、更新、删除、错误输入）。
+- 插件详情与版本（发布者能力）：
+  - 上传 ZIP 对话框（`PluginsView` → `UploadDialog`）选包后不再是纯文件传输：可编辑/确认插件详情（名称、简介、分类、标签、主页、更新内容介绍、README），随 ZIP 一起提交；`POST /v1/plugins` 接受顶层 `name/description/category/tags/readme/homepage/changelog` 覆盖清单里的展示字段（`server/src/domain/plugins/store.ts` 的 `parsePluginMeta` / `mergeManifest` / `upsertUploadedPlugin`），并把本次版本写入 `mh_plugin_versions`。
+  - 新增 mh_plugin_versions（migration 012）：记录每个 plugin_id 每个 version 的源码 zip、zip_size、changelog、created_at；`GET /v1/plugins/:id` 返回 `versions`（更新日志，按时间倒序）。
+  - 发布者接口：`PATCH /v1/plugins/:id`（仅所有者；编辑名称/简介/分类/标签/README/主页/可见性，合并进 manifest）、`POST /v1/plugins/:id/versions`（仅所有者；新 zip 的 plugin_key 必须一致，版本号必须大于当前版本，`{zip, changelog}`；更新 zip/version/readme/icon 并写入版本历史；保留已编辑的名称/简介/分类/标签）。主进程 IPC：`plugins:update-meta`、`plugins:publish-version`（成功后同时安装新版本到本机）。
+  - 「插件生态」第 4 个标签页「已上传市场」（发布者工作台，只列 visibility=public 的插件；仅自己使用的在「我的插件」里）：卡片与详情页提供「修改介绍」（`EditIntroDialog`）与「发布新版本」（`PublishVersionDialog`：选新版本 ZIP、表单里手写新版本号（校验 id 一致且版本号大于当前版本）、填写更新内容介绍），插件详情页展示「更新日志」。
+- 内置插件目录 `plugins-catalog/`（44 个插件源码目录：统计/检查/布线/封装/智能体/界面美化/其他，每个含 `minihub-plugin.json`、`src/index.js`、`icon.svg`；zip 里不带简介与 README.md，简介/更新简介记在 `plugins-catalog/catalog.json`，上传时作为表单字段提交）：`node scripts/build-plugins-catalog.mjs` 打包到 `plugins-catalog/zips/*.zip`；`node scripts/upload-plugins.mjs`（读取本机登录 session 或 `--token`）逐个 POST `/v1/plugins` 上传；服务器侧也可直接写库：`cd server && npm run seed:plugins -- --user admin`（`server/src/cli/seedPlugins.ts`）。`GET /v1/plugins/:id/download` 会带回合并了简介/分类/标签的 `manifest`，本机安装后卡片能显示编辑过的简介。`server/tests/pluginsCatalog.test.ts` 会校验所有 zip 能通过服务端解析且每个工具/命令在沙箱里可执行。
+- 测试：`server/tests/plugins.test.ts`（清单校验 / zip 解析 / 路径穿越 / 语法检查）、`server/tests/pluginsRoute.test.ts`（内存 DB 的路由测试：上传、市场、我的、私有可见性、下载计数、更新、删除、错误输入、详情覆盖与 changelog、PATCH 编辑、新版本发布与版本号规则）、`server/tests/pluginsCatalog.test.ts`（插件目录自检）。
+- 广场个人项目管理：新增「修改」按钮 → `EditPublishDialog`（重新编辑名称/说明/标签/是否允许下载 Gerber/Gerber 文件，可勾选「同时更新板图与原理图为云端项目的最新内容」）；服务端 `PATCH /v1/showcase/:itemId`（仅作者；重名校验 409；`gerbers` 传入则整体替换；`refresh: true` 时复用 `loadProjectSnapshot` 刷新 doc/sch/preview）；主进程 IPC `showcase:update`。同时去掉了「激励」统计项（个人项目管理的总激励数/激励到账、每项的激励次数/到账积分、卡片上的「N 次激励」与详情里的「此前已收到 N 次激励」）。

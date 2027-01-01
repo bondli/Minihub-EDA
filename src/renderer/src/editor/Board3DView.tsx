@@ -347,14 +347,14 @@ export default function Board3DView({ doc, theme }: Board3DViewProps): JSX.Eleme
         onDoubleClick={() => { viewRef.current = { ...DEF }; redraw() }}
       />
       <div className='pointer-events-none absolute left-3 top-3 flex flex-col gap-1'>
-        <div className={'w-fit rounded-md px-2.5 py-1 text-[11.5px] font-medium shadow-sm backdrop-blur ' + (isTop ? 'bg-[#1d6a46]/90 text-white' : 'bg-[#1d5a52]/90 text-white')}>
+        <div className={'w-fit rounded-md px-2.5 py-1 text-xs font-medium shadow-sm backdrop-blur ' + (isTop ? 'bg-[#1d6a46]/90 text-white' : 'bg-[#1d5a52]/90 text-white')}>
           {isTop ? '正面视角 · 顶层（元件在这一面）' : '背面视角 · 底层（元件在正面，这一面没有元件）'}
         </div>
       </div>
       <div className='absolute right-3 top-3 z-10 flex items-center gap-1.5'>
         <button
           type='button'
-          className='cursor-pointer rounded-md border border-border bg-[color:var(--bg-elev)] px-2.5 py-1 text-[11.5px] text-foreground shadow-sm transition hover:border-primary hover:text-primary'
+          className='cursor-pointer rounded-md border border-border bg-[color:var(--bg-elev)] px-2.5 py-1 text-xs text-foreground shadow-sm transition hover:border-primary hover:text-primary'
           title='复位视角（双击画布也可以）'
           onClick={() => { viewRef.current = { ...DEF }; redraw() }}
         >

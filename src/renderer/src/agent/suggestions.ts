@@ -1,6 +1,7 @@
 // 用途：根据最近一轮 Agent 运行结果（工具调用 / DRC 报告 / 回答内容 / 板子状态）动态生成快捷提示词。
 import type { UiMsg } from './AgentTranscript'
 import type { IAgentHost } from './types'
+import { isReadOnlyTool } from './tools'
 
 const MAX_SUGGESTIONS = 3
 
@@ -39,29 +40,24 @@ function latestFinishedTurn(msgs: UiMsg[], busy: boolean): TurnSnapshot | null {
     answers,
     failed: answers.some((a) => a.error),
     paused: answers.some((a) => a.paused),
-    changed: tools.some((t) => t.toolStatus === 'done' && !READ_ONLY_TOOLS.has(t.toolName ?? ''))
+    changed: tools.some((t) => t.toolStatus === 'done' && !isReadOnlyTool(t.toolName ?? ''))
   }
 }
 
-const READ_ONLY_TOOLS = new Set([
-  'get_board_summary',
-  'list_components',
-  'get_component',
-  'list_traces',
-  'list_vias',
-  'list_nets',
-  'run_design_tests',
-  'search_library',
-  'zoom_to',
-  'select_objects',
-  'set_active_layer'
-])
-
 function initialSuggestions(host: IAgentHost): string[] {
   try {
-    const doc = host.getContext().doc
+    const ctx = host.getContext()
+    const doc = ctx.doc
+    const sch = ctx.sch
+    const ui = host.getUiState ? host.getUiState() : { mode: 'pcb' as const }
+    const schComps = sch ? sch.components.length : 0
+    if (ui.mode === 'sch') {
+      if (schComps === 0) return ['画一个 LED 限流指示电路原理图', '放一个电阻 R1 在 (-20, -20)', '原理图概况']
+      return ['把原理图更新到 PCB', '检查一下原理图网表', '给每个元件写上值（如 330Ω）']
+    }
     const hasOutline = doc.outline.some((p) => p.length >= 3)
-    if (doc.footprints.length === 0) return ['放一个电阻', '放一个 LED', '板子概况']
+    if (doc.footprints.length === 0 && schComps === 0) return ['画一个 LED 闪烁电路原理图', '放一个电阻', '板子概况']
+    if (doc.footprints.length === 0 && schComps > 0) return ['把原理图更新到 PCB', '切换到原理图', '原理图概况']
     if (!hasOutline) return ['测试当前 PCB', '板子概况', '把元件整理到合适位置']
     return ['测试当前 PCB', '板子概况', '把板框外的元件移进来']
   } catch {
@@ -138,6 +134,13 @@ export function suggestPrompts(msgs: UiMsg[], opts: { busy: boolean; canRollback
       const name = (first.name || first.libraryId || '').trim()
       if (name) add('放一个 ' + name + ' 在板子中央')
     }
+  }
+
+  // 3.5 刚改过原理图：推荐查看或同步到 PCB
+  const schTool = turn.tools.some((t) => /^(place_schematic_component|update_schematic_component|add_schematic_wire|add_net_label|delete_schematic_objects)$/.test(t.toolName ?? ''))
+  if (schTool) {
+    add('把原理图更新到 PCB')
+    add('切换到原理图看看')
   }
 
   // 4. 最近改动过板子：推荐复核与继续优化

@@ -9,7 +9,7 @@ export default function PointsView(): JSX.Element {
       <div className='mb-4 flex flex-wrap items-center gap-3'>
         <div>
           <div className='flex items-center gap-2 text-base font-semibold'><Coins className='h-4 w-4 text-primary' />积分</div>
-          <div className='mt-0.5 text-[12px] text-muted-foreground'>积分系统正在开发中，敬请期待</div>
+          <div className='mt-0.5 text-xs text-muted-foreground'>积分系统正在开发中，敬请期待</div>
         </div>
       </div>
       <Card className='flex flex-col items-center justify-center gap-3 px-6 py-16 text-center'>
@@ -20,7 +20,7 @@ export default function PointsView(): JSX.Element {
           积分系统正在开发中
           <Badge variant='secondary' className='font-normal text-muted-foreground'>开发中</Badge>
         </div>
-        <p className='max-w-[420px] text-[12.5px] leading-relaxed text-muted-foreground'>
+        <p className='max-w-[420px] text-[13px] leading-relaxed text-muted-foreground'>
           每日签到、积分明细、充值兑换等功能暂未开放，上线后可在此继续使用。
         </p>
       </Card>

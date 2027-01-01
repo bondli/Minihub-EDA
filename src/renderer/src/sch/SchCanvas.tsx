@@ -29,8 +29,8 @@ interface SchCanvasProps {
 }
 
 const PAL = {
-  dark: { bg: '#101319', grid: '#191e27', axis: '#39414f', wire: '#63d68f', comp: '#e8eaed', pin: '#9aa3af', text: '#e8eaed', dim: '#8a93a0', sel: '#40f0d0' },
-  light: { bg: '#eef0f4', grid: '#e3e6eb', axis: '#c2c9d4', wire: '#1f9d61', comp: '#1b1f26', pin: '#5b6470', text: '#1b1f26', dim: '#5b6470', sel: '#0e7f73' }
+  dark: { bg: '#101319', grid: '#191e27', axis: '#39414f', wire: '#5cba8c', comp: '#e8eaed', pin: '#9aa3af', text: '#e8eaed', dim: '#8a93a0', sel: '#40f0d0' },
+  light: { bg: '#f2f4f7', grid: '#e4e8ee', axis: '#c2c9d4', wire: '#2f8a5e', comp: '#1b1f26', pin: '#5b6470', text: '#1b1f26', dim: '#5b6470', sel: '#0e7f73' }
 }
 
 function bboxOf(kind: SchKind): { w: number; h: number } {
@@ -300,7 +300,7 @@ export default function SchCanvas(props: SchCanvasProps): JSX.Element {
       // wires
       for (const w of p.doc.wires) {
         ctx.strokeStyle = p.selection.has(w.id) ? pal.sel : pal.wire
-        ctx.lineWidth = Math.max(1.6, 0.45 * v.scale)
+        ctx.lineWidth = Math.max(1.5, 0.38 * v.scale)
         ctx.lineCap = 'round'
         ctx.lineJoin = 'round'
         ctx.beginPath()
@@ -332,24 +332,38 @@ export default function SchCanvas(props: SchCanvasProps): JSX.Element {
         }
       }
 
-      // labels
+      // labels：重叠去杂。多个标签压在一起时只画第一个（选中的始终画），其余只留锚点，
+      // 避免满屏重复的「N1」把元件和导线盖住；数据本身不动。
+      const labelBoxes: number[][] = []
       for (const l of p.doc.labels) {
-        const color = p.selection.has(l.id) ? pal.sel : pal.wire
+        const sel = p.selection.has(l.id)
+        const color = sel ? pal.sel : pal.wire
         const tx = sx(l.x)
         const ty = sy(l.y)
-        ctx.font = Math.max(11, 1.3 * v.scale) + 'px system-ui, sans-serif'
+        const fs = Math.max(11, 1.25 * v.scale)
+        ctx.font = fs + 'px system-ui, sans-serif'
         ctx.textAlign = 'left'
         ctx.textBaseline = 'middle'
-        // 底色描边：标签贴在导线上时文字仍可读
-        ctx.lineWidth = 4
-        ctx.lineJoin = 'round'
-        ctx.strokeStyle = pal.bg
-        ctx.strokeText(l.text, tx, ty)
-        ctx.fillStyle = color
-        ctx.fillText(l.text, tx, ty)
+        const w = ctx.measureText(l.text).width
+        const box = [tx, ty - fs * 0.62, tx + w, ty + fs * 0.62]
+        const pad = fs * 0.15
+        const overlaps = labelBoxes.some((b) => box[0] < b[2] + pad && box[2] > b[0] - pad && box[1] < b[3] + pad * 0.5 && box[3] > b[1] - pad * 0.5)
+        if (sel || !overlaps) {
+          // 底色描边：标签贴在导线上时文字仍可读
+          ctx.lineWidth = 4
+          ctx.lineJoin = 'round'
+          ctx.strokeStyle = pal.bg
+          ctx.strokeText(l.text, tx, ty)
+          ctx.fillStyle = color
+          ctx.fillText(l.text, tx, ty)
+          labelBoxes.push(box)
+        } else {
+          labelBoxes.push([tx, ty - 2, tx + 2, ty + 2])
+        }
         // 锚点圆点：标明标签实际吸附位置（画在文字上层）
         ctx.beginPath()
-        ctx.arc(tx, ty, p.selection.has(l.id) ? 3.2 : 2.2, 0, Math.PI * 2)
+        ctx.arc(tx, ty, sel ? 3.2 : overlaps ? 1.6 : 2.2, 0, Math.PI * 2)
+        ctx.fillStyle = color
         ctx.fill()
       }
 
@@ -385,7 +399,7 @@ export default function SchCanvas(props: SchCanvasProps): JSX.Element {
         // texts (unrotated)
         const b = bboxOf(c.kind)
         ctx.fillStyle = sel ? pal.sel : pal.text
-        ctx.font = Math.max(10, 1.1 * v.scale) + 'px system-ui, sans-serif'
+        ctx.font = Math.max(11, 1.15 * v.scale) + 'px system-ui, sans-serif'
         ctx.textAlign = 'center'
         ctx.textBaseline = 'bottom'
         ctx.fillText(c.ref, sx(c.x), sy(c.y - b.h / 2 - 0.6))
@@ -430,7 +444,7 @@ export default function SchCanvas(props: SchCanvasProps): JSX.Element {
         const last = anchors.current[anchors.current.length - 1]
         ctx.strokeStyle = pal.wire
         ctx.globalAlpha = 0.75
-        ctx.lineWidth = Math.max(1.6, 0.45 * v.scale)
+        ctx.lineWidth = Math.max(1.5, 0.38 * v.scale)
         ctx.setLineDash([6, 4])
         ctx.beginPath()
         ctx.moveTo(sx(last.x), sy(last.y))
@@ -699,7 +713,7 @@ export default function SchCanvas(props: SchCanvasProps): JSX.Element {
       />
       {menu && !props.readOnly && (
         <div className='absolute z-40 min-w-[168px] rounded-lg border border-border bg-popover p-1 shadow-xl animate-fade-in' style={{ left: menu.x, top: menu.y }} onPointerDown={(e) => e.stopPropagation()}>
-          <div className='px-2.5 pb-1 pt-1.5 text-[11px] text-muted-foreground'>{menu.kind === 'component' ? '元件' : menu.kind === 'wire' ? '导线' : '网络标签'}</div>
+          <div className='px-2.5 pb-1 pt-1.5 text-xs text-muted-foreground'>{menu.kind === 'component' ? '元件' : menu.kind === 'wire' ? '导线' : '网络标签'}</div>
           <Button
             variant='ghost'
             size='sm'
@@ -711,11 +725,11 @@ export default function SchCanvas(props: SchCanvasProps): JSX.Element {
             }}
           >
             <span className='flex items-center gap-1.5'><Trash2 />删除</span>
-            <span className='text-[11px] text-muted-foreground'>Delete</span>
+            <span className='text-xs text-muted-foreground'>Delete</span>
           </Button>
           <Button variant='ghost' size='sm' className='w-full justify-between' onClick={() => setMenu(null)}>
             <span className='flex items-center gap-1.5'><X />取消</span>
-            <span className='text-[11px] text-muted-foreground'>Esc</span>
+            <span className='text-xs text-muted-foreground'>Esc</span>
           </Button>
         </div>
       )}

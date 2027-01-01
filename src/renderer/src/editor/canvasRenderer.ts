@@ -37,7 +37,7 @@ export interface RenderOpts {
 const PALETTE = {
   dark: {
     top: '#e07a5f',
-    bottom: '#4ea8a0',
+    bottom: '#5b9ee8',
     silk: '#d7dbe0',
     outline: '#f2f3f5',
     drill: '#8a93a0',
@@ -51,7 +51,7 @@ const PALETTE = {
   },
   light: {
     top: '#d4653f',
-    bottom: '#2e8f85',
+    bottom: '#3b7fc4',
     silk: '#34393f',
     outline: '#1b1f26',
     drill: '#7a828e',

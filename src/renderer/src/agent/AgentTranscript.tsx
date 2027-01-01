@@ -20,6 +20,7 @@ import { Alert } from '@/components/ui/alert'
 import { cn } from '@/lib/utils'
 import logo from '@/assets/logo.png'
 import type { PcbDocument } from '@/types/pcb'
+import type { SchDocument } from '@/types/sch'
 import type { AgentTestReport } from './types'
 
 export interface UiMsg {
@@ -40,6 +41,8 @@ export interface UiMsg {
   paused?: boolean
   /** 发送该条用户消息前的板子快照（用于回撤会话与操作） */
   boardSnapshot?: PcbDocument
+  /** 发送该条用户消息前的原理图快照（用于回撤时一并还原原理图） */
+  schSnapshot?: SchDocument
 }
 
 export const uid = (): string => 'm-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e6).toString(36)
@@ -120,7 +123,7 @@ function renderInline(text: string): ReactNode[] {
       nodes.push(
         <code
           key={key++}
-          className='rounded-[4px] bg-[color:var(--chip-bg)] px-1 py-0.5 font-mono text-[11px]'
+          className='rounded-[4px] bg-[color:var(--chip-bg)] px-1 py-0.5 font-mono text-xs'
         >
           {tok.slice(1, -1)}
         </code>
@@ -184,7 +187,7 @@ function MarkdownBlocks({ content }: { content: string }): JSX.Element {
           key={key++}
           className='my-2 overflow-x-auto rounded-md border border-border bg-[color:var(--bg)] p-2.5'
         >
-          <code className='font-mono text-[11px] leading-relaxed'>{codeLines.join('\n')}</code>
+          <code className='font-mono text-xs leading-relaxed'>{codeLines.join('\n')}</code>
         </pre>
       )
       continue
@@ -230,7 +233,7 @@ function MarkdownBlocks({ content }: { content: string }): JSX.Element {
       }
       blocks.push(
         <div key={key++} className='my-2 overflow-x-auto'>
-          <table className='w-full border-collapse text-[11px]'>
+          <table className='w-full border-collapse text-xs'>
             <thead>
               <tr>
                 {headers.map((c, ci) => (
@@ -349,7 +352,7 @@ function MarkdownBlocks({ content }: { content: string }): JSX.Element {
   return <div className='text-xs leading-relaxed text-foreground'>{blocks}</div>
 }
 
-function TranscriptProse({ content, streaming }: { content: string; streaming?: boolean }): JSX.Element | null {
+export function TranscriptProse({ content, streaming }: { content: string; streaming?: boolean }): JSX.Element | null {
   if (!content) return null
   if (streaming) {
     return (
@@ -401,7 +404,7 @@ function CopyButton({ text }: { text: string }): JSX.Element {
 function MessageMeta({ model, createdAt }: { model?: string; createdAt?: number }): JSX.Element | null {
   if (!model && !createdAt) return null
   return (
-    <div className='flex h-4 items-center gap-1.5 text-[11px] leading-4 text-[color:var(--text-faint)]'>
+    <div className='flex h-4 items-center gap-1.5 text-xs leading-4 text-[color:var(--text-faint)]'>
       {model && <span className='leading-4'>{model}</span>}
       {model && createdAt && <span className='leading-4'>·</span>}
       {createdAt && <span className='leading-4 tabular-nums'>{formatTime(createdAt)}</span>}
@@ -432,7 +435,7 @@ function UserBubble({
         )}
         <div className='pointer-events-none absolute bottom-0 right-0 flex items-center justify-end gap-2 whitespace-nowrap opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100'>
           {message.createdAt && (
-            <span className='text-[11px] text-[color:var(--text-faint)]'>{formatTime(message.createdAt)}</span>
+            <span className='text-xs text-[color:var(--text-faint)]'>{formatTime(message.createdAt)}</span>
           )}
           <CopyButton text={message.text ?? ''} />
           {onRevert && (
@@ -485,7 +488,7 @@ function ToolCallRow({ message }: { message: UiMsg }): JSX.Element {
         />
         <Wrench className='h-3.5 w-3.5 shrink-0' />
         <span className='truncate font-mono text-foreground'>{message.toolName}</span>
-        <span className='ml-auto flex shrink-0 items-center gap-2 text-[11px] text-[color:var(--text-faint)]'>
+        <span className='ml-auto flex shrink-0 items-center gap-2 text-xs text-[color:var(--text-faint)]'>
           {duration ? <span>{duration}</span> : null}
           {pending ? (
             <Loader2 className='h-3 w-3 animate-spin text-primary' />
@@ -500,18 +503,18 @@ function ToolCallRow({ message }: { message: UiMsg }): JSX.Element {
         <div className='space-y-2 px-2 py-1.5'>
           {argsText && (
             <div>
-              <div className='mb-1 text-[10px] uppercase tracking-wide text-[color:var(--text-faint)]'>入参</div>
-              <pre className='max-h-48 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-[color:var(--bg)] p-2 font-mono text-[11px] leading-relaxed'>
+              <div className='mb-1 text-xs uppercase tracking-wide text-[color:var(--text-faint)]'>入参</div>
+              <pre className='max-h-48 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-[color:var(--bg)] p-2 font-mono text-xs leading-relaxed'>
                 {argsText}
               </pre>
             </div>
           )}
           {resultText && (
             <div>
-              <div className='mb-1 text-[10px] uppercase tracking-wide text-[color:var(--text-faint)]'>结果</div>
+              <div className='mb-1 text-xs uppercase tracking-wide text-[color:var(--text-faint)]'>结果</div>
               <pre
                 className={cn(
-                  'max-h-60 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-[color:var(--bg)] p-2 font-mono text-[11px] leading-relaxed',
+                  'max-h-60 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-[color:var(--bg)] p-2 font-mono text-xs leading-relaxed',
                   failed && 'text-destructive'
                 )}
               >
@@ -551,7 +554,7 @@ function ReportView({ report }: { report: AgentTestReport }): JSX.Element {
         <Alert
           key={i}
           variant={f.severity === 'error' ? 'destructive' : f.severity === 'warn' ? 'warning' : 'default'}
-          className='py-1.5 text-[11.5px]'
+          className='py-1.5 text-xs'
         >
           {f.severity === 'error' ? '错误' : f.severity === 'warn' ? '警告' : '提示'} · {f.message}
         </Alert>
@@ -700,8 +703,8 @@ function TurnProcess({ turn }: { turn: Turn }): JSX.Element | null {
       >
         <PhaseIcon phase={phase} />
         <span className={cn('text-xs font-medium', turn.running && 'agent-shimmer')}>{label}</span>
-        {elapsed !== null && <span className='text-[11px]'>{formatRunDuration(elapsed)}</span>}
-        {turn.toolCount > 0 && <span className='text-[11px]'>· {turn.toolCount} 次工具调用</span>}
+        {elapsed !== null && <span className='text-xs'>{formatRunDuration(elapsed)}</span>}
+        {turn.toolCount > 0 && <span className='text-xs'>· {turn.toolCount} 次工具调用</span>}
         <ChevronRight
           className={cn(
             'ml-auto h-3.5 w-3.5 shrink-0 opacity-80 transition-transform',
@@ -778,12 +781,17 @@ export default function AgentTranscript({
   msgs,
   busy,
   onDeleteUser,
-  onRevertUser
+  onRevertUser,
+  emptyTitle = '发送消息开始对话',
+  emptyHint = '可以让我检查当前 PCB、放置元件、调整布线或运行设计规则检查。'
 }: {
   msgs: UiMsg[]
   busy: boolean
   onDeleteUser?: (id: string) => void
   onRevertUser?: (id: string) => void
+  /** 空状态文案（插件开发等场景可自定义） */
+  emptyTitle?: string
+  emptyHint?: string
 }): JSX.Element {
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
@@ -835,9 +843,9 @@ export default function AgentTranscript({
             ) : (
               <>
                 <Bot className='h-8 w-8 text-muted-foreground' />
-                <p className='text-sm text-muted-foreground'>发送消息开始对话</p>
-                <p className='max-w-[260px] text-[11px] leading-relaxed text-[color:var(--text-faint)]'>
-                  可以让我检查当前 PCB、放置元件、调整布线或运行设计规则检查。
+                <p className='text-sm text-muted-foreground'>{emptyTitle}</p>
+                <p className='max-w-[260px] text-xs leading-relaxed text-[color:var(--text-faint)]'>
+                  {emptyHint}
                 </p>
               </>
             )}

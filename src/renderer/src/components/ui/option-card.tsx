@@ -23,7 +23,7 @@ export default function OptionCard({ selected, onSelect, label, description, chi
     >
       {children}
       <p className={cn('mt-2 text-[13px] font-medium', selected ? 'text-primary' : 'text-foreground')}>{label}</p>
-      {description ? <p className='mt-0.5 text-[11.5px] text-muted-foreground'>{description}</p> : null}
+      {description ? <p className='mt-0.5 text-xs text-muted-foreground'>{description}</p> : null}
     </button>
   )
 }

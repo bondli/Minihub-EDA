@@ -24,7 +24,7 @@ export function layerLabel(id: string): string {
 
 export function layerColor(id: string): string {
   if (id === 'top') return '#e07a5f'
-  if (id === 'bottom') return '#4ea8a0'
+  if (id === 'bottom') return '#5b9ee8'
   const m = /^inner(\d+)$/.exec(id)
   const n = m ? parseInt(m[1], 10) : 1
   const cols = ['#c678dd', '#e5c07b', '#61afef', '#98c379', '#d19a66', '#56b6c2']

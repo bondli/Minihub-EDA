@@ -5,6 +5,7 @@ import type { CollabInfo } from '@/types/ipc'
 import type { SchDocument } from '@/types/sch'
 import type { LibraryComponent } from '@/types/library'
 import SchView from '@/sch/SchView'
+import { schReducer, type SchAction } from '@/sch/schStore'
 import { pcbReducer, instantiateFootprint, normalizeImportedDoc, type PcbAction } from '@/store/pcbStore'
 import { addCustomComponents, findAnyComponent, getCustomComponents, refreshProjectLibrary, setBoardComponents, setProjectComponents } from '@/library/custom'
 import { componentsUsedByBoard } from '@/library/projectComponents'
@@ -13,7 +14,11 @@ import { schKindToPcbLibId } from '@/sch/symbols'
 import { extractNetlist } from '@/netlist/schNetlist'
 import { getPcbConnectivity } from '@/netlist/connectivity'
 import NetlistDialog from '@/components/NetlistDialog'
+import LayerPicker from '@/components/LayerPicker'
 import { createAgentHost } from '@/agent/host'
+import type { AgentActionResult } from '@/agent/types'
+import { setPluginBoardHost } from '@/plugins/runtime'
+import PluginFrontendBar, { PluginRegion, PluginTopbarButtons } from '@/plugins/PluginFrontendBar'
 import { exportGerber, exportManufacturing } from '@/gerber/exportGerber'
 import { manufacturingPreflight, type PreflightIssue } from '@/gerber/presubmit'
 import { AlertTriangle, PackageCheck } from 'lucide-react'
@@ -31,7 +36,7 @@ import { Input } from '@/components/ui/input'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { ArrowLeft, ChevronDown, Download, Redo2, Save, Sparkles, Undo2, CheckCircle2, CircleDot, PanelLeftOpen, PanelRightOpen, Users, Copy, CircleUser, Trash2, Box } from 'lucide-react'
+import { ArrowLeft, Download, Redo2, Sparkles, Undo2, CheckCircle2, CircleDot, PanelLeftOpen, PanelRightOpen, Users, Copy, CircleUser, Trash2, Box } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isTypingTarget } from '@/lib/dom'
 import '@/styles/editor.css'
@@ -96,6 +101,14 @@ function NumField({ value, onChange, step, min, className }: { value: number; on
 export default function EditorView({ projectId, initialDoc, initialSch, theme, onBack }: EditorViewProps): JSX.Element {
   const [mode, setMode] = useState<'pcb' | 'sch'>('pcb')
   const [doc, rawDispatch] = useReducer(pcbReducer, initialDoc, normalizeImportedDoc)
+  // 原理图文档放在 EditorView 持有：切到 PCB 再切回原理图不会丢；Agent 在 PCB 视图也能读写原理图
+  const [schDoc, rawSchDispatch] = useReducer(schReducer, initialSch)
+  const schDocRef = useRef(schDoc)
+  schDocRef.current = schDoc
+  const schSavedDocRef = useRef<SchDocument>(initialSch)
+  const schSavedSigRef = useRef<string>(JSON.stringify(initialSch))
+  const schInitialSigRef = useRef<string>(JSON.stringify(initialSch))
+  const [schSaveState, setSchSaveState] = useState<'saved' | 'dirty'>('saved')
   const [selection, setSelection] = useState<Set<string>>(new Set())
   const [tool, setTool] = useState<Tool>('select')
   const [outlineShape, setOutlineShape] = useState<'rect' | 'poly'>('rect')
@@ -121,7 +134,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
   const savedDocRef = useRef<PcbDocument>(doc)
   const pcbModifiedRef = useRef(false)
   const schDirtyRef = useRef(false)
-  const schSaverRef = useRef<(() => Promise<void>) | null>(null)
+  const syncSchRef = useRef<(() => AgentActionResult) | null>(null)
   const [leaveOpen, setLeaveOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [preflight, setPreflight] = useState<{ format: 'x1' | 'x2'; kind: 'package' | 'gerber'; issues: PreflightIssue[] } | null>(null)
@@ -241,10 +254,25 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
         restoreDoc,
         getUiState: () => uiStateRef.current,
         selectIds: (ids) => setSelection(new Set(ids)),
-        setActiveLayer: (layer) => setRouteLayer(layer)
+        setActiveLayer: (layer) => setRouteLayer(layer),
+        // 原理图能力：读写原理图文档、切换视图、同步到 PCB
+        getSch: () => schDocRef.current,
+        dispatchSch: (a: SchAction) => {
+          if (readOnlyRef.current) return
+          rawSchDispatch(a)
+        },
+        restoreSch: (d) => rawSchDispatch({ type: 'load', doc: d }),
+        switchMode: (m) => setMode(m),
+        syncSchToPcb: () => (syncSchRef.current ? syncSchRef.current() : { applied: [], errors: ['同步未就绪'] })
       }),
     [applyDispatch, requestRef, restoreDoc]
   )
+
+  // 插件运行时共用当前编辑器的 AgentHost：插件工具/命令可读写当前板子
+  useEffect(() => {
+    setPluginBoardHost(host)
+    return () => setPluginBoardHost(null)
+  }, [host])
 
   useEffect(() => {
     if (rev === 0) return
@@ -279,6 +307,38 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
     savedRevRef.current = revRef.current
     savedDocRef.current = current
     setSaveState('saved')
+  }, [projectId])
+
+  // 原理图自动保存（原理图文档由 EditorView 持有，无论当前在原理图还是 PCB 视图都会保存）
+  useEffect(() => {
+    const sig = JSON.stringify(schDoc)
+    schDirtyRef.current = sig !== schInitialSigRef.current
+    if (sig === schSavedSigRef.current) {
+      setSchSaveState('saved')
+      return
+    }
+    setSchSaveState('dirty')
+    const snapshot = schDoc
+    const t = setTimeout(() => {
+      window.minihub.projects
+        .saveSch(projectId, snapshot)
+        .then(() => {
+          schSavedSigRef.current = JSON.stringify(snapshot)
+          schSavedDocRef.current = snapshot
+          if (JSON.stringify(schDocRef.current) === schSavedSigRef.current) setSchSaveState('saved')
+        })
+        .catch(() => setStatus('原理图保存失败'))
+    }, 600)
+    return () => clearTimeout(t)
+  }, [schDoc, projectId])
+
+  const saveSchNow = useCallback(async (): Promise<void> => {
+    const current = schDocRef.current
+    await window.minihub.projects.saveSch(projectId, current)
+    schSavedSigRef.current = JSON.stringify(current)
+    schSavedDocRef.current = current
+    schDirtyRef.current = false
+    setSchSaveState('saved')
   }, [projectId])
 
   // 有未保存修改时通知主进程：关闭窗口前弹确认
@@ -353,14 +413,6 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
     }).catch(() => { /* ignore */ })
   }
 
-  const handleSchDirty = useCallback((dirty: boolean): void => {
-    schDirtyRef.current = dirty
-  }, [])
-
-  const registerSchSaver = useCallback((fn: () => Promise<void>): void => {
-    schSaverRef.current = fn
-  }, [])
-
   const handleBack = useCallback((): void => {
     if (!pcbModifiedRef.current && !schDirtyRef.current) {
       onBack()
@@ -372,7 +424,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
   const leaveWithSave = async (): Promise<void> => {
     try {
       await saveNow()
-      if (schDirtyRef.current && schSaverRef.current) await schSaverRef.current()
+      if (schDirtyRef.current) await saveSchNow()
       setLeaveOpen(false)
       onBack()
     } catch (e) {
@@ -387,6 +439,8 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
     revRef.current = savedRevRef.current
     setRev(savedRevRef.current)
     pcbModifiedRef.current = false
+    rawSchDispatch({ type: 'load', doc: schSavedDocRef.current })
+    schDirtyRef.current = false
     setLeaveOpen(false)
     onBack()
   }
@@ -557,7 +611,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
     })
   }, [])
 
-  const syncSchToPcb = useCallback((sch: SchDocument): void => {
+  const syncSchToPcb = useCallback((sch: SchDocument): AgentActionResult => {
     const netlist = extractNetlist(sch)
     const netByPin = new Map<string, string>()
     for (const n of netlist.nets) for (const p of n.pins) netByPin.set(p.ref + '.' + p.pin, n.name)
@@ -605,8 +659,12 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
       added++
     }
     setMode('pcb')
-    setStatus('已从原理图更新 ' + added + ' 个元件、' + updated + ' 个元件网络 · 网表 ' + netlist.nets.length + ' 个网络 / ' + assigned + ' 个新焊盘已标注网络')
+    const msg = '已从原理图更新 ' + added + ' 个元件、' + updated + ' 个元件网络 · 网表 ' + netlist.nets.length + ' 个网络 / ' + assigned + ' 个新焊盘已标注网络'
+    setStatus(msg)
+    return { applied: [msg], errors: [] }
   }, [applyDispatch])
+  // 供 Agent 的 sync_schematic_to_pcb 工具调用（始终用最新的原理图文档）
+  syncSchRef.current = () => syncSchToPcb(schDocRef.current)
 
   const doExport = async (format: 'x1' | 'x2', kind: 'package' | 'gerber'): Promise<void> => {
     setExportOpen(false)
@@ -651,6 +709,16 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
 
   const isOutline = tool === 'outlineRect' || tool === 'outlinePoly'
   const isPour = tool === 'pourRect' || tool === 'pourPoly'
+  const toolHint = isOutline
+    ? (tool === 'outlineRect' ? '按住左键拖拽画矩形板框，松开完成 · 右键取消' : '左键沿板边加点 · 右键 / 回车 / 双击 闭合 · Esc 取消')
+    : isPour
+      ? (tool === 'pourRect' ? '按住左键拖拽画矩形铜皮，松开完成 · 右键取消 · 同网络焊盘在铜皮内即连通' : '左键沿板边加点 · 右键 / 回车 / 双击 闭合 · Esc 取消 · 同网络焊盘在铜皮内即连通')
+      : tool === 'route'
+        ? (routing ? '走线中：左键加点 · 右键 / 双击 完成 · W 换层 · Backspace 回退 · Esc 退出' : '点焊盘开始，或按住拖到终点松手完成 · W 换层打孔 · 右键结束')
+        : tool === 'place' ? '左键放置元件 · R 旋转 · 右键 / Esc 退出'
+          : tool === 'via' ? '左键放置过孔 · Esc 退出'
+            : tool === 'pad' ? '左键放置焊盘 · Esc 退出'
+              : '拖动元件 · R 旋转 · B 翻面 · 右键 / Delete 删除 · 方向键微移 · 拖走线端点微调 · Ctrl+Z 撤销 · F 适应画布 · 滚轮缩放 · 中键平移'
   const conn = getPcbConnectivity(doc)
   const copperCount = Object.values(doc.copper).reduce((n, arr) => n + (Array.isArray(arr) ? arr.length : 0), 0)
   const counts = '元件 ' + doc.footprints.length + ' · 走线 ' + doc.traces.length + ' · 过孔 ' + doc.vias.length + ' · 铜皮 ' + copperCount + ' · 网络 ' + conn.nets.length + ' · 飞线 ' + conn.ratlines.length
@@ -659,11 +727,16 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
     <div className="editor">
       <div className="topbar editor-topbar">
         <Button variant="ghost" size="icon" onClick={handleBack} title="返回项目"><ArrowLeft /></Button>
-        <span className="editor-name">{doc.name}</span>
-        <Badge variant="secondary" className={cn('shrink-0 gap-1 whitespace-nowrap font-normal', saveState === 'saved' ? 'text-[color:var(--ok)]' : 'text-muted-foreground')}>
-          {saveState === 'saved' ? <CheckCircle2 className='h-3 w-3' /> : <CircleDot className='h-3 w-3 animate-pulse' />}
-          {saveState === 'saved' ? '已保存' : '保存中…'}
-        </Badge>
+        <span className="editor-name" title={doc.name}>{doc.name}</span>
+        <button
+          type='button'
+          className={cn('save-state', saveState === 'saved' && 'is-saved')}
+          title='点击立即保存 (Ctrl+S)'
+          onClick={() => void saveNow()}
+        >
+          {saveState === 'saved' ? <CheckCircle2 className='h-3.5 w-3.5' /> : <CircleDot className='h-3.5 w-3.5 animate-pulse' />}
+          <span>{saveState === 'saved' ? '已保存' : '保存中…'}</span>
+        </button>
         <Tabs value={mode} onValueChange={(v) => setMode(v as 'pcb' | 'sch')}>
           <TabsList className='h-8 p-0.5'>
             <TabsTrigger value='sch' className='h-7 px-3 text-xs'>原理图</TabsTrigger>
@@ -671,43 +744,43 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
           </TabsList>
         </Tabs>
         {mode === 'pcb' && (
-        <>
-        <div className='tool-group flex items-center gap-0.5 rounded-lg border border-border bg-card p-0.5'>
-          {PRIMARY_TOOLS.map((t) => {
-            const active = tool === t.id || (t.id === 'outline' && isOutline) || (t.id === 'pour' && isPour)
-            return (
-              <Button
-                key={t.id}
-                size='sm'
-                variant={active ? 'default' : 'ghost'}
-                className='h-7 gap-1.5 px-2.5 text-xs [&_svg]:h-3.5 [&_svg]:w-3.5'
-                title={t.label + ' (' + t.key + ')'}
-                onClick={() => (t.id === 'outline' ? changeTool(outlineShape === 'rect' ? 'outlineRect' : 'outlinePoly') : t.id === 'pour' ? changeTool(pourShape === 'rect' ? 'pourRect' : 'pourPoly') : changeTool(t.id as Tool))}
-              >
-                {t.icon}
-                <span>{t.label}</span>
-              </Button>
-            )
-          })}
-        </div>
-        <div className="flex-1" />
-        <Button variant='ghost' size='icon' title='撤销 (Ctrl+Z)' onClick={undo}><Undo2 /></Button>
-        <Button variant='ghost' size='icon' title='重做 (Ctrl+Y)' onClick={redo}><Redo2 /></Button>
-        <Button variant={showRatlines ? 'default' : 'outline'} size='sm' className='h-7 px-2.5 text-xs' title='显示 / 隐藏未连通网络的飞线' onClick={() => setShowRatlines((v) => !v)}>飞线</Button>
-        <Button variant='outline' size='sm' className='h-7 px-2.5 text-xs' title='查看网表与连通状态' onClick={() => setNetlistOpen(true)}>网表</Button>
-        <Button variant={view3D ? 'default' : 'outline'} size='sm' className='h-7 gap-1.5 px-2.5 text-xs [&_svg]:h-3.5 [&_svg]:w-3.5' title={view3D ? '返回 2D 编辑器' : '3D 视图（立体预览，只读）'} onClick={() => setView3D((v) => !v)}><Box />{view3D ? '2D 编辑' : '3D 视图'}</Button>
-        <Button variant='outline' size='sm' onClick={() => setExportOpen(true)}><Download />导出制造文件<ChevronDown className='h-3.5 w-3.5 opacity-60' /></Button>
-        <Button variant='ghost' size='sm' onClick={() => void saveNow()}><Save />保存</Button>
-        {collabBtn}
-        <Button variant={agentOpen ? 'default' : 'ghost'} size='icon' onClick={() => setAgentOpen(!agentOpen)} title='Minihub Agent'><Sparkles /></Button>
-        </>
+          <div className='tool-group flex items-center gap-0.5 rounded-lg border border-border bg-card p-0.5'>
+            {PRIMARY_TOOLS.map((t) => {
+              const active = tool === t.id || (t.id === 'outline' && isOutline) || (t.id === 'pour' && isPour)
+              return (
+                <Button
+                  key={t.id}
+                  size='sm'
+                  variant={active ? 'default' : 'ghost'}
+                  className='h-7 gap-1.5 px-2.5 text-xs [&_svg]:h-3.5 [&_svg]:w-3.5'
+                  title={t.label + ' (' + t.key + ')'}
+                  onClick={() => (t.id === 'outline' ? changeTool(outlineShape === 'rect' ? 'outlineRect' : 'outlinePoly') : t.id === 'pour' ? changeTool(pourShape === 'rect' ? 'pourRect' : 'pourPoly') : changeTool(t.id as Tool))}
+                >
+                  {t.icon}
+                  <span>{t.label}</span>
+                </Button>
+              )
+            })}
+          </div>
         )}
-        {mode === 'sch' && (
+        <div className="flex-1" />
+        {mode === 'pcb' && (
           <>
-            <div className="flex-1" />
-            {collabBtn}
+            <div className='topbar-group flex items-center gap-0.5'>
+              <Button variant='ghost' size='icon' title='撤销 (Ctrl+Z)' onClick={undo}><Undo2 /></Button>
+              <Button variant='ghost' size='icon' title='重做 (Ctrl+Y)' onClick={redo}><Redo2 /></Button>
+            </div>
+            <div className='topbar-group flex items-center gap-1'>
+              <Button variant={showRatlines ? 'default' : 'ghost'} size='sm' className='h-7 px-2.5 text-xs' title='显示 / 隐藏未连通网络的飞线' onClick={() => setShowRatlines((v) => !v)}>飞线</Button>
+              <Button variant='ghost' size='sm' className='h-7 px-2.5 text-xs' title='查看网表与连通状态' onClick={() => setNetlistOpen(true)}>网表</Button>
+              <Button variant={view3D ? 'default' : 'ghost'} size='sm' className='h-7 gap-1.5 px-2.5 text-xs [&_svg]:h-3.5 [&_svg]:w-3.5' title={view3D ? '返回 2D 编辑器' : '3D 视图（立体预览，只读）'} onClick={() => setView3D((v) => !v)}><Box />{view3D ? '2D 编辑' : '3D 视图'}</Button>
+            </div>
+            <Button variant='outline' size='sm' className='h-7 gap-1.5 px-2.5 text-xs [&_svg]:h-3.5 [&_svg]:w-3.5' title='导出制造文件（Gerber / 钻孔 / 网表 / BOM / 贴片坐标）' onClick={() => setExportOpen(true)}><Download />导出制造文件</Button>
           </>
         )}
+        <PluginTopbarButtons placement='editor.topbar' />
+        {collabBtn}
+        <Button variant={agentOpen ? 'default' : 'ghost'} size='icon' onClick={() => setAgentOpen(!agentOpen)} title='Minihub Agent（可读写原理图与 PCB）'><Sparkles /></Button>
       </div>
 
       {readOnly && (
@@ -723,7 +796,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
             <DialogHeader>
               <DialogTitle className='flex items-center gap-2'><Users className='h-4 w-4' />多人协作 · {collab?.name || doc.name}</DialogTitle>
             </DialogHeader>
-            {collabErr && <div className='text-[12px] text-destructive'>{collabErr}</div>}
+            {collabErr && <div className='text-xs text-destructive'>{collabErr}</div>}
             {!collab ? (
               <div className='text-xs text-muted-foreground'>加载中…</div>
             ) : collab.myRole !== 'owner' ? (
@@ -734,7 +807,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
                   <div className='mt-2 text-muted-foreground'>你的权限</div>
                   <div className='mt-0.5'>{collab.myRole === 'read' ? '只读（可查看，不能修改）' : '可编辑'}</div>
                 </div>
-                <div className='text-[11px] leading-relaxed text-muted-foreground'>只有项目所有者能看到团队码；新成员加入后默认只读，需要所有者把你改为「可编辑」才能修改。</div>
+                <div className='text-xs leading-relaxed text-muted-foreground'>只有项目所有者能看到团队码；新成员加入后默认只读，需要所有者把你改为「可编辑」才能修改。</div>
                 <div className='flex flex-wrap items-center gap-2'>
                   <Button size='sm' variant='outline' disabled={collabBusy} onClick={() => void leaveCollab()}>退出该协作项目</Button>
                   <div className='flex-1' />
@@ -754,14 +827,14 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
                 <div className='flex flex-wrap items-center gap-2 rounded-lg border border-border bg-[color:var(--accent-soft)] p-2.5 text-xs'>
                   <span className='text-muted-foreground'>团队码</span>
                   <span className='font-mono text-base font-semibold tracking-widest text-primary'>{collab.teamCode}</span>
-                  <span className='text-[11px] text-muted-foreground'>发给同伴，让他在首页「加入多人项目」里输入</span>
+                  <span className='text-xs text-muted-foreground'>发给同伴，让他在首页「加入多人项目」里输入</span>
                   <div className='flex-1' />
                   <Button size='sm' variant='outline' className='h-7 px-2 text-xs' onClick={copyTeamCode}><Copy className='h-3.5 w-3.5' />{codeCopied ? '已复制' : '复制'}</Button>
                 </div>
                 <div>
                   <div className='mb-1.5 flex items-center gap-2 text-xs font-medium text-muted-foreground'>
                     成员（{collab.members.length}）
-                    {collab.members.length > 6 && <span className='text-[10.5px] font-normal'>列表可上下滚动</span>}
+                    {collab.members.length > 6 && <span className='text-xs font-normal'>列表可上下滚动</span>}
                   </div>
                   <div className='max-h-[264px] space-y-1.5 overflow-y-auto pr-1'>
                     {collab.members.map((m) => (
@@ -797,32 +870,30 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
         </Dialog>
       )}
 
+      {/* 插件栏：位置选为「编辑器插件栏」的插件前端入口按钮（装了某个插件后多出来的按钮 / 功能） */}
+      <PluginFrontendBar placement='editor.bar' />
+
+      {/* Agent 面板放在这一层：原理图 / PCB 视图切换时不会卸载它（对话与正在执行的工具不会中断） */}
+      <div className='flex min-h-0 min-w-0 flex-1'>
+        <div className='flex min-h-0 min-w-0 flex-1 flex-col'>
       {mode === 'sch' ? (
-        <SchView projectId={projectId} initialDoc={initialSch} theme={theme} readOnly={readOnly} onSyncToPcb={syncSchToPcb} onDirtyChange={handleSchDirty} registerSaver={registerSchSaver} />
+        <SchView doc={schDoc} rawDispatch={rawSchDispatch} theme={theme} readOnly={readOnly} onSyncToPcb={syncSchToPcb} saveState={schSaveState} />
       ) : (
       <>
       <div className="tool-options">
         {tool === 'select' && (
-          <span className='text-xs text-muted-foreground'>选择：拖动元件 · R 旋转 · 右键 / Delete 删除 · 方向键微移 · 拖走线端点微调 · Ctrl+Z 撤销 · 滚轮缩放 · 中键平移 · F 适应画布</span>
+          <span className="opt-hint">画布左上角切换工具 · 滚轮缩放 · 中键平移 · F 适应画布</span>
         )}
         {tool === 'place' && (
           <>
             <span className="opt-label">当前元件</span>
             <span className="opt-value">{placeComponent ? placeComponent.name : '未选择 — 请在左侧元件库点选'}</span>
-            <span className="opt-sep" />
-            <span className="opt-hint">左键放置 · R 旋转 · 右键 / Esc 退出</span>
           </>
         )}
         {tool === 'route' && (
           <>
             <span className="opt-label">走线层</span>
-            <Tabs value={routeLayer} onValueChange={setRouteLayer}>
-              <TabsList className='h-7 p-0.5'>
-                {docLayers.map((l) => (
-                  <TabsTrigger key={l} value={l} className='h-6 px-2.5 text-xs'>{layerLabel(l)}</TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
+            <LayerPicker layers={docLayers} value={routeLayer} onChange={setRouteLayer} title='选择走线层（32 层板时在下拉面板里滚动选择）' menuTitle='选择走线层' />
             <span className="opt-label">线宽</span>
             <NumField value={doc.rules.defaultTraceWidth} step={0.05} min={0.1} onChange={(v) => applyDispatch({ type: 'set-rule', key: 'defaultTraceWidth', value: v })} />
             <span className="opt-unit">mm</span>
@@ -835,12 +906,6 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
                 <SelectItem value="any">任意角度</SelectItem>
               </SelectContent>
             </Select>
-            <span className="opt-sep" />
-            <span className="opt-hint">
-              {routing
-                ? '走线中：左键加点 · 右键 / 双击 完成 · W 换层 · Backspace 回退 · Esc 退出'
-                : '点焊盘开始 · 或按住拖到终点松手完成 · W 换层打孔 · 右键结束'}
-            </span>
           </>
         )}
         {tool === 'via' && (
@@ -850,8 +915,6 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
             <span className="opt-label">外径</span>
             <NumField value={doc.rules.defaultViaDiameter} step={0.05} onChange={(v) => applyDispatch({ type: 'set-rule', key: 'defaultViaDiameter', value: v })} />
             <span className="opt-unit">mm</span>
-            <span className="opt-sep" />
-            <span className="opt-hint">左键放置过孔 · Esc 退出</span>
           </>
         )}
         {tool === 'pad' && (
@@ -872,20 +935,12 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
             <span className="opt-label">孔径</span>
             <NumField value={padDrill} step={0.1} min={0} onChange={setPadDrill} />
             <span className="opt-unit">mm（0=贴片，&gt;0 通孔）</span>
-            <span className="opt-sep" />
-            <span className="opt-hint">左键放置焊盘</span>
           </>
         )}
         {isPour && (
           <>
             <span className="opt-label">铺铜层</span>
-            <Tabs value={routeLayer} onValueChange={setRouteLayer}>
-              <TabsList className='h-7 p-0.5'>
-                {docLayers.map((l) => (
-                  <TabsTrigger key={l} value={l} className='h-6 px-2.5 text-xs'>{layerLabel(l)}</TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
+            <LayerPicker layers={docLayers} value={routeLayer} onChange={setRouteLayer} title='选择铺铜层（32 层板时在下拉面板里滚动选择）' menuTitle='选择铺铜层' />
             <span className="opt-label">网络</span>
             <Input
               value={pourNet}
@@ -905,8 +960,6 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
                 <TabsTrigger value='pourPoly' className='h-6 px-2.5 text-xs'>多边形</TabsTrigger>
               </TabsList>
             </Tabs>
-            <span className="opt-sep" />
-            <span className="opt-hint">{tool === 'pourRect' ? '左键按住拖拽画矩形铜皮，松开完成 · 右键取消 · 同网络焊盘在铜皮内即连通' : '左键沿板框加点 · 右键 / 回车 / 双击 闭合完成 · Esc 取消 · 同网络焊盘在铜皮内即连通'}</span>
           </>
         )}
         {isOutline && (
@@ -918,11 +971,10 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
                 <TabsTrigger value='outlinePoly' className='h-6 px-2.5 text-xs'>多边形</TabsTrigger>
               </TabsList>
             </Tabs>
-            <span className="opt-sep" />
-            <span className="opt-hint">{tool === 'outlineRect' ? '左键按住拖拽画矩形，松开完成 · 右键取消' : '左键加点 · 右键 / 回车 / 双击 闭合完成 · Esc 取消'}</span>
           </>
         )}
         <span className="flex-1" />
+        <PluginRegion region='editor.tools' />
         <span className="opt-label">栅格</span>
         <Select value={String(grid)} onValueChange={(v) => setGrid(parseFloat(v))}>
           <SelectTrigger className='h-7 w-[96px] text-xs'><SelectValue /></SelectTrigger>
@@ -948,19 +1000,23 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
               <span className='panel-rail-label'>元件库</span>
             </button>
           ) : (
-            <LibraryPanel
-              onPick={pickComponent}
-              activeId={placeComponent?.id ?? null}
-              onCollapse={() => setLibraryCollapsed(true)}
-              onAddToPersonal={addToPersonal}
-              readOnly={readOnly}
-            />
+            <>
+              <PluginRegion region='editor.left' />
+              <LibraryPanel
+                onPick={pickComponent}
+                activeId={placeComponent?.id ?? null}
+                onCollapse={() => setLibraryCollapsed(true)}
+                onAddToPersonal={addToPersonal}
+                readOnly={readOnly}
+              />
+            </>
           )}
         </div>
         <div className="canvas-wrap">
           {view3D ? (
             <Board3DView doc={doc} theme={theme} />
           ) : (
+          <>
           <EditorCanvas
             doc={doc}
             dispatch={applyDispatch}
@@ -983,7 +1039,9 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
             pourNet={pourNet}
             onAddToPersonal={addToPersonal}
           />
+          </>
           )}
+          <PluginRegion region='editor.canvas' />
         </div>
         <div className={cn('right-panel', rightCollapsed && 'is-collapsed')}>
           {rightCollapsed ? (
@@ -999,6 +1057,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
             </button>
           ) : (
             <>
+              <PluginRegion region='editor.right' />
               <PropertiesPanel
                 doc={doc}
                 selection={selection}
@@ -1022,17 +1081,18 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
             </>
           )}
         </div>
-        {agentOpen && <AgentPanel host={host} projectId={projectId} onClose={() => setAgentOpen(false)} />}
       </div>
 
       <div className="statusbar">
-        <span>{routing ? '右键 / 双击 / 回车 结束走线 · Backspace 回退 · Esc 取消' : '就绪'}</span>
+        <span className="status-hint" title={toolHint}>{isOutline || isPour ? toolHint : status !== '就绪' ? toolHint + ' · ' + status : toolHint}</span>
         <span className="spacer" />
         <span>{counts}</span>
-        <span>{status}</span>
       </div>
       </>
       )}
+        </div>
+        {agentOpen && <AgentPanel host={host} projectId={projectId} onClose={() => setAgentOpen(false)} />}
+      </div>
 
       <Dialog open={exportOpen} onOpenChange={setExportOpen}>
         <DialogContent className='sm:max-w-[500px]'>
@@ -1071,7 +1131,7 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
           <div className='max-h-64 overflow-y-auto rounded-md border border-border/60 bg-muted/30 p-2 text-xs'>
             {preflight?.issues.map((it, i) => (
               <div key={i} className='flex items-start gap-2 px-1 py-1'>
-                <span className={cn('mt-0.5 shrink-0 rounded px-1 py-px text-[10px] font-semibold', it.level === 'error' ? 'bg-red-500/15 text-red-600' : 'bg-amber-500/15 text-amber-600')}>{it.level === 'error' ? '错误' : '警告'}</span>
+                <span className={cn('mt-0.5 shrink-0 rounded px-1 py-px text-xs font-semibold', it.level === 'error' ? 'bg-red-500/15 text-red-600' : 'bg-amber-500/15 text-amber-600')}>{it.level === 'error' ? '错误' : '警告'}</span>
                 <span className='flex-1 leading-relaxed'>{it.message}</span>
               </div>
             ))}

@@ -171,7 +171,7 @@ export default function BoardCanvasView({ doc, layer = 'all', showOutline = true
       />
       {tip && (
         <div
-          className='pointer-events-none absolute z-20 max-w-[280px] rounded-md border border-border bg-[color:var(--bg-elev)] px-2.5 py-1.5 text-[11.5px] leading-snug text-foreground shadow-lg'
+          className='pointer-events-none absolute z-20 max-w-[280px] rounded-md border border-border bg-[color:var(--bg-elev)] px-2.5 py-1.5 text-xs leading-snug text-foreground shadow-lg'
           style={{ left: tip.x, top: tip.y }}
         >
           <div className='font-semibold'>{tip.title}</div>

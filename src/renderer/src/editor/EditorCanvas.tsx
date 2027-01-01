@@ -704,7 +704,7 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
       />
       {tip && (
         <div
-          className='pointer-events-none absolute z-20 max-w-[280px] rounded-md border border-border bg-[color:var(--bg-elev)] px-2.5 py-1.5 text-[11.5px] leading-snug text-foreground shadow-lg'
+          className='pointer-events-none absolute z-20 max-w-[280px] rounded-md border border-border bg-[color:var(--bg-elev)] px-2.5 py-1.5 text-xs leading-snug text-foreground shadow-lg'
           style={{ left: tip.x, top: tip.y }}
         >
           <div className='font-semibold'>{tip.title}</div>
@@ -720,7 +720,7 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
           onClick={resetZoom}
           title='重置为 100%'
           aria-label='重置缩放'
-          className='min-w-[44px] cursor-pointer rounded border-0 bg-transparent px-1 py-1 text-center text-[11px] tabular-nums text-muted-foreground transition hover:bg-[color:var(--chip-bg)] hover:text-foreground'
+          className='min-w-[44px] cursor-pointer rounded border-0 bg-transparent px-1 py-1 text-center text-xs tabular-nums text-muted-foreground transition hover:bg-[color:var(--chip-bg)] hover:text-foreground'
         >
           {zoomPct}%
         </button>
@@ -744,7 +744,7 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
       </div>
       {menu && (
         <div className='absolute z-40 min-w-[168px] rounded-lg border border-border bg-popover p-1 shadow-xl animate-fade-in' style={{ left: menu.x, top: menu.y }} onPointerDown={(e) => e.stopPropagation()}>
-          <div className='px-2.5 pb-1 pt-1.5 text-[11px] text-muted-foreground'>{menu.kind === 'trace' ? '走线' : menu.kind === 'footprint' ? '元件' : menu.kind === 'via' ? '过孔' : menu.kind === 'outline' ? '板框' : '铜区'}</div>
+          <div className='px-2.5 pb-1 pt-1.5 text-xs text-muted-foreground'>{menu.kind === 'trace' ? '走线' : menu.kind === 'footprint' ? '元件' : menu.kind === 'via' ? '过孔' : menu.kind === 'outline' ? '板框' : '铜区'}</div>
           {menu.kind === 'footprint' && (() => {
             const fp = props.doc.footprints.find((f) => f.id === menu.id)
             if (!fp || !fp.libraryId) return null
@@ -774,11 +774,11 @@ export default function EditorCanvas(props: EditorCanvasProps): JSX.Element {
             }}
           >
             <span className='flex items-center gap-1.5'><Trash2 />删除</span>
-            <span className='text-[11px] text-muted-foreground'>Delete</span>
+            <span className='text-xs text-muted-foreground'>Delete</span>
           </Button>
           <Button variant='ghost' size='sm' className='w-full justify-between' onClick={() => setMenu(null)}>
             <span className='flex items-center gap-1.5'><X />取消</span>
-            <span className='text-[11px] text-muted-foreground'>Esc</span>
+            <span className='text-xs text-muted-foreground'>Esc</span>
           </Button>
         </div>
       )}

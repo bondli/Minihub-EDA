@@ -127,7 +127,7 @@ export default function AccountDialog({ open, onOpenChange, user, onUserChange, 
 
           <div className='flex h-[520px] min-h-0 overflow-hidden rounded-lg border border-border'>
             <nav className='flex w-[200px] shrink-0 flex-col border-r border-border bg-muted p-3'>
-              <p className='px-3 pb-2 pt-1 text-[11px] font-medium tracking-wider text-muted-foreground'>账号</p>
+              <p className='px-3 pb-2 pt-1 text-xs font-medium tracking-wider text-muted-foreground'>账号</p>
               {NAV_ITEMS.map((item, index) => {
                 const Icon = item.icon
                 const active = item.key === tab
@@ -169,7 +169,7 @@ export default function AccountDialog({ open, onOpenChange, user, onUserChange, 
                     </div>
                     <div>
                       <div className='text-lg font-semibold leading-tight'>{user.name}</div>
-                      <div className='mt-1.5 inline-flex items-center rounded-md border border-transparent bg-secondary px-2 py-0.5 text-[11px] font-medium text-secondary-foreground'>云端账户 · 已登录</div>
+                      <div className='mt-1.5 inline-flex items-center rounded-md border border-transparent bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground'>云端账户 · 已登录</div>
                     </div>
                   </div>
 
@@ -192,7 +192,7 @@ export default function AccountDialog({ open, onOpenChange, user, onUserChange, 
               {tab === 'name' && (
                 <div className='flex flex-col gap-5'>
                   <div>
-                    <h3 className='text-[14px] font-semibold'>修改名称</h3>
+                    <h3 className='text-sm font-semibold'>修改名称</h3>
                     <p className='mt-0.5 text-xs text-muted-foreground'>当前名称：{user.name}</p>
                   </div>
                   <div className='grid gap-2'>
@@ -216,7 +216,7 @@ export default function AccountDialog({ open, onOpenChange, user, onUserChange, 
               {tab === 'password' && (
                 <div className='flex flex-col gap-5'>
                   <div>
-                    <h3 className='text-[14px] font-semibold'>修改密码</h3>
+                    <h3 className='text-sm font-semibold'>修改密码</h3>
                     <p className='mt-0.5 text-xs text-muted-foreground'>修改后其它设备上的登录会失效</p>
                   </div>
                   <div className='grid gap-2'>

@@ -9,10 +9,33 @@
 
 .editor-name { font-weight: 600; font-size: 14px; }
 
-/* 窗口不够宽时工具按钮只留图标（悬停 title 仍显示名称和快捷键），把文字空间让给项目名和其它按钮 */
-@media (max-width: 1560px) {
+/* 窗口不够宽时顶栏工具按钮只留图标（悬停 title 仍显示名称和快捷键），把文字空间让给项目名和其它按钮 */
+@media (max-width: 1320px) {
   .editor-topbar .tool-group button > span { display: none; }
 }
+
+.topbar-group { padding-right: 8px; border-right: 1px solid var(--border); }
+
+/* 插件栏（插件按钮条）：插件用 ctx.ui.registerPanel({ placement: 'editor' | 'home' }) 注册前端后，这里多出对应的按钮（BOM、设计审查、板子名片…）。
+   只有按钮本身，不加「插件」之类的标题前缀；按钮文字 / 图标 / 放哪由插件（Agent）决定，用户可在弹窗里改位置。 */
+.plugin-bar { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 16px; background: var(--bg-elev); border-bottom: 1px solid var(--border); overflow-x: auto; overflow-y: hidden; white-space: nowrap; scrollbar-width: thin; }
+.plugin-bar-btns { display: flex; align-items: center; gap: 6px; }
+.plugin-bar-btn { flex-shrink: 0; }
+
+/* 页面区域里的插件按钮（placement = 页面区域名）：嵌在页面布局里，像原生按钮一样随布局、滚动、切换页面变化 */
+.plugin-region-block { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.plugin-region-sidebar { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.plugin-region-overlay { position: absolute; z-index: 6; display: flex; align-items: center; gap: 6px; padding: 5px 6px; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--bg-panel) 88%, transparent); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22); white-space: nowrap; }
+
+
+/* 保存状态：可点击立即保存，替代原来和「已保存」徽章重复的独立保存按钮 */
+.save-state { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px; border-radius: 999px; background: var(--chip-bg); font-size: 12px; color: var(--text-dim); white-space: nowrap; transition: background 0.15s, color 0.15s; }
+.save-state:hover { background: var(--accent-soft); color: var(--text); }
+.save-state.is-saved { color: var(--ok); }
+
+.status-hint { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.sch-toolbar { display: flex; align-items: center; padding: 8px 16px 0; background: var(--bg); }
 
 .editor-body { flex: 1; display: flex; min-height: 0; }
 
@@ -119,33 +142,8 @@
 
 .opt-sep { width: 1px; height: 18px; background: var(--border); }
 
-.hint-bar {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
-  background: var(--accent-soft);
-  border-bottom: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.hint-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-
-.hint-bar.routing .hint-dot { background: var(--warn); }
-
-.hint-bar.routing { color: var(--text); }
-
-.sch-toolbar { display: flex; align-items: center; padding: 8px 16px 0; background: var(--bg); }
-
 /* ---- 元件缩略图 ---- */
-.lib-icon { flex: 0 0 auto; width: 40px; height: 40px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border); border-radius: 8px; padding: 3px; }
+.lib-icon { flex: 0 0 auto; width: 34px; height: 34px; background: var(--chip-bg); border: 1px solid var(--border); border-radius: 6px; padding: 3px; }
 
 .lib-pad { fill: var(--top-copper); opacity: 0.92; }
 

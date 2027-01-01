@@ -6,6 +6,7 @@ import type { AuthUser } from '@/types/ipc'
 import HomeView from '@/home/HomeView'
 import EditorView from '@/editor/EditorView'
 import LoginView from '@/auth/LoginView'
+import { ensurePluginsLoaded } from '@/plugins/runtime'
 import '@/styles/auth.css'
 
 type View = { kind: 'home' } | { kind: 'editor'; id: string; doc: PcbDocument; sch: SchDocument }
@@ -71,6 +72,11 @@ export default function App(): JSX.Element {
       .catch(() => setUser(null))
   }, [])
 
+  // 登录后加载本机已启用的插件（注册插件工具/命令到运行时）
+  useEffect(() => {
+    if (user) void ensurePluginsLoaded()
+  }, [user])
+
   useEffect(() => {
     return window.minihub.auth.onExpired(() => {
       setUser(null)
@@ -87,20 +93,22 @@ export default function App(): JSX.Element {
 
   if (view.kind === 'home') {
     return (
-      <HomeView
-        theme={theme}
-        onThemeChange={setTheme}
-        bgStyle={bgStyle}
-        onBgStyle={setBgStyle}
-        onOpen={(id, doc, sch) => setView({ kind: 'editor', id, doc, sch })}
-        user={user}
-        onUserChange={(u) => setUser(u)}
-        onLogout={() => {
-          void window.minihub.auth.logout()
-          setUser(null)
-          setView({ kind: 'home' })
-        }}
-      />
+      <>
+        <HomeView
+          theme={theme}
+          onThemeChange={setTheme}
+          bgStyle={bgStyle}
+          onBgStyle={setBgStyle}
+          onOpen={(id, doc, sch) => setView({ kind: 'editor', id, doc, sch })}
+          user={user}
+          onUserChange={(u) => setUser(u)}
+          onLogout={() => {
+            void window.minihub.auth.logout()
+            setUser(null)
+            setView({ kind: 'home' })
+          }}
+        />
+      </>
     )
   }
 

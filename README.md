@@ -205,7 +205,7 @@ npm run dist:win         # 打 Windows 安装包（dist/）；平时改代码只
 
 ## 发版流程（维护者）
 1. 改代码、确认 `tsc` 与构建通过
-2. 双击 `发布更新.cmd`（或 `node scripts/release.mjs --version 0.3.2 --notes "更新说明"`），手填版本号与说明；脚本自动：改版本号 → 构建 → electron-builder 打包 → 压便携 zip → 上传到服务器更新源（`app-update.json` 立即指向新版） → 本地 `git commit`
+2. 双击 `发布更新.cmd`（或 `node scripts/release.mjs --version 1.0.0 --notes "更新说明"`），手填版本号与说明；脚本自动：改版本号 → 构建 → electron-builder 打包 → 压便携 zip → 上传到服务器更新源（`app-update.json` 立即指向新版） → 本地 `git commit`
 3. `git push`；可选在 GitHub Releases 挂同名 tag 与安装包
 4. 客户端「检查更新」或启动时静默检查即可看到新版本（需 ≥0.2.2 的客户端）
 

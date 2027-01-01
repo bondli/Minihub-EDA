@@ -38,7 +38,7 @@ export default function NetlistDialog({ open, onClose, title, description, nets,
           {openNets > 0 && <Badge variant='secondary' className='border-amber-500/40 font-normal text-amber-600'>{openNets} 个网络未连通</Badge>}
         </div>
         {warnings && warnings.length > 0 && (
-          <div className='space-y-1 rounded-md border border-amber-500/30 bg-amber-500/10 p-2 text-[11.5px] leading-relaxed text-amber-700'>
+          <div className='space-y-1 rounded-md border border-amber-500/30 bg-amber-500/10 p-2 text-xs leading-relaxed text-amber-700'>
             {warnings.map((w, i) => <div key={i}>· {w}</div>)}
           </div>
         )}
@@ -47,7 +47,7 @@ export default function NetlistDialog({ open, onClose, title, description, nets,
             <div className='px-3 py-6 text-center text-xs text-muted-foreground'>还没有网络：在原理图里用导线连接引脚，或放置网络标签后再看。</div>
           ) : (
             <table className='w-full text-left text-xs'>
-              <thead className='sticky top-0 bg-card text-[11px] text-muted-foreground'>
+              <thead className='sticky top-0 bg-card text-xs text-muted-foreground'>
                 <tr>
                   <th className='w-[150px] px-3 py-2 font-medium'>网络名</th>
                   <th className='px-2 py-2 font-medium'>连接引脚</th>
@@ -58,19 +58,19 @@ export default function NetlistDialog({ open, onClose, title, description, nets,
                 {nets.map((n) => (
                   <tr key={n.name} className='border-t border-border/50 align-top'>
                     <td className='px-3 py-1.5'>
-                      <span className='font-mono text-[11.5px] font-semibold text-foreground'>{n.name}</span>
-                      {n.auto && <span className='ml-1.5 text-[10px] text-muted-foreground'>自动命名</span>}
+                      <span className='font-mono text-xs font-semibold text-foreground'>{n.name}</span>
+                      {n.auto && <span className='ml-1.5 text-xs text-muted-foreground'>自动命名</span>}
                     </td>
                     <td className='px-2 py-1.5'>
-                      <span className='flex flex-wrap gap-x-1.5 gap-y-0.5 font-mono text-[11px] text-foreground/85'>
+                      <span className='flex flex-wrap gap-x-1.5 gap-y-0.5 font-mono text-xs text-foreground/85'>
                         {n.pins.map((p, i) => <span key={i}>{p}</span>)}
                       </span>
                     </td>
                     <td className='px-3 py-1.5 text-right'>
                       {n.connected === undefined ? null : n.connected ? (
-                        <span className='text-[11px] text-[color:var(--ok)]'>已连通</span>
+                        <span className='text-xs text-[color:var(--ok)]'>已连通</span>
                       ) : (
-                        <span className={cn('text-[11px] text-amber-600')}>未连通 · {n.ratlineCount ?? 1} 条飞线</span>
+                        <span className={cn('text-xs text-amber-600')}>未连通 · {n.ratlineCount ?? 1} 条飞线</span>
                       )}
                     </td>
                   </tr>

@@ -132,7 +132,7 @@ function PadShapeSelect({ value, onChange }: { value: PadRow['shape']; onChange:
 
 function MiniNum({ label, value, onChange, className }: { label: string; value: number; onChange: (v: number) => void; className?: string }): JSX.Element {
   return (
-    <label className='inline-flex items-center gap-1.5 text-[11.5px] text-muted-foreground'>
+    <label className='inline-flex items-center gap-1.5 text-xs text-muted-foreground'>
       {label}
       <Input
         type='number'
@@ -381,7 +381,7 @@ function CustomModal({ onSave, onClose, existingNames }: { onSave: (c: LibraryCo
         </div>
 
         <div className='flex flex-wrap items-center gap-2'>
-          <span className='text-[11.5px] text-muted-foreground'>工具</span>
+          <span className='text-xs text-muted-foreground'>工具</span>
           <Tabs
             value={tool}
             onValueChange={(v) => {
@@ -408,14 +408,14 @@ function CustomModal({ onSave, onClose, existingNames }: { onSave: (c: LibraryCo
               <MiniNum label='孔' value={newPad.drill} onChange={(drill) => setNewPad({ ...newPad, drill })} />
             </>
           )}
-          {(tool === 'line' || tool === 'rect' || tool === 'circle') && <span className='text-[11.5px] text-muted-foreground'>按住左键从起点拖到终点</span>}
-          {tool === 'poly' && <span className='text-[11.5px] text-muted-foreground'>逐点点击 · 双击/右键闭合多边形</span>}
-          {tool === 'silk' && <span className='text-[11.5px] text-muted-foreground'>逐点点击 · 双击/右键结束一条折线</span>}
+          {(tool === 'line' || tool === 'rect' || tool === 'circle') && <span className='text-xs text-muted-foreground'>按住左键从起点拖到终点</span>}
+          {tool === 'poly' && <span className='text-xs text-muted-foreground'>逐点点击 · 双击/右键闭合多边形</span>}
+          {tool === 'silk' && <span className='text-xs text-muted-foreground'>逐点点击 · 双击/右键结束一条折线</span>}
           <div className='flex-1' />
           <Button variant='outline' size='sm' disabled={shapes.length === 0 && draft.length === 0} title='撤销上一笔' onClick={undoShape}><Undo2 />撤销上一笔</Button>
           <Button variant='outline' size='sm' disabled={shapes.length === 0} title='清空所有图形' onClick={() => setShapes([])}><Trash2 />清空图形</Button>
           <Button variant='outline' size='icon' className='h-7 w-7' title='缩小' onClick={() => zoomBy(1 / 1.25)}><Minus /></Button>
-          <span className='w-10 text-center text-[11.5px] text-muted-foreground'>{Math.round(zoom * 100)}%</span>
+          <span className='w-10 text-center text-xs text-muted-foreground'>{Math.round(zoom * 100)}%</span>
           <Button variant='outline' size='icon' className='h-7 w-7' title='放大' onClick={() => zoomBy(1.25)}><Plus /></Button>
         </div>
 
@@ -664,7 +664,7 @@ export default function LibraryPanel({ onPick, activeId, onCollapse, onAddToPers
             type='button'
             onClick={() => setSource(t.id)}
             className={cn(
-              'flex-1 whitespace-nowrap rounded-md border px-1 py-1 text-[11px] transition-colors',
+              'flex-1 whitespace-nowrap rounded-md border px-1 py-1 text-xs transition-colors',
               source === t.id ? 'border-primary bg-[color:var(--accent-soft)] text-foreground' : 'border-border text-muted-foreground hover:text-foreground'
             )}
             title={t.id === 'all' ? '全部元件' : t.id === 'builtin' ? '软件内置元件' : t.id === 'project' ? '项目元件库：随项目保存，团队成员共用' : '个人元件库：跟着你的账号走' }
@@ -677,21 +677,23 @@ export default function LibraryPanel({ onPick, activeId, onCollapse, onAddToPers
       <div className='px-2.5 pb-2'>
         <Button variant='outline' size='sm' className='w-full' onClick={() => setModal(true)}><Plus />自定义元件（个人库）</Button>
       </div>
-      <div className='flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-2.5 pb-2.5'>
+      <div className='flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-2.5'>
         {items.map(({ c, src }) => {
           const derived = src === 'project' && isBoardDerivedComponent(c.id)
           const deletable = src !== 'builtin' && canDelete(c, src)
+          const spec = Object.values(c.params).filter((v) => v && v !== c.name).join(' · ')
           return (
             <div
               key={c.id}
               className={cn(
-                'group relative flex w-full items-stretch rounded-lg border transition-colors',
-                activeId === c.id ? 'border-primary bg-[color:var(--accent-soft)]' : 'border-border bg-card hover:border-primary'
+                'group relative flex w-full items-stretch rounded-md transition-colors',
+                activeId === c.id ? 'bg-[color:var(--accent-soft)]' : 'hover:bg-[color:var(--chip-bg)]'
               )}
             >
               <button
                 type='button'
-                className='flex min-w-0 flex-1 items-center gap-2.5 rounded-lg p-2.5 text-left'
+                className='flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1.5 text-left'
+                title={c.name + (spec ? ' · ' + spec : '')}
                 onClick={() => onPick(c)}
                 onContextMenu={(e) => {
                   e.preventDefault()
@@ -700,27 +702,23 @@ export default function LibraryPanel({ onPick, activeId, onCollapse, onAddToPers
                 }}
               >
                 <ComponentIcon comp={c} />
-                <div className="min-w-0 flex-1">
-                  <div className="mb-1 flex items-center justify-between gap-1.5">
-                    <span className="truncate text-[13px] font-semibold leading-tight">{c.name}</span>
-                    <span className='flex shrink-0 items-center gap-1 pr-0.5 group-hover:pr-5'>
-                      {src === 'project' && (
-                        <Badge className='shrink-0 px-1.5 py-0 text-[10px]' title={derived ? '板上已放置的元件，自动归入项目元件库（团队成员共用）' : '项目元件库：团队成员共用'}>
-                          {derived ? '项目·在用' : '项目'}
-                        </Badge>
-                      )}
-                      {src === 'personal' && <Badge variant='secondary' className='shrink-0 px-1.5 py-0 text-[10px]' title='个人元件库：仅你的账号可见'>个人</Badge>}
-                      <Badge variant='outline' className='shrink-0 px-1.5 py-0 text-[10px] font-normal'>{categoryName(c.category)}</Badge>
-                    </span>
+                <div className='min-w-0 flex-1'>
+                  <div className='flex items-center gap-1.5'>
+                    <span className='truncate text-[13px] font-medium leading-tight'>{c.name}</span>
+                    {src === 'project' && (
+                      <Badge className='shrink-0 px-1.5 py-0 leading-4' title={derived ? '板上已放置的元件，自动归入项目元件库（团队成员共用）' : '项目元件库：团队成员共用'}>
+                        {derived ? '在用' : '项目'}
+                      </Badge>
+                    )}
+                    {src === 'personal' && <Badge variant='secondary' className='shrink-0 px-1.5 py-0 leading-4' title='个人元件库：仅你的账号可见'>个人</Badge>}
                   </div>
-                  <div className="text-[11.5px] text-muted-foreground">{c.footprint.name} · {c.params['封装'] ?? c.params['类型'] ?? ''}</div>
-                  <div className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{Object.entries(c.params).map(([k, v]) => k + ' ' + v).join(' · ')}</div>
+                  <div className='truncate text-xs leading-snug text-muted-foreground'>{spec || categoryName(c.category)}</div>
                 </div>
               </button>
               {deletable && (
                 <button
                   type='button'
-                  className='absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-md bg-card/95 text-muted-foreground opacity-0 shadow-sm transition-colors hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100'
+                  className='absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-md bg-card/95 text-muted-foreground opacity-0 shadow-sm transition-colors hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100'
                   title={src === 'project' ? '从项目元件库删除' : '从个人元件库删除'}
                   aria-label={src === 'project' ? '从项目元件库删除' : '从个人元件库删除'}
                   onClick={(e) => {
@@ -742,13 +740,13 @@ export default function LibraryPanel({ onPick, activeId, onCollapse, onAddToPers
           </div>
         )}
       </div>
-      {notice && <div className='border-t border-border px-2.5 py-1.5 text-[11px] leading-snug text-muted-foreground'>{notice}</div>}
-      <div className='border-t border-border px-2.5 py-1.5 text-[11px] text-muted-foreground'>右键可加入个人库 / 删除自定义条目</div>
+      {notice && <div className='border-t border-border px-2.5 py-1.5 text-xs leading-snug text-muted-foreground'>{notice}</div>}
+      <div className='border-t border-border px-2.5 py-1.5 text-xs text-muted-foreground'>右键可加入个人库 / 删除自定义条目</div>
       {menu && (
         <>
           <div className='fixed inset-0 z-40' onClick={() => setMenu(null)} onContextMenu={(e) => { e.preventDefault(); setMenu(null) }} />
           <div className='fixed z-50 min-w-[180px] rounded-lg border border-border bg-popover p-1 shadow-xl animate-fade-in' style={{ left: menu.x, top: menu.y }} onPointerDown={(e) => e.stopPropagation()}>
-            <div className='px-2.5 pb-1 pt-1.5 text-[11px] text-muted-foreground'>
+            <div className='px-2.5 pb-1 pt-1.5 text-xs text-muted-foreground'>
               {menu.c.name} · {menu.src === 'builtin' ? '内置' : menu.src === 'project' ? '项目元件库' : '个人元件库'}
             </div>
             <Button
@@ -779,12 +777,12 @@ export default function LibraryPanel({ onPick, activeId, onCollapse, onAddToPers
               </Button>
             )}
             {menu.src === 'project' && isBoardDerivedComponent(menu.c.id) && (
-              <div className='max-w-[230px] px-2.5 pb-1.5 pt-0.5 text-[11px] leading-snug text-muted-foreground'>
+              <div className='max-w-[230px] px-2.5 pb-1.5 pt-0.5 text-xs leading-snug text-muted-foreground'>
                 来自板上已放置的元件，随项目自动归入项目元件库（团队共用）；把板上对应元件全部移除后自动消失。
               </div>
             )}
             {menu.src === 'project' && !isBoardDerivedComponent(menu.c.id) && readOnly && (
-              <div className='max-w-[230px] px-2.5 pb-1.5 pt-0.5 text-[11px] leading-snug text-muted-foreground'>
+              <div className='max-w-[230px] px-2.5 pb-1.5 pt-0.5 text-xs leading-snug text-muted-foreground'>
                 你是只读成员，不能删除项目元件库条目。
               </div>
             )}

@@ -9,10 +9,11 @@
   --text-dim: #9aa3af;
   --text-faint: #6b7480;
   --accent: #40f0d0;
+  --accent-fg: #04211d;
   --accent-soft: rgba(64, 240, 208, 0.14);
   --chip-bg: rgba(255, 255, 255, 0.07);
   --top-copper: #e07a5f;
-  --bottom-copper: #4ea8a0;
+  --bottom-copper: #5b9ee8;
   --silkscreen: #d7dbe0;
   --outline: #f2f3f5;
   --drill: #8a93a0;
@@ -25,6 +26,18 @@
   --mono: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
   --select-bg: #1a1f28;
   --select-text: #e8eaed;
+  /* 项目缩略预览（PCB 卡片 / 广场封面）配色 */
+  --pv-bg: #0c1728;
+  --pv-dot: rgba(143, 180, 230, 0.15);
+  --pv-board-1: #1a3950;
+  --pv-board-2: #0d2133;
+  --pv-stroke: #9db2d0;
+  --pv-part: #0c1522;
+  --pv-part-stroke: #a8b8cc;
+  --pv-trace: #e08a63;
+  --pv-pad-1: #e88a5f;
+  --pv-pad-2: #f3b57e;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
 }
 
 /* 背景：半透明（深色染色 + 玻璃描边，避免灰蒙蒙） */
@@ -59,15 +72,27 @@
   --text-dim: #5b6470;
   --text-faint: #8b93a0;
   --accent: #0e7f73;
+  --accent-fg: #ffffff;
   --accent-soft: rgba(14, 127, 115, 0.12);
   --chip-bg: rgba(20, 30, 50, 0.06);
   --top-copper: #d4653f;
-  --bottom-copper: #2e8f85;
+  --bottom-copper: #3b7fc4;
   --silkscreen: #34393f;
   --outline: #1b1f26;
   --drill: #7a828e;
   --select-bg: #ffffff;
   --select-text: #1b1f26;
+  --pv-bg: #eaf0f8;
+  --pv-dot: rgba(100, 116, 139, 0.36);
+  --pv-board-1: #ffffff;
+  --pv-board-2: #dbe6f4;
+  --pv-stroke: #7e93ad;
+  --pv-part: #ffffff;
+  --pv-part-stroke: #4f6480;
+  --pv-trace: #c05f38;
+  --pv-pad-1: #c9623c;
+  --pv-pad-2: #dd8f62;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
 }
 
 /* 浅色主题 + 半透明 */
@@ -93,6 +118,12 @@
 html, body, #root {
   height: 100%;
   margin: 0;
+}
+
+/* 根节点抬到壁纸图层（#minihub-plugin-wallpaper，z-index: 0）之上，让插件设置的壁纸从页面空白处透出来 */
+#root {
+  position: relative;
+  z-index: 1;
 }
 
 html { background: transparent; }

@@ -11,7 +11,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "migrate": "tsx src/cli/migrate.ts",
     "admin": "tsx src/cli/admin.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "seed:plugins": "tsx src/cli/seedPlugins.ts"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "^1.10.0",

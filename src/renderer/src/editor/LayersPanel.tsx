@@ -52,7 +52,7 @@ export default function LayersPanel({ layers, setLayers, copperLayers, routeLaye
             >
               {swatch(layerColor(id), vis)}
               <span className='flex-1 truncate'>{layerLabel(id)}</span>
-              {active && <Badge className='px-1.5 py-0 text-[10px]'>走线层</Badge>}
+              {active && <Badge className='px-1.5 py-0 text-xs'>走线层</Badge>}
               <Button
                 variant='ghost'
                 size='icon'

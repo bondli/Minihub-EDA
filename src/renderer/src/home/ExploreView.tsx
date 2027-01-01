@@ -6,7 +6,9 @@ import type { SchDocument } from '@/types/sch'
 import { findSymbol } from '@/sch/symbols'
 import BoardCanvasView from '@/editor/BoardCanvasView'
 import Board3DView from '@/editor/Board3DView'
-import type { ProjectSummary, ShowcaseAuthor, ShowcaseDetail, ShowcaseItem, ShowcasePreview, ShowcaseUserProfile } from '@/types/ipc'
+import LayerPicker from '@/components/LayerPicker'
+import { exportManufacturing } from '@/gerber/exportGerber'
+import type { ProjectSummary, ShowcaseAuthor, ShowcaseDetail, ShowcaseItem, ShowcasePreview, ShowcaseUpdatePayload, ShowcaseUserProfile } from '@/types/ipc'
 import { layersOf, layerLabel } from '@/types/layers'
 import { Button } from '@/components/ui/button'
 import { Card, CardTitle } from '@/components/ui/card'
@@ -19,7 +21,7 @@ import { Alert } from '@/components/ui/alert'
 import ConfirmDialog from '@/components/ui/confirm-dialog'
 import ParticleBurst from '@/components/ParticleBurst'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Compass, Plus, Search, ArrowLeft, Upload, FileText, Trash2, X, Eye, CircleUser, Lock, Download, AlertTriangle, UserPlus, UserCheck, Users, Heart, Gift, Box, FolderKanban, TrendingUp, RefreshCw, CircleCheck, LoaderCircle } from 'lucide-react'
+import { Compass, Plus, Search, ArrowLeft, Upload, FileText, Trash2, X, Eye, CircleUser, Lock, Download, AlertTriangle, UserPlus, UserCheck, Users, Heart, Gift, Box, FolderKanban, RefreshCw, CircleCheck, LoaderCircle, Pencil } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 function fmtDate(ts: number): string {
@@ -255,7 +257,6 @@ function ShowcaseCard({
             <span className='flex items-center gap-1'><CircleUser className='h-3.5 w-3.5' />{p.author}</span>
             <span className='flex items-center gap-1'><FileText className='h-3.5 w-3.5' />{p.gerberCount} 个 Gerber</span>
             <span className='flex items-center gap-1'><Heart className={'h-3.5 w-3.5' + (p.liked ? ' fill-current text-[#ff4d6d]' : '')} />{p.likeCount ?? 0} 赞</span>
-            {(p.tipCount ?? 0) > 0 && <span className='flex items-center gap-1'><Gift className='h-3.5 w-3.5' />{p.tipCount} 次激励</span>}
             <span>更新于 {fmtDate(p.updatedAt)}</span>
           </div>
           {(onLike || onTip) && (
@@ -322,6 +323,7 @@ function PublishDialog({ onClose, onPublished }: { onClose: () => void; onPublis
   const [gerbers, setGerbers] = useState<{ name: string; content: string }[]>([])
   const [allowDownload, setAllowDownload] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [genBusy, setGenBusy] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -343,6 +345,41 @@ function PublishDialog({ onClose, onPublished }: { onClose: () => void; onPublis
     setProjectId(id)
     const p = projects.find((x) => x.id === id)
     if (p && !name.trim()) setName(p.name)
+  }
+
+  // 直接从所选项目生成完整制造文件包（Gerber X2 + 钻孔 + 网表 + BOM + 贴片坐标 + 飞针测试文件 FlyingProbeTesting.json + README）并填入：
+  // 不用先到编辑器导出到文件夹、再回来一个个挑文件；交板厂 / 飞针测试要的文件一次带齐
+  const genFromProject = async (): Promise<void> => {
+    const pid = projectId.trim()
+    if (!pid) {
+      setError('请先选择要发布的本机项目')
+      return
+    }
+    setGenBusy(true)
+    setError('')
+    try {
+      const doc = (await window.minihub.projects.load(pid)) as unknown as PcbDocument
+      const files = exportManufacturing(doc, 'x2')
+      if (files.length === 0) {
+        setError('这个项目还没有可导出的 Gerber')
+        return
+      }
+      const total = files.reduce((s, f) => s + f.content.length, 0)
+      if (total > 8 * 1024 * 1024) {
+        setError('Gerber 总大小不能超过 8MB')
+        return
+      }
+      setGerbers((prev) => {
+        const map = new Map<string, { name: string; content: string }>()
+        for (const g of prev) map.set(g.name, g)
+        for (const f of files) map.set(f.name, f)
+        return [...map.values()]
+      })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setGenBusy(false)
+    }
   }
 
   const pickGerbers = async (): Promise<void> => {
@@ -432,6 +469,7 @@ function PublishDialog({ onClose, onPublished }: { onClose: () => void; onPublis
           <div className='grid gap-1.5'>
             <Label>Gerber 文件（可选）</Label>
             <div className='flex flex-wrap items-center gap-1.5'>
+              <Button variant='outline' size='sm' disabled={genBusy || !projectId} title='直接按上面选择的项目生成完整制造文件包（X2：各铜层 / 阻焊 / 丝印 / 板框 / 钻孔 / 网表 / BOM / 贴片坐标 / 飞针测试文件 FlyingProbeTesting.json / README）并填入' onClick={() => void genFromProject()}><FileText />{genBusy ? '生成中…' : '从项目生成制造文件'}</Button>
               <Button variant='outline' size='sm' onClick={() => void pickGerbers()}><Upload />选择 Gerber 文件…</Button>
               {gerbers.map((g) => (
                 <Badge key={g.name} variant='secondary' className='max-w-[220px] gap-1 truncate font-normal'>
@@ -440,7 +478,7 @@ function PublishDialog({ onClose, onPublished }: { onClose: () => void; onPublis
                 </Badge>
               ))}
             </div>
-            <p className='text-[11.5px] text-muted-foreground'>支持 Gerber / 钻孔文件 / ZIP 压缩包（ZIP 会自动解包）；可不传。</p>
+            <p className='text-[11.5px] text-muted-foreground'>推荐点「从项目生成制造文件」，按所选项目当前的板子直接生成完整制造文件包（Gerber + 钻孔 + 网表 + BOM + 贴片坐标 + 飞针测试文件 FlyingProbeTesting.json + README，{gerbers.length > 0 ? '已附 ' + gerbers.length + ' 个文件' : '会自动附上全部文件'}）；也可以手动选择 Gerber / 钻孔文件 / ZIP 压缩包（ZIP 会自动解包）。</p>
           </div>
           {error && <Alert variant='destructive'><AlertTriangle /><span>{error}</span></Alert>}
         </div>
@@ -489,6 +527,13 @@ function DetailView({
   const [showDrill, setShowDrill] = useState(true)
   const [viewFit, setViewFit] = useState(0)
   const docStack = layersOf(d && d.doc ? (d.doc as unknown as PcbDocument) : null)
+  const stackKey = docStack.join(',')
+
+  // 换了一个项目 / 层栈变化后，原来选中的层可能不存在了：回到「全部」
+  useEffect(() => {
+    setViewLayer((cur) => (cur === 'all' || docStack.includes(cur) ? cur : 'all'))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, stackKey])
 
   useEffect(() => {
     let cancelled = false
@@ -640,7 +685,7 @@ function DetailView({
             <Button size='sm' variant='outline' className='h-8 gap-1.5' onClick={() => setTipComingOpen(true)} title='积分系统正在开发中，敬请期待'>
               <Gift className='h-4 w-4' />激励作者 · 正在开发
             </Button>
-            <span className='text-[11.5px] text-muted-foreground'>积分系统正在开发中，激励功能暂未开放{(d.tipCount ?? 0) > 0 ? ' · 此前已收到 ' + d.tipCount + ' 次激励' : ''}</span>
+            <span className='text-[11.5px] text-muted-foreground'>积分系统正在开发中，激励功能暂未开放</span>
           </div>
           {fx && <ParticleBurst key={fx.key} kind={fx.kind} onDone={() => setFx(null)} />}
 
@@ -716,11 +761,7 @@ function DetailView({
                   <span className='mx-1 h-4 w-px bg-white/20' />
                   {!view3D && (<>
                   <span className='mr-1 text-[11.5px] text-white/70'>换层</span>
-                  {(['all', ...docStack] as string[]).map((l) => (
-                    <Button key={l} size='sm' variant='ghost' className={toolBtnCls(viewLayer === l)} onClick={() => setViewLayer(l)}>
-                      {l === 'all' ? '全部' : layerLabel(l)}
-                    </Button>
-                  ))}
+                  <LayerPicker dark allowAll layers={docStack} value={viewLayer} onChange={setViewLayer} title='选择要查看的铜层（层数多时在下拉面板里滚动选择）' menuTitle='选择查看的铜层' />
                   <span className='mx-1 h-4 w-px bg-white/20' />
                   <span className='mr-1 text-[11.5px] text-white/70'>显示</span>
                   <Button size='sm' variant='ghost' className={toolBtnCls(showOutline)} onClick={() => setShowOutline((v) => !v)}>板框</Button>
@@ -869,6 +910,165 @@ function UserProfileView({
   )
 }
 
+// 修改已发布项目：重新编辑名称 / 说明 / 标签 / 是否允许下载 Gerber / Gerber 文件；也可勾选同步云端项目最新的板图与原理图
+function EditPublishDialog({ item, onClose, onSaved }: { item: ShowcaseItem; onClose: () => void; onSaved: (msg: string) => void }): JSX.Element {
+  const [loading, setLoading] = useState(true)
+  const [loadErr, setLoadErr] = useState('')
+  const [name, setName] = useState(item.name)
+  const [desc, setDesc] = useState(item.description || '')
+  const [tags, setTags] = useState((item.tags ?? []).join(', '))
+  const [allowDownload, setAllowDownload] = useState(item.allowDownload)
+  const [existing, setExisting] = useState<{ id: number; name: string; size: number; removed: boolean }[]>([])
+  const [added, setAdded] = useState<{ name: string; content: string }[]>([])
+  const [syncBoard, setSyncBoard] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    setLoadErr('')
+    window.minihub.showcase
+      .get(item.id)
+      .then((d) => {
+        if (cancelled) return
+        setName(d.name)
+        setDesc(d.description || '')
+        setTags((d.tags ?? []).join(', '))
+        setAllowDownload(d.allowDownload)
+        setExisting((d.gerbers ?? []).map((g) => ({ id: g.id, name: g.name, size: g.size, removed: false })))
+        setLoading(false)
+      })
+      .catch((e: unknown) => {
+        if (cancelled) return
+        setLoadErr(e instanceof Error ? e.message : String(e))
+        setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [item.id])
+
+  const pickGerbers = async (): Promise<void> => {
+    try {
+      const files = await window.minihub.dialog.openFiles()
+      if (!files.length) return
+      const total = files.reduce((s, f) => s + f.content.length, 0)
+      if (total > 8 * 1024 * 1024) {
+        setErr('Gerber 总大小不能超过 8MB')
+        return
+      }
+      setAdded((prev) => {
+        const map = new Map<string, { name: string; content: string }>()
+        for (const g of prev) map.set(g.name, g)
+        for (const f of files) map.set(f.name, f)
+        return [...map.values()]
+      })
+      setErr('')
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  const save = async (): Promise<void> => {
+    if (busy) return
+    const n = name.trim()
+    if (!n) {
+      setErr('请填写项目名称')
+      return
+    }
+    setBusy(true)
+    setErr('')
+    try {
+      const kept = existing.filter((g) => !g.removed)
+      const removedAny = existing.some((g) => g.removed)
+      const payload: ShowcaseUpdatePayload = { name: n, description: desc.trim(), tags: tags.trim(), allowDownload, refresh: syncBoard }
+      // 只有用户增删了 Gerber 时才提交 gerbers 字段：保留的原有文件需要先把内容读出来一起提交
+      if (added.length > 0 || removedAny) {
+        const gerbers: { name: string; content: string }[] = []
+        for (const g of kept) {
+          const full = await window.minihub.showcase.gerber(item.id, g.id)
+          gerbers.push({ name: full.name || g.name, content: full.content || '' })
+        }
+        for (const g of added) gerbers.push(g)
+        payload.gerbers = gerbers
+      }
+      await window.minihub.showcase.update(item.id, payload)
+      onSaved('已保存修改：' + n + (syncBoard ? '（并同步了云端项目最新的板图与原理图）' : ''))
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o && !busy) onClose() }}>
+      <DialogContent className='max-h-[92vh] overflow-y-auto sm:max-w-lg'>
+        <DialogHeader>
+          <DialogTitle className='flex items-center gap-2'><Pencil className='h-4 w-4' />修改发布内容</DialogTitle>
+          <DialogDescription>重新编辑广场上展示的内容；原项目的云端数据不受影响。</DialogDescription>
+        </DialogHeader>
+        {loading ? (
+          <div className='py-8 text-center text-xs text-muted-foreground'>加载发布内容…</div>
+        ) : loadErr ? (
+          <Alert variant='destructive'><AlertTriangle /><span>{loadErr}</span></Alert>
+        ) : (
+          <div className='grid gap-4'>
+            <div className='grid gap-1.5'>
+              <Label htmlFor='edit-pub-name'>项目名称</Label>
+              <Input id='edit-pub-name' value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
+            </div>
+            <div className='grid gap-1.5'>
+              <Label htmlFor='edit-pub-desc'>说明</Label>
+              <Textarea id='edit-pub-desc' rows={4} className='min-h-[96px]' value={desc} placeholder='功能、原理、元件、使用方式…' onChange={(e) => setDesc(e.target.value)} />
+            </div>
+            <div className='grid gap-1.5'>
+              <Label htmlFor='edit-pub-tags'>标签（逗号分隔，可选）</Label>
+              <Input id='edit-pub-tags' value={tags} placeholder='电源, 电机驱动, 新手友好' onChange={(e) => setTags(e.target.value)} />
+            </div>
+            <label className='flex cursor-pointer select-none items-center gap-2 text-[13px]'>
+              <input type='checkbox' className='h-4 w-4 accent-[var(--accent)]' checked={allowDownload} onChange={(e) => setAllowDownload(e.target.checked)} />
+              允许他人下载 Gerber 文件
+            </label>
+            <label className='flex cursor-pointer select-none items-start gap-2 text-[13px]'>
+              <input type='checkbox' className='mt-0.5 h-4 w-4 accent-[var(--accent)]' checked={syncBoard} onChange={(e) => setSyncBoard(e.target.checked)} />
+              <span>
+                同时更新板图与原理图为云端项目的最新内容
+                <span className='mt-0.5 block text-[11.5px] text-muted-foreground'>等同于「更新到目前项目」：读取云端里这个项目当前保存的板子 / 原理图快照。</span>
+              </span>
+            </label>
+            <div className='grid gap-1.5'>
+              <Label>Gerber 文件</Label>
+              <div className='flex flex-wrap items-center gap-1.5'>
+                <Button variant='outline' size='sm' disabled={busy} onClick={() => void pickGerbers()}><Upload />添加 Gerber 文件…</Button>
+                {existing.filter((g) => !g.removed).map((g) => (
+                  <Badge key={'ex-' + g.id} variant='secondary' className='max-w-[220px] gap-1 truncate font-normal'>
+                    <FileText className='h-3 w-3 shrink-0' />{g.name}
+                    <Button variant='ghost' size='icon' className='ml-0.5 h-4 w-4 p-0 hover:text-destructive [&_svg]:h-3 [&_svg]:w-3' title='移除' onClick={() => setExisting((prev) => prev.map((x) => (x.id === g.id ? { ...x, removed: true } : x)))}><X /></Button>
+                  </Badge>
+                ))}
+                {added.map((g) => (
+                  <Badge key={'new-' + g.name} variant='secondary' className='max-w-[220px] gap-1 truncate font-normal text-primary'>
+                    <FileText className='h-3 w-3 shrink-0' />{g.name}
+                    <Button variant='ghost' size='icon' className='ml-0.5 h-4 w-4 p-0 hover:text-destructive [&_svg]:h-3 [&_svg]:w-3' title='移除' onClick={() => setAdded((prev) => prev.filter((x) => x.name !== g.name))}><X /></Button>
+                  </Badge>
+                ))}
+              </div>
+              <p className='text-[11.5px] text-muted-foreground'>可移除已有 Gerber 或添加新的 Gerber / 钻孔文件 / ZIP（ZIP 会自动解包）；不增删则保持原有文件不变。</p>
+            </div>
+            {err && <Alert variant='destructive'><AlertTriangle /><span>{err}</span></Alert>}
+          </div>
+        )}
+        <DialogFooter>
+          <Button variant='outline' disabled={busy} onClick={onClose}>取消</Button>
+          <Button disabled={busy || loading || !!loadErr} onClick={() => void save()}>{busy ? '保存中…' : '保存修改'}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 function StatBlock({ icon, label, value, hint }: { icon: ReactNode; label: string; value: ReactNode; hint?: string }): JSX.Element {
   return (
     <Card className='px-4 py-3'>
@@ -879,7 +1079,7 @@ function StatBlock({ icon, label, value, hint }: { icon: ReactNode; label: strin
   )
 }
 
-// 个人项目管理：我发布到广场的全部项目 + 浏览数 / 点赞数 / 激励数（激励到账为作者实收积分）
+// 个人项目管理：我发布到广场的全部项目 + 浏览数 / 点赞数；支持修改发布内容（名称/说明/标签/Gerber/同步板图）
 function MyProjectsView({ onBack, onOpenProject }: { onBack: () => void; onOpenProject: (id: number) => void }): JSX.Element {
   const [projects, setProjects] = useState<ShowcaseItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -889,6 +1089,7 @@ function MyProjectsView({ onBack, onOpenProject }: { onBack: () => void; onOpenP
   const [updatingId, setUpdatingId] = useState<number | null>(null)
   const [updateOk, setUpdateOk] = useState('')
   const [updateFail, setUpdateFail] = useState<{ title: string; message: string } | null>(null)
+  const [editTarget, setEditTarget] = useState<ShowcaseItem | null>(null)
 
   const load = useCallback(async (): Promise<void> => {
     setLoading(true)
@@ -912,11 +1113,9 @@ function MyProjectsView({ onBack, onOpenProject }: { onBack: () => void; onOpenP
       projects.reduce(
         (a, p) => ({
           views: a.views + (p.views ?? 0),
-          likes: a.likes + (p.likeCount ?? 0),
-          tips: a.tips + (p.tipCount ?? 0),
-          income: a.income + (p.tipTotal ?? 0)
+          likes: a.likes + (p.likeCount ?? 0)
         }),
-        { views: 0, likes: 0, tips: 0, income: 0 }
+        { views: 0, likes: 0 }
       ),
     [projects]
   )
@@ -963,11 +1162,9 @@ function MyProjectsView({ onBack, onOpenProject }: { onBack: () => void; onOpenP
       </div>
       {err && <Alert variant='destructive' className='mb-3 cursor-pointer' onClick={() => setErr('')}><AlertTriangle /><span>{err}</span></Alert>}
       {updateOk && <Alert variant='success' className='mb-3 cursor-pointer' onClick={() => setUpdateOk('')}><CircleCheck /><span>{updateOk}</span></Alert>}
-      <div className='mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4'>
+      <div className='mb-4 grid max-w-md grid-cols-2 gap-3'>
         <StatBlock icon={<Eye className='h-3.5 w-3.5' />} label='总浏览数' value={totals.views} />
         <StatBlock icon={<Heart className='h-3.5 w-3.5' />} label='总点赞数' value={totals.likes} />
-        <StatBlock icon={<Gift className='h-3.5 w-3.5' />} label='总激励数' value={totals.tips} />
-        <StatBlock icon={<TrendingUp className='h-3.5 w-3.5' />} label='激励到账' value={totals.income + ' 积分'} />
       </div>
       {loading ? (
         <div className='py-10 text-center text-xs text-muted-foreground'>加载中…</div>
@@ -995,12 +1192,11 @@ function MyProjectsView({ onBack, onOpenProject }: { onBack: () => void; onOpenP
                   <div className='mt-2.5 flex flex-wrap items-center gap-2 text-[12px]'>
                     <span className='inline-flex items-center gap-1 rounded-md bg-[color:var(--chip-bg)] px-2 py-1' title='其他用户打开项目详情的次数（作者本人不计，同一用户每天计 1 次）'><Eye className='h-3.5 w-3.5 text-primary' />浏览 <b className='font-semibold'>{p.views ?? 0}</b></span>
                     <span className='inline-flex items-center gap-1 rounded-md bg-[color:var(--chip-bg)] px-2 py-1' title='收到的点赞总数'><Heart className='h-3.5 w-3.5 text-[#f43f5e]' />点赞 <b className='font-semibold'>{p.likeCount ?? 0}</b></span>
-                    <span className='inline-flex items-center gap-1 rounded-md bg-[color:var(--chip-bg)] px-2 py-1' title='收到的激励次数（每次读者花 15 积分，作者到账 9 积分）'><Gift className='h-3.5 w-3.5 text-primary' />激励 <b className='font-semibold'>{p.tipCount ?? 0}</b> 次</span>
-                    <span className='inline-flex items-center gap-1 rounded-md bg-[color:var(--chip-bg)] px-2 py-1' title='激励到账积分（每次到账 9 积分，已扣除平台手续费 6）'><TrendingUp className='h-3.5 w-3.5 text-primary' />到账 <b className='font-semibold'>{p.tipTotal ?? 0}</b> 积分</span>
                   </div>
                 </div>
                 <div className='flex shrink-0 flex-col items-end gap-2'>
                   <Button size='sm' variant='outline' className='h-7 px-2.5 text-xs' onClick={() => onOpenProject(p.id)}><Eye className='h-3.5 w-3.5' />查看</Button>
+                  <Button size='sm' variant='outline' className='h-7 px-2.5 text-xs text-primary' title='重新编辑发布内容：名称、说明、标签、Gerber 文件，也可同步云端项目最新的板图' onClick={() => setEditTarget(p)}><Pencil className='h-3.5 w-3.5' />修改</Button>
                   <Button size='sm' variant='outline' className='h-7 px-2.5 text-xs text-primary' disabled={updatingId !== null} title='把广场上的内容更新为云端里这个项目的最新版本' onClick={() => void refreshFromProject(p)}>
                     {updatingId === p.id ? <LoaderCircle className='h-3.5 w-3.5 animate-spin' /> : <RefreshCw className='h-3.5 w-3.5' />}更新到目前项目
                   </Button>
@@ -1010,6 +1206,18 @@ function MyProjectsView({ onBack, onOpenProject }: { onBack: () => void; onOpenP
             </Card>
           ))}
         </div>
+      )}
+      {editTarget && (
+        <EditPublishDialog
+          item={editTarget}
+          onClose={() => setEditTarget(null)}
+          onSaved={(msg) => {
+            setEditTarget(null)
+            setUpdateOk(msg)
+            setErr('')
+            void load()
+          }}
+        />
       )}
       <Dialog open={!!updateFail} onOpenChange={(o) => { if (!o) setUpdateFail(null) }}>
         <DialogContent className='sm:max-w-md'>
@@ -1168,7 +1376,7 @@ export default function ExploreView(): JSX.Element {
           <Search className='pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground' />
           <Input className='h-8 pl-8 text-xs' placeholder='搜索项目 / 作者 / 标签' value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <Button size='sm' variant='outline' onClick={() => pushView({ kind: 'mine' })} title='查看我发布过的所有项目：浏览数、点赞数、激励数'><FolderKanban />个人项目管理</Button>
+        <Button size='sm' variant='outline' onClick={() => pushView({ kind: 'mine' })} title='查看我发布过的所有项目：浏览数、点赞数'><FolderKanban />个人项目管理</Button>
         <Button size='sm' onClick={() => setPublishOpen(true)}><Plus />发布项目</Button>
       </div>
 

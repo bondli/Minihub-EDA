@@ -1,8 +1,9 @@
-// 用途：原理图工作区：工具栏/选项栏、符号库面板、属性面板、撤销重做、自动保存、更新到 PCB。
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
+// 用途：原理图工作区：工具栏/选项栏、符号库面板、属性面板、撤销重做、更新到 PCB。文档状态由 EditorView 持有（切到 PCB 再切回来不丢，Agent 也能读写原理图）。
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import type { ReactNode } from 'react'
 import type { SchDocument, SchKind } from '@/types/sch'
 import type { LibraryComponent } from '@/types/library'
-import { schReducer, type SchAction } from './schStore'
+import type { SchAction } from './schStore'
 import { SCH_SYMBOLS, findSymbol, customSymbolDefs, symbolLayout } from './symbols'
 import { addCustomComponents, getCustomComponents, removeCustomComponents, subscribeCustomComponents } from '@/library/custom'
 import { uid } from '@/lib/geo'
@@ -22,27 +23,43 @@ import NetlistDialog from '@/components/NetlistDialog'
 import '@/styles/editor.css'
 
 interface SchViewProps {
-  projectId: string
-  initialDoc: SchDocument
+  /** 当前原理图文档（EditorView 持有；自动保存也在 EditorView） */
+  doc: SchDocument
+  /** 原始 reducer dispatch（EditorView 传入） */
+  rawDispatch: (a: SchAction) => void
   theme: 'dark' | 'light'
   onSyncToPcb: (doc: SchDocument) => void
-  onDirtyChange?: (dirty: boolean) => void
-  registerSaver?: (fn: () => Promise<void>) => void
+  /** 保存状态（EditorView 的自动保存状态） */
+  saveState?: 'saved' | 'dirty'
   /** 只读成员：可看可缩放，不能改原理图 */
   readOnly?: boolean
+  /** 右侧附加面板（Agent 面板） */
+  extraPanel?: ReactNode
 }
 
 const HINT: Record<SchTool, string> = {
-  select: '选择：左键选中 / 拖动元件 · 右键删除 · R 旋转 · Delete 删除',
-  place: '放置：在左侧选符号，左键放在画布 · 右键 / Esc 退出',
-  wire: '导线：点引脚或空白开始 · 按住拖到终点松手完成 · 右键 / 双击 完成（留在导线工具）· Backspace 回退 · Esc 回选择',
-  label: '网络标签：左键放置（自动吸附引脚 / 导线，否则栅格）· 选择工具可拖动标签 · Esc 退出'
+  select: '左键选中 / 拖动元件 · R 旋转 · 右键 / Delete 删除',
+  place: '在左侧选符号后左键放置 · 右键 / Esc 退出',
+  wire: '点引脚或空白开始 · 按住拖到终点松手完成 · 右键 / 双击 完成（留在导线工具）· Backspace 回退 · Esc 回选择',
+  label: '左键放置（自动吸附引脚 / 导线，否则栅格）· 选择工具可拖动标签 · Esc 退出'
 }
 
-export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onDirtyChange, registerSaver, readOnly = false }: SchViewProps): JSX.Element {
+const ICON_SELECT = (
+  <svg viewBox='0 0 16 16' width='15' height='15'><path d='M3 2l9 5-4 1-1.5 4z' fill='currentColor' /></svg>
+)
+const ICON_PLACE = (
+  <svg viewBox='0 0 16 16' width='15' height='15'><rect x='3' y='3' width='10' height='10' rx='2' fill='none' stroke='currentColor' strokeWidth='1.4' /><path d='M8 5.2v5.6M5.2 8h5.6' stroke='currentColor' strokeWidth='1.4' strokeLinecap='round' /></svg>
+)
+const ICON_WIRE = (
+  <svg viewBox='0 0 16 16' width='15' height='15'><path d='M3 12l4-6 3 3 3-6' fill='none' stroke='currentColor' strokeWidth='1.6' strokeLinecap='round' strokeLinejoin='round' /><circle cx='3' cy='12' r='1.6' fill='currentColor' /><circle cx='13' cy='3' r='1.6' fill='currentColor' /></svg>
+)
+const ICON_LABEL = (
+  <svg viewBox='0 0 16 16' width='15' height='15'><path d='M2.5 3.5h7.2l3.8 4.5-3.8 4.5H2.5z' fill='none' stroke='currentColor' strokeWidth='1.4' strokeLinejoin='round' /><circle cx='5' cy='8' r='1.1' fill='currentColor' /></svg>
+)
+
+export default function SchView({ doc, rawDispatch, theme, onSyncToPcb, saveState = 'saved', readOnly = false, extraPanel }: SchViewProps): JSX.Element {
   const readOnlyRef = useRef(false)
   readOnlyRef.current = readOnly
-  const [doc, rawDispatch] = useReducer(schReducer, initialDoc)
   const [tool, setTool] = useState<SchTool>('select')
   const [placement, setPlacement] = useState<SchKind | null>(null)
   const [labelText, setLabelText] = useState('N1')
@@ -50,7 +67,6 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
   const [selection, setSelection] = useState<Set<string>>(new Set())
   const [fitSignal, setFitSignal] = useState(0)
   const [status, setStatus] = useState('就绪')
-  const [saveState, setSaveState] = useState<'saved' | 'dirty'>('saved')
   const [netlistOpen, setNetlistOpen] = useState(false)
   const [leftCollapsed, setLeftCollapsed] = useState(false)
   const [rightCollapsed, setRightCollapsed] = useState(false)
@@ -115,8 +131,6 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
 
   const docRef = useRef(doc)
   docRef.current = doc
-  const savedSignatureRef = useRef<string>(JSON.stringify(initialDoc))
-  const initialSignatureRef = useRef<string>(JSON.stringify(initialDoc))
   const historyRef = useRef<SchDocument[]>([])
   const redoRef = useRef<SchDocument[]>([])
 
@@ -154,55 +168,15 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
     if (t !== 'place') setPlacement(null)
   }, [])
 
-  const refCounters = useRef<Map<string, number> | null>(null)
+  // 每次从当前文档重新数最大位号：Agent 放元件 / 改位号后这里不会用过期的计数器生成重复位号
   const requestRef = useCallback((prefix: string): string => {
-    if (!refCounters.current) {
-      const m = new Map<string, number>()
-      for (const c of docRef.current.components) {
-        const mm = /^([A-Za-z]+)(\d+)$/.exec(c.ref)
-        if (mm) m.set(mm[1], Math.max(m.get(mm[1]) ?? 0, parseInt(mm[2], 10)))
-      }
-      refCounters.current = m
+    let max = 0
+    for (const c of docRef.current.components) {
+      const mm = /^([A-Za-z]+)(\d+)$/.exec(c.ref)
+      if (mm && mm[1].toUpperCase() === prefix.toUpperCase()) max = Math.max(max, parseInt(mm[2], 10))
     }
-    const next = (refCounters.current.get(prefix) ?? 0) + 1
-    refCounters.current.set(prefix, next)
-    return prefix + next
+    return prefix + (max + 1)
   }, [])
-
-  useEffect(() => {
-    if (readOnlyRef.current) return
-    const sig = JSON.stringify(doc)
-    if (sig !== initialSignatureRef.current) onDirtyChange?.(true)
-    if (sig === savedSignatureRef.current) {
-      setSaveState('saved')
-      return
-    }
-    setSaveState('dirty')
-    const snapshot = doc
-    const t = setTimeout(() => {
-      window.minihub.projects
-        .saveSch(projectId, snapshot)
-        .then(() => {
-          savedSignatureRef.current = JSON.stringify(snapshot)
-          if (JSON.stringify(docRef.current) === savedSignatureRef.current) {
-            setSaveState('saved')
-          }
-        })
-        .catch(() => setStatus('保存失败'))
-    }, 600)
-    return () => clearTimeout(t)
-  }, [doc, projectId, onDirtyChange])
-
-  useEffect(() => {
-    if (!registerSaver) return
-    registerSaver(async () => {
-      if (readOnlyRef.current) return
-      const current = docRef.current
-      await window.minihub.projects.saveSch(projectId, current)
-      savedSignatureRef.current = JSON.stringify(current)
-      setSaveState('saved')
-    })
-  }, [projectId, registerSaver])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -261,11 +235,11 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
   const counts = '元件 ' + doc.components.length + ' · 导线 ' + doc.wires.length + ' · 标签 ' + doc.labels.length + ' · 网络 ' + netlist.nets.length
   const delSymUsed = delSym ? doc.components.filter((c) => c.kind === delSym.kind).length : 0
 
-  const SCH_TOOLS: { id: SchTool; label: string }[] = [
-    { id: 'select', label: '选择' },
-    { id: 'place', label: '放置' },
-    { id: 'wire', label: '导线' },
-    { id: 'label', label: '网络标签' }
+  const SCH_TOOLS: { id: SchTool; label: string; icon: JSX.Element }[] = [
+    { id: 'select', label: '选择', icon: ICON_SELECT },
+    { id: 'place', label: '放置', icon: ICON_PLACE },
+    { id: 'wire', label: '导线', icon: ICON_WIRE },
+    { id: 'label', label: '网络标签', icon: ICON_LABEL }
   ]
 
   return (
@@ -273,7 +247,7 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
       <div className="sch-toolbar">
         <div className='flex items-center gap-0.5 rounded-lg border border-border bg-card p-0.5'>
           {SCH_TOOLS.map((t) => (
-            <Button key={t.id} size='sm' variant={tool === t.id ? 'default' : 'ghost'} disabled={readOnly} className='h-7 px-3 text-xs' onClick={() => changeTool(t.id)}>
+            <Button key={t.id} size='sm' variant={tool === t.id ? 'default' : 'ghost'} disabled={readOnly} className='h-7 px-3 text-xs' title={t.label + ' (' + (SCH_TOOLS.indexOf(t) + 1) + ')'} onClick={() => changeTool(t.id)}>
               {t.label}
             </Button>
           ))}
@@ -283,18 +257,17 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
         {tool === 'place' && (
           <>
             <span className="opt-label">符号</span>
-            <span className="opt-value">{placement ? findSymbol(placement)?.name : '未选择'}</span>
-            <span className="opt-sep" />
+            <span className="opt-value">{placement ? findSymbol(placement)?.name : '未选择 — 请在左侧符号面板点选'}</span>
           </>
         )}
         {tool === 'label' && (
           <>
             <span className="opt-label">标签文字</span>
-            <Input className='h-7 w-[110px] text-xs' value={labelText} onChange={(e) => setLabelText(e.target.value)} />
-            <span className="opt-sep" />
+            <Input className='h-7 w-[120px] text-xs' value={labelText} onChange={(e) => setLabelText(e.target.value)} />
           </>
         )}
-        <span className='text-xs text-muted-foreground'>{HINT[tool]}</span>
+        {tool === 'select' && <span className="opt-hint">画布左上角切换工具；原理图与 PCB 共享同一张板的数据</span>}
+        {tool === 'wire' && <span className="opt-hint">导线按正交拐角走线；同名网络标签 / 电源符号会自动合并为同一网络</span>}
         <span className="flex-1" />
         <Button size='sm' variant='outline' title="查看从原理图提取的网表" onClick={() => setNetlistOpen(true)}>网表</Button>
         <Button size='sm' title="把原理图里的元件与网络同步到 PCB" disabled={readOnly} onClick={() => onSyncToPcb(doc)}>更新到 PCB</Button>
@@ -307,10 +280,6 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
             ))}
           </SelectContent>
         </Select>
-      </div>
-      <div className="hint-bar">
-        <span className="hint-dot" />
-        <span>{HINT[tool]} · 滚轮缩放 · 中键平移</span>
       </div>
       <div className="editor-body">
         <div className={cn('left-panel', leftCollapsed && 'is-collapsed')}>
@@ -330,13 +299,13 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
             <div className='flex h-9 shrink-0 items-center justify-between border-b border-border px-3 text-xs font-semibold text-muted-foreground'>
               <span>原理图符号</span>
               <div className='flex items-center gap-1'>
-                <span className='text-[11px] font-normal'>{allSymbols.length} 个</span>
+                <span className='text-xs font-normal'>{allSymbols.length} 个</span>
                 <Button variant='ghost' size='icon' className='h-6 w-6 p-0 text-muted-foreground' title='收起左栏' aria-label='收起左栏' onClick={() => setLeftCollapsed(true)}>
                   <PanelLeftClose className='h-3.5 w-3.5' />
                 </Button>
               </div>
             </div>
-            <div className='flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-2.5'>
+            <div className='flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-2'>
               <Button size='sm' variant='outline' disabled={readOnly} className='w-full' onClick={openCustomDialog}><Plus />添加自定义元件</Button>
               {allSymbols.map((s) => {
                 const active = placement === s.kind && tool === 'place'
@@ -345,19 +314,19 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
                   <div
                     key={s.kind}
                     className={cn(
-                      'group relative flex w-full items-stretch rounded-lg border transition-colors',
+                      'group relative flex w-full items-stretch rounded-md border transition-colors',
                       active ? 'border-primary bg-[color:var(--accent-soft)]' : 'border-border bg-card hover:border-primary'
                     )}
                   >
                     <button
                       type='button'
                       disabled={readOnly}
-                      className='flex min-w-0 flex-1 items-center rounded-lg p-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60'
+                      className='flex min-w-0 flex-1 items-center rounded-md px-2.5 py-1.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60'
                       onClick={() => pickSymbol(s.kind)}
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 text-[13px] font-semibold leading-tight"><span className='truncate'>{s.name}</span>{isCustom && <Badge variant='secondary' className='shrink-0 px-1.5 py-0 text-[10px] font-normal group-hover:mr-5'>自定义</Badge>}</div>
-                        <div className="mt-0.5 text-[11.5px] text-muted-foreground">{s.pins.length} 引脚 · 位号前缀 {s.refPrefix}</div>
+                        <div className="flex items-center gap-1.5 text-[13px] font-semibold leading-tight"><span className='truncate'>{s.name}</span>{isCustom && <Badge variant='secondary' className='shrink-0 px-1.5 py-0 text-xs font-normal group-hover:mr-5'>自定义</Badge>}</div>
+                        <div className="mt-0.5 text-xs text-muted-foreground">{s.pins.length} 引脚 · 位号前缀 {s.refPrefix}</div>
                       </div>
                     </button>
                     {isCustom && (
@@ -458,9 +427,10 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
           </>
           )}
         </div>
+        {extraPanel}
       </div>
       <div className="statusbar">
-        <span>{status}</span>
+        <span className="status-hint" title={HINT[tool] + ' · 滚轮缩放 · 中键平移'}>{HINT[tool] + ' · 滚轮缩放 · 中键平移' + (status !== '就绪' ? ' · ' + status : '')}</span>
         <span className="spacer" />
         <span>{counts}</span>
         <Badge variant='secondary' className={cn('gap-1 py-0 font-normal', saveState === 'saved' ? 'text-[color:var(--ok)]' : 'text-muted-foreground')}>
@@ -492,7 +462,7 @@ export default function SchView({ projectId, initialDoc, theme, onSyncToPcb, onD
             <div className='space-y-1'>
               <Label className='text-xs'>引脚名称（逗号或换行分隔，按顺序对应 1..N 脚）</Label>
               <textarea className='min-h-[64px] w-full rounded-md border border-input bg-transparent px-2 py-1.5 text-xs outline-none focus-visible:border-primary' placeholder='OUT, IN-, IN+' value={cPins} onChange={(e) => setCPins(e.target.value)} />
-              <p className='text-[11px] text-muted-foreground'>1~2 脚画成横向元件；3 脚以上画成左右两列 IC（左列自上而下，右列自下而上）。</p>
+              <p className='text-xs text-muted-foreground'>1~2 脚画成横向元件；3 脚以上画成左右两列 IC（左列自上而下，右列自下而上）。</p>
             </div>
             <div className='space-y-1'>
               <Label className='text-xs'>关联封装（个人元件库里的 PCB 封装）</Label>

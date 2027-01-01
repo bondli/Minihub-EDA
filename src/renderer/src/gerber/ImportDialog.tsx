@@ -158,7 +158,7 @@ export default function ImportDialog({ onDone, onClose }: ImportDialogProps): JS
                 </tbody>
               </table>
             </div>
-            {files.length > 4 && <div className='text-[11.5px] text-muted-foreground'>共 {files.length} 个文件 · 列表可上下滚动</div>}
+            {files.length > 4 && <div className='text-xs text-muted-foreground'>共 {files.length} 个文件 · 列表可上下滚动</div>}
 
             <div className='flex flex-wrap items-end gap-2'>
               <div className='grid min-w-[200px] flex-1 gap-1.5'>
@@ -190,7 +190,7 @@ export default function ImportDialog({ onDone, onClose }: ImportDialogProps): JS
                 <span>没有从这些文件里识别出元件（没有可分组到丝印框或阵列里的焊盘），焊盘会保留为铜区。</span>
               </Alert>
             )}
-            <div className='text-[11.5px] leading-relaxed text-muted-foreground'>
+            <div className='text-xs leading-relaxed text-muted-foreground'>
               {result.info.probeParts
                 ? '飞针文件（FlyingProbeTesting.json）给出了元件的位号、所在层、坐标、引脚号、焊盘尺寸与网络名，这些直接采用；丝印按元件外框就近归属。'
                 : 'Gerber 本身不含位号与器件参数：位号（R1/U1…）、封装名与引脚号都是按焊盘、钻孔、丝印位置推测的。'}

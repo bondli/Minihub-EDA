@@ -218,14 +218,18 @@ export default function AgentPanel({ host, projectId, onClose }: AgentPanelProps
     }
     const modelLabel = config.model.trim()
     let boardSnapshot: UiMsg['boardSnapshot']
+    let schSnapshot: UiMsg['schSnapshot']
     try {
       boardSnapshot = host.captureSnapshot
         ? host.captureSnapshot()
         : (JSON.parse(JSON.stringify(host.getContext().doc)) as UiMsg['boardSnapshot'])
+      schSnapshot = host.captureSchSnapshot
+        ? host.captureSchSnapshot()
+        : (JSON.parse(JSON.stringify(host.getContext().sch)) as UiMsg['schSnapshot'])
     } catch {
       boardSnapshot = undefined
     }
-    push({ id: uid(), role: 'user', text, createdAt: Date.now(), boardSnapshot })
+    push({ id: uid(), role: 'user', text, createdAt: Date.now(), boardSnapshot, schSnapshot })
     setBusy(true)
     const ac = new AbortController()
     abortRef.current = ac
@@ -375,6 +379,7 @@ export default function AgentPanel({ host, projectId, onClose }: AgentPanelProps
     }
     const next = truncateBeforeUser(uiMsgs, apiRef.current, action.msgId)
     if (target.boardSnapshot && host.restoreSnapshot) host.restoreSnapshot(target.boardSnapshot)
+    if (target.schSnapshot && host.restoreSchSnapshot) host.restoreSchSnapshot(target.schSnapshot)
     apiRef.current = next.api
     setUiMsgs(next.ui)
     setCanRollback(false)
@@ -467,12 +472,12 @@ export default function AgentPanel({ host, projectId, onClose }: AgentPanelProps
       <div className='flex items-start justify-between gap-2 border-b border-border px-4 py-3'>
         <div className='min-w-0'>
           <div className='flex items-center gap-2 text-sm font-semibold'><Bot className='h-4 w-4 text-primary' />Minihub Agent</div>
-          <div className='mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px] text-muted-foreground' title={isAgentConfigured(config) ? config.baseUrl : '在「⋯ → 设置」中填写你自己的 OpenAI 兼容模型后即可使用 Agent'}>
+          <div className='mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground' title={isAgentConfigured(config) ? config.baseUrl : '在「⋯ → 设置」中填写你自己的 OpenAI 兼容模型后即可使用 Agent'}>
             <span className={cn('h-1.5 w-1.5 rounded-full', isAgentConfigured(config) ? 'bg-[#3ecf8e] shadow-[0_0_6px_rgba(62,207,142,0.7)]' : 'bg-primary shadow-[0_0_6px_var(--accent-soft)]')} />
             {isAgentConfigured(config)
               ? '自定义模型 · ' + config.model
               : '未配置模型 · 在「⋯ → 设置」中填写自己的模型'}
-            {planMode && <Badge className='px-1.5 py-0 text-[10px]'>计划模式 · 只读</Badge>}
+            {planMode && <Badge className='px-1.5 py-0 text-xs'>计划模式 · 只读</Badge>}
           </div>
         </div>
         <div ref={menuRef} className='relative shrink-0'>
@@ -563,11 +568,11 @@ export default function AgentPanel({ host, projectId, onClose }: AgentPanelProps
               ))}
             </SelectContent>
           </Select>
-          <p className='pt-1 text-[11.5px] leading-relaxed text-muted-foreground'>
-            探测请求 <code className='rounded bg-[color:var(--accent-soft)] px-1 py-0.5 font-mono text-[11px] text-primary'>Base URL + /models</code>，对话请求发往 <code className='rounded bg-[color:var(--accent-soft)] px-1 py-0.5 font-mono text-[11px] text-primary'>/chat/completions</code>。请填写你自己的模型服务与 API Key，请求直连该服务。
+          <p className='pt-1 text-xs leading-relaxed text-muted-foreground'>
+            探测请求 <code className='rounded bg-[color:var(--accent-soft)] px-1 py-0.5 font-mono text-xs text-primary'>Base URL + /models</code>，对话请求发往 <code className='rounded bg-[color:var(--accent-soft)] px-1 py-0.5 font-mono text-xs text-primary'>/chat/completions</code>。请填写你自己的模型服务与 API Key，请求直连该服务。
           </p>
-          {probeErr && <Alert variant='destructive' className='py-1.5 text-[11px]'><XCircle className='h-3.5 w-3.5' /><span>{probeErr}</span></Alert>}
-          {cfgErr && <Alert variant='destructive' className='py-1.5 text-[11px]'><XCircle className='h-3.5 w-3.5' /><span>{cfgErr}</span></Alert>}
+          {probeErr && <Alert variant='destructive' className='py-1.5 text-xs'><XCircle className='h-3.5 w-3.5' /><span>{probeErr}</span></Alert>}
+          {cfgErr && <Alert variant='destructive' className='py-1.5 text-xs'><XCircle className='h-3.5 w-3.5' /><span>{cfgErr}</span></Alert>}
           <div className='flex justify-end gap-2 pt-1'>
             <Button variant='outline' size='sm' onClick={() => setSettingsOpen(false)}>取消</Button>
             <Button size='sm' onClick={saveCfg}>保存</Button>
@@ -590,7 +595,7 @@ export default function AgentPanel({ host, projectId, onClose }: AgentPanelProps
               type='button'
               disabled={busy}
               onClick={() => void send(q)}
-              className='inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md border-0 bg-[color:var(--chip-bg)] px-2 py-1 text-left text-[11px] text-muted-foreground transition hover:bg-[color:var(--accent-soft)] hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50'
+              className='inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md border-0 bg-[color:var(--chip-bg)] px-2 py-1 text-left text-xs text-muted-foreground transition hover:bg-[color:var(--accent-soft)] hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50'
             >
               <span className='truncate'>{q}</span>
               <ArrowUpRight className='h-3 w-3 shrink-0' />
@@ -601,7 +606,7 @@ export default function AgentPanel({ host, projectId, onClose }: AgentPanelProps
           <Textarea
             rows={2}
             className='max-h-[120px] min-h-[56px] w-full resize-none pb-9 pl-2.5 pr-11 text-xs'
-            placeholder='告诉 Agent 要做什么，Enter 发送'
+            placeholder='告诉 Agent 要做什么（原理图 / PCB 都能改），Enter 发送'
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={onKey}
@@ -609,7 +614,7 @@ export default function AgentPanel({ host, projectId, onClose }: AgentPanelProps
           <Select value={planMode ? 'plan' : 'standard'} onValueChange={(v) => setPlanMode(v === 'plan')} disabled={busy}>
             <SelectTrigger
               aria-label='对话模式'
-              className='absolute bottom-2 left-2 z-10 h-6 w-auto gap-1 rounded-full border-0 bg-[color:var(--chip-bg)] px-2 py-0 text-[11px] text-muted-foreground shadow-none hover:text-foreground focus-visible:border-0 focus-visible:ring-0'
+              className='absolute bottom-2 left-2 z-10 h-6 w-auto gap-1 rounded-full border-0 bg-[color:var(--chip-bg)] px-2 py-0 text-xs text-muted-foreground shadow-none hover:text-foreground focus-visible:border-0 focus-visible:ring-0'
             >
               <SelectValue />
             </SelectTrigger>
@@ -649,8 +654,8 @@ export default function AgentPanel({ host, projectId, onClose }: AgentPanelProps
         title={pendingAction?.type === 'revert' ? '回撤到这条消息之前' : '删除这条消息'}
         description={
           pendingAction?.type === 'revert'
-            ? '将移除这条消息及其之后的全部对话，把 PCB 恢复到发送这条消息之前的状态，并把消息回填到输入框。'
-            : '将删除这条消息及对应的 Agent 回复（不会回滚 PCB 修改）。'
+            ? '将移除这条消息及其之后的全部对话，把 PCB 与原理图恢复到发送这条消息之前的状态，并把消息回填到输入框。'
+            : '将删除这条消息及对应的 Agent 回复（不会回滚 PCB / 原理图修改）。'
         }
         confirmText={pendingAction?.type === 'revert' ? '回撤' : '删除'}
         destructive

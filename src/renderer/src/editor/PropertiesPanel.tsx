@@ -78,7 +78,7 @@ export default function PropertiesPanel({ doc, selection, dispatch, onCollapse }
           if (!Number.isNaN(v)) dispatch({ type: 'set-rule', key, value: v })
         }}
       />
-      <span className='text-[11px] text-muted-foreground'>mm</span>
+      <span className='text-xs text-muted-foreground'>mm</span>
     </div>
   )
 
@@ -131,7 +131,7 @@ export default function PropertiesPanel({ doc, selection, dispatch, onCollapse }
               <option value='bottom'>底层（背面 · 镜像）</option>
             </select>)}
             {editRow('简介', <CommitInput value={fp.desc ?? ''} placeholder='如：风扇调速 MOS 管' title={refName + '\n' + (desc || autoDesc)} onCommit={(v) => dispatch({ type: 'update-footprint', id: fp.id, patch: { desc: v.trim() || undefined } })} />, refName + '\n' + (desc || autoDesc))}
-            {desc && <div className='pl-[68px] text-[11px] leading-snug text-muted-foreground' title={refName + '\n' + desc}>{desc}</div>}
+            {desc && <div className='pl-[68px] text-xs leading-snug text-muted-foreground' title={refName + '\n' + desc}>{desc}</div>}
             <div className='h-px bg-border' />
             {infoRow('封装', (lib?.footprint.name ?? '-') + ' · ' + fp.pads.length + ' 焊盘')}
             {lib && Object.entries(lib.params).map(([k, v]) => infoRow(k, v))}
@@ -164,7 +164,7 @@ export default function PropertiesPanel({ doc, selection, dispatch, onCollapse }
             </div>
             {editRow('线宽', <CommitInput value={String(tr.width)} numeric step={0.05} title='线宽（mm）' onCommit={(v) => dispatch({ type: 'update-trace', id: tr.id, patch: { width: parseFloat(v) } })} />)}
             {editRow('简介', <CommitInput value={tr.desc ?? ''} placeholder='如：VCC 主干供电线' title={refName + '\n' + (desc || autoDesc)} onCommit={(v) => dispatch({ type: 'update-trace', id: tr.id, patch: { desc: v.trim() || undefined } })} />, refName + '\n' + (desc || autoDesc))}
-            {desc && <div className='pl-[68px] text-[11px] leading-snug text-muted-foreground' title={refName + '\n' + desc}>{desc}</div>}
+            {desc && <div className='pl-[68px] text-xs leading-snug text-muted-foreground' title={refName + '\n' + desc}>{desc}</div>}
             <div className='h-px bg-border' />
             {infoRow('节点数', tr.points.length)}
             {a && b && infoRow('起止', '(' + a.x + ', ' + a.y + ') → (' + b.x + ', ' + b.y + ')')}
