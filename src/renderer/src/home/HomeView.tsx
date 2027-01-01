@@ -7,6 +7,10 @@ import ImportDialog, { type GerberImportInfo } from '@/gerber/ImportDialog'
 import { saveProjectLibrary } from '@/library/custom'
 import ExploreView from './ExploreView'
 import PointsView from './PointsView'
+import AppearanceView from './AppearanceView'
+import PluginsView from '@/plugins/PluginsView'
+import PluginFrontendBar, { PluginRegion, PluginTopbarButtons } from '@/plugins/PluginFrontendBar'
+import PluginStudioView from '@/plugins/PluginStudioView'
 import logo from '@/assets/logo.png'
 import { Button } from '@/components/ui/button'
 import { Card, CardTitle } from '@/components/ui/card'
@@ -15,7 +19,7 @@ import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Alert } from '@/components/ui/alert'
 import ConfirmDialog from '@/components/ui/confirm-dialog'
-import { Plus, Upload, Pencil, Trash2, Layers, FolderOpen, Compass, Settings, CircleUser, Download, AlertTriangle, Search, Users, UserPlus } from 'lucide-react'
+import { Plus, Upload, Pencil, Trash2, Layers, FolderOpen, Compass, Settings, CircleUser, Download, AlertTriangle, Search, Users, UserPlus, Puzzle, Palette } from 'lucide-react'
 import SettingsDialog from '@/components/SettingsDialog'
 import AccountDialog from '@/auth/AccountDialog'
 import '@/styles/home.css'
@@ -173,7 +177,11 @@ export default function HomeView({ theme, onThemeChange, bgStyle, onBgStyle, onO
   const [deleteTarget, setDeleteTarget] = useState<ProjectSummary | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [page, setPage] = useState<'projects' | 'explore' | 'points'>('projects')
+  const [page, setPage] = useState<'projects' | 'explore' | 'points' | 'plugins' | 'appearance'>('projects')
+  const [studioOpen, setStudioOpen] = useState(false)
+  const [pluginsRefreshKey, setPluginsRefreshKey] = useState(0)
+  // 云端已保存（公开或仅自己使用）但本机还没装的插件数量：侧栏「插件」显示下载角标（异地登录自动检测）
+  const [cloudMissing, setCloudMissing] = useState(0)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
   const [updInfo, setUpdInfo] = useState<UpdateInfo | null>(null)
@@ -207,6 +215,20 @@ export default function HomeView({ theme, onThemeChange, bgStyle, onBgStyle, onO
   useEffect(() => {
     void refresh()
   }, [refresh])
+
+  const refreshCloudMissing = useCallback(async (): Promise<void> => {
+    try {
+      const [mineR, inst] = await Promise.all([window.minihub.plugins.mine(), window.minihub.plugins.installed()])
+      const installed = new Map(inst.map((i) => [i.id, i.version]))
+      setCloudMissing((mineR.plugins ?? []).filter((p) => installed.get(p.pluginKey) !== p.version).length)
+    } catch {
+      /* 离线或服务器不可达时保留原值 */
+    }
+  }, [])
+
+  useEffect(() => {
+    void refreshCloudMissing()
+  }, [refreshCloudMissing])
 
   const loadSch = async (id: string): Promise<SchDocument> => (await window.minihub.projects.loadSch(id)) as unknown as SchDocument
 
@@ -327,12 +349,16 @@ export default function HomeView({ theme, onThemeChange, bgStyle, onBgStyle, onO
           <Badge variant='secondary' className='ml-1 text-xs'>v1.0.0</Badge>
         </div>
         <div className='flex-1' />
+        <PluginTopbarButtons placement='home.topbar' />
         {updInfo && (
           <Button variant='outline' size='sm' className='text-primary' title={'发现新版本 v' + updInfo.latest + '，点击打开发布页'} onClick={() => void window.minihub.updater.open(updInfo.url)}>
             <Download className='h-3.5 w-3.5' />新版本 v{updInfo.latest}
           </Button>
         )}
       </header>
+
+      {/* 插件栏：位置选为「主界面插件栏」的插件前端入口，装了这类插件后这里会多出对应按钮 */}
+      <PluginFrontendBar placement='home.bar' />
 
       <div className='flex min-h-0 flex-1'>
         <aside className='flex w-[64px] shrink-0 flex-col items-center gap-1.5 border-r border-border py-4'>
@@ -354,6 +380,30 @@ export default function HomeView({ theme, onThemeChange, bgStyle, onBgStyle, onO
             <Compass />
             <span>广场</span>
           </Button>
+          <Button
+            variant='ghost'
+            className={'relative h-auto w-12 flex-col gap-1 rounded-lg py-2 text-xs [&_svg]:h-[18px] [&_svg]:w-[18px] ' + (page === 'plugins' ? 'bg-[color:var(--accent-soft)] text-primary hover:bg-[color:var(--accent-soft)]' : 'text-muted-foreground')}
+            title={cloudMissing > 0 ? '插件生态 · 有 ' + cloudMissing + ' 个云端插件待下载' : '插件生态'}
+            onClick={() => setPage('plugins')}
+          >
+            <Puzzle />
+            <span>插件</span>
+            {cloudMissing > 0 && (
+              <span className='absolute right-1 top-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none text-primary-foreground shadow'>
+                {cloudMissing > 99 ? '99+' : cloudMissing}
+              </span>
+            )}
+          </Button>
+          <Button
+            variant='ghost'
+            className={'h-auto w-12 flex-col gap-1 rounded-lg py-2 text-xs [&_svg]:h-[18px] [&_svg]:w-[18px] ' + (page === 'appearance' ? 'bg-[color:var(--accent-soft)] text-primary hover:bg-[color:var(--accent-soft)]' : 'text-muted-foreground')}
+            title='外观美化 · 壁纸、风格、护眼、缩放'
+            onClick={() => setPage('appearance')}
+          >
+            <Palette />
+            <span>外观</span>
+          </Button>
+          <PluginRegion region='home.sidebar' />
           <div className='flex-1' />
           <Button
             variant='ghost'
@@ -375,8 +425,13 @@ export default function HomeView({ theme, onThemeChange, bgStyle, onBgStyle, onO
           </Button>
         </aside>
         <main className='home-main min-w-0 flex-1 overflow-y-auto px-10 py-7'>
+        <PluginRegion region='home.main' />
         {page === 'points' ? (
           <PointsView />
+        ) : page === 'plugins' ? (
+          <PluginsView onOpenStudio={() => setStudioOpen(true)} onCloudMissingChange={setCloudMissing} refreshToken={pluginsRefreshKey} />
+        ) : page === 'appearance' ? (
+          <AppearanceView onOpenSettings={() => setSettingsOpen(true)} onOpenPlugins={() => setPage('plugins')} />
         ) : page === 'projects' ? (
         <>
         <Card className='hero mb-6'>
@@ -530,6 +585,16 @@ export default function HomeView({ theme, onThemeChange, bgStyle, onBgStyle, onO
         onUserChange={onUserChange}
         onLogout={onLogout}
       />
+
+      {studioOpen && (
+        <PluginStudioView
+          onBack={() => {
+            setStudioOpen(false)
+            setPluginsRefreshKey((k) => k + 1)
+            void refreshCloudMissing()
+          }}
+        />
+      )}
 
       {newOpen && <NameModal title='新建项目' initial='' onConfirm={(n) => void createProject(n)} onClose={() => setNewOpen(false)} />}
       {renameTarget && <NameModal title='重命名项目' initial={renameTarget.name} onConfirm={(n) => void renameProject(n)} onClose={() => setRenameTarget(null)} />}

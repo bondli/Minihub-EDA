@@ -48,6 +48,7 @@ const api: MinihubAPI = {
   },
   windowCtl: {
     setBgMaterial: (material) => invoke('window:bg-material', material),
+    setZoom: (factor) => invoke('window:zoom', factor),
     setThemeSource: (theme) => invoke('window:theme', theme),
     setDirty: (flag) => ipcRenderer.send('window:set-dirty', flag)
   },
@@ -104,6 +105,29 @@ const api: MinihubAPI = {
   library: {
     get: () => invoke('library:get'),
     save: (components) => invoke('library:save', components)
+  },
+  plugins: {
+    installed: () => invoke('plugins:installed'),
+    pickZip: () => invoke('plugins:pick-zip'),
+    installZip: (path) => invoke('plugins:install-zip', path),
+    pickImage: () => invoke('plugins:pick-image'),
+    uninstall: (id) => invoke('plugins:uninstall', id),
+    setEnabled: (id, enabled) => invoke('plugins:set-enabled', id, enabled),
+    market: (q, category, sort) => invoke('plugins:market', q ?? '', category ?? '', sort ?? ''),
+    detail: (id) => invoke('plugins:detail', id),
+    mine: () => invoke('plugins:mine'),
+    download: (id) => invoke('plugins:download', id),
+    publish: (path, visibility, meta, changelog) => invoke('plugins:publish', path, visibility, meta ?? null, changelog ?? ''),
+    updateMeta: (id, patch) => invoke('plugins:update-meta', id, patch),
+    publishVersion: (id, path, changelog, version) => invoke('plugins:publish-version', id, path, changelog ?? '', version ?? ''),
+    removeCloud: (id) => invoke('plugins:remove-cloud', id),
+    drafts: () => invoke('plugins:drafts'),
+    draftGet: (id) => invoke('plugins:draft-get', id),
+    draftSave: (draft) => invoke('plugins:draft-save', draft),
+    draftDelete: (id) => invoke('plugins:draft-delete', id),
+    draftInstall: (id) => invoke('plugins:draft-install', id),
+    draftPublish: (id, visibility) => invoke('plugins:draft-publish', id, visibility),
+    draftExport: (id) => invoke('plugins:draft-export', id)
   },
   updater: {
     check: () => invoke('updater:check'),

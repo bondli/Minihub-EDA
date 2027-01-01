@@ -1,0 +1,25 @@
+-- 插件生态：云端插件仓库（同一用户同一 plugin_key 一条记录；public 即插件市场）
+CREATE TABLE IF NOT EXISTS mh_plugins (
+  id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  plugin_key VARCHAR(64) NOT NULL,
+  name VARCHAR(120) NOT NULL,
+  version VARCHAR(40) NOT NULL,
+  description VARCHAR(600) NOT NULL DEFAULT '',
+  author VARCHAR(60) NOT NULL DEFAULT '',
+  category VARCHAR(20) NOT NULL DEFAULT 'other',
+  tags VARCHAR(255) NOT NULL DEFAULT '',
+  homepage VARCHAR(320) NOT NULL DEFAULT '',
+  manifest_json LONGTEXT NOT NULL,
+  readme LONGTEXT NULL,
+  icon_data_url MEDIUMTEXT NULL,
+  visibility VARCHAR(10) NOT NULL DEFAULT 'private',
+  downloads INT NOT NULL DEFAULT 0,
+  zip LONGBLOB NOT NULL,
+  zip_size INT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  UNIQUE KEY uq_plugins_user_key (user_id, plugin_key),
+  KEY idx_plugins_public (visibility, updated_at),
+  KEY idx_plugins_key (plugin_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

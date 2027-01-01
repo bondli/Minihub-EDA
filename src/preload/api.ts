@@ -70,6 +70,8 @@ export interface MinihubAPI {
   windowCtl: {
     setBgMaterial(material: 'mica' | 'acrylic' | 'tabbed' | 'auto' | 'none'): Promise<boolean>
     setThemeSource(theme: 'dark' | 'light' | 'system'): Promise<boolean>
+    /** 设置窗口 webContents 的缩放倍率（0.5~2，界面缩放插件使用） */
+    setZoom(factor: number): Promise<boolean>
     setDirty(flag: boolean): void
   }
   auth: {
@@ -120,6 +122,30 @@ export interface MinihubAPI {
   library: {
     get(): Promise<unknown[]>
     save(components: unknown[]): Promise<boolean>
+  }
+  plugins: {
+    installed(): Promise<InstalledPluginInfo[]>
+    pickZip(): Promise<PluginZipInspect | null>
+    installZip(path: string): Promise<InstalledPluginInfo>
+    /** 插件界面扩展：弹出系统文件框选一张本地图片（壁纸用），返回原始图片的 dataURL；取消返回 null */
+    pickImage(): Promise<{ name: string; dataUrl: string } | null>
+    uninstall(id: string): Promise<boolean>
+    setEnabled(id: string, enabled: boolean): Promise<boolean>
+    market(q?: string, category?: string, sort?: string): Promise<{ plugins: PluginSummary[] }>
+    detail(id: number): Promise<PluginDetail>
+    mine(): Promise<{ plugins: PluginSummary[] }>
+    download(id: number): Promise<InstalledPluginInfo>
+    publish(path: string, visibility: PluginVisibility, meta?: PluginMetaInput | null, changelog?: string): Promise<PluginUploadResult>
+    updateMeta(id: number, patch: PluginUpdatePatch): Promise<{ ok: boolean; plugin: PluginDetail }>
+    publishVersion(id: number, path: string, changelog?: string, version?: string): Promise<PluginPublishVersionResult>
+    removeCloud(id: number): Promise<boolean>
+    drafts(): Promise<PluginDraft[]>
+    draftGet(id: string): Promise<PluginDraft | null>
+    draftSave(draft: { id?: string; title: string; files: Record<string, string> }): Promise<PluginDraft>
+    draftDelete(id: string): Promise<boolean>
+    draftInstall(id: string): Promise<InstalledPluginInfo>
+    draftPublish(id: string, visibility: PluginVisibility): Promise<PluginUploadResult>
+    draftExport(id: string): Promise<{ saved: boolean; path?: string }>
   }
   updater: {
     check(): Promise<UpdateInfo>
@@ -305,4 +331,113 @@ export interface UpdateInfo {
   assets: UpdateAsset[]
   error?: string
 }
+
+export type PluginVisibility = 'public' | 'private'
+
+export interface PluginManifest {
+  id: string
+  name: string
+  version: string
+  description?: string
+  author?: string
+  icon?: string
+  category?: string
+  tags?: string[]
+  entry?: string
+  minAppVersion?: string
+  homepage?: string
+}
+
+export type PluginSource = 'local' | 'market' | 'cloud' | 'dev'
+
+export interface InstalledPluginInfo {
+  /** 插件清单里的 id（pluginKey） */
+  id: string
+  version: string
+  manifest: PluginManifest
+  entrySource: string
+  source: PluginSource
+  installedAt: number
+  enabled: boolean
+}
+
+export interface PluginSummary {
+  id: number
+  pluginKey: string
+  name: string
+  version: string
+  description: string
+  author: string
+  category: string
+  tags: string[]
+  iconDataUrl: string | null
+  downloads: number
+  visibility: PluginVisibility
+  mine: boolean
+  createdAt: number
+  updatedAt: number
+  zipSize: number
+}
+
+export interface PluginVersion {
+  version: string
+  /** 该版本的更新内容介绍 */
+  changelog: string
+  zipSize: number
+  createdAt: number
+}
+
+export interface PluginDetail extends PluginSummary {
+  manifest: PluginManifest | null
+  readme: string
+  versions: PluginVersion[]
+}
+
+/** 上传/编辑插件时可覆盖的详情字段（不传则使用 zip 清单里的值） */
+export interface PluginMetaInput {
+  name?: string
+  /** 版本号（上传表单里手写；不传用 zip 清单里的 version） */
+  version?: string
+  description?: string
+  category?: string
+  tags?: string[]
+  readme?: string
+  homepage?: string
+}
+
+export interface PluginUpdatePatch extends PluginMetaInput {
+  visibility?: PluginVisibility
+}
+
+export interface PluginPublishVersionResult {
+  ok: boolean
+  updated: boolean
+  version: string
+  plugin: PluginDetail
+}
+
+export interface PluginZipInspect {
+  path: string
+  manifest: PluginManifest
+  fileCount: number
+  files: string[]
+  size: number
+  readme: string
+  iconDataUrl: string | null
+}
+
+export interface PluginDraft {
+  id: string
+  title: string
+  files: Record<string, string>
+  createdAt: number
+  updatedAt: number
+}
+
+export interface PluginUploadResult {
+  plugin: PluginSummary
+  updated: boolean
+  installed: InstalledPluginInfo
+}
+
 

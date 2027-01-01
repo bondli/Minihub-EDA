@@ -122,6 +122,14 @@
 - 服务端内置托管模型（`UPSTREAM_API_KEY`）已停用：`POST /v1/agent/run` 与 `POST /v1/chat/completions` 在触达上游、积分校验与扣费之前直接返回 503 `AGENT_HOSTED_MODEL_DISABLED`（文案不含积分）；`GET /v1/agent/skills` 仍返回静态技能列表。积分系统封存（`/v1/points/*`、`/pay/:token`、广场激励均 403 `POINTS_UNDER_DEVELOPMENT`）与 Agent 停用相互独立
 - API Key 仅保存在本机（`minihub.agent.config`）；`src/renderer/src/agent/llm.ts` 中 `probeModels` / `callModel` 只读取配置里的用户 API Key
 
+### 插件生态（插件市场 / 外观 / 创造模式）
+- 侧栏「插件」进入插件生态：「插件市场」（公开插件，可按名称/作者/标签搜索、按分类筛选、按最近更新/最热/名称排序，查看详情与版本历史后下载安装到本机）、「已安装」（启用/停用、卸载、运行插件命令、查看注册的 Agent 工具与面板按钮）、「我的插件」（私有与公开）、「已上传市场」
+- 上传插件 ZIP（≤3 MB，内含 `minihub-plugin.json` 清单、入口 `src/index.js`（可用 .mjs/.cjs）与可选 README/图标）：服务端校验清单、入口语法与 ZIP 路径，拦截非法路径；同一账号同一插件 ID 再次上传为覆盖更新并记录版本；已公开插件可发布新版本（版本号必须大于当前版本，保留已编辑的名称/简介/分类/标签）
+- 「Agent 开发插件」= 创造模式：左侧对话、右侧草稿文件（`minihub-plugin.json` / `src/index.js` / `README.md`），可用自备模型让 Agent 生成/修改，也可手动编辑；支持新建模板草稿、校验、导出 ZIP、安装到本机（dev）与上传到云端（公开/私有）。未配置模型时仍可手动编写、校验、安装
+- 插件运行时：安装包写入数据目录 `plugins/installed/<插件ID>/`，入口 `module.exports = { apply(ctx) }` 可注册 Agent 工具（自动并入内置 Agent 的工具列表与只读判定）、命令与前端面板（编辑器插件栏、顶栏按钮、侧栏/区域/浮层等）；停用后不再加载
+- 外观页：「外观美化」汇总界面类插件提供的壁纸/风格/护眼/缩放等面板，并保留「主题与背景设置」入口
+- 服务端接口 `/v1/plugins`（需登录）：`GET /market`、`GET /mine`、`GET /:id`、`GET /:id/download`、`POST /`（上传/覆盖）、`PATCH /:id`（作者编辑展示信息/可见性）、`POST /:id/versions`（发布新版本）、`DELETE /:id`；数据表 `mh_plugins` 与 `mh_plugin_versions`（migration `011_plugins.sql`、`012_plugin_versions.sql`，老库重启服务端时自动建表）
+
 ### 更新源与发版
 - 服务器托管更新源：`GET /v1/app-update`（读 `releases/app-update.json` 并补全下载 URL）、nginx 静态 `/minihub-agent/releases/`、`POST /v1/admin/upload`（header `X-Upload-Token` = `.env` 的 `UPLOAD_TOKEN`，流式写盘）
 - 一键发版：双击 `发布更新.cmd` → `scripts/release.mjs`（手填版本号与说明 → 改版本号 → 构建 → 打包 → `tar.exe` 压便携 zip → 上传 exe/zip/清单 → 本地 git commit）
@@ -135,7 +143,7 @@
 
 ```
 minihub-eda/
-├─ src/main/             Electron 主进程：窗口、项目 / 聊天 / 广场 / 元件库 / 积分 IPC、认证、更新检测、ZIP
+├─ src/main/             Electron 主进程：窗口、项目 / 聊天 / 广场 / 元件库 / 积分 / 插件 IPC、认证、更新检测、ZIP；plugins.ts（插件 ZIP 解析校验、本机安装/启停/卸载、草稿、插件市场与上传转发）
 ├─ src/preload/          contextBridge 暴露 window.minihub（API 类型在 api.ts）
 ├─ src/renderer/src/
 │  ├─ home/              首页（项目列表、推荐广场 ExploreView、积分 PointsView）
@@ -143,7 +151,8 @@ minihub-eda/
 │  ├─ editor/            PCB 编辑：EditorView / EditorCanvas（指针交互）/ canvasRenderer（绘制）/ tools（命中测试）/
 │  │                     PropertiesPanel / LayersPanel / LibraryPanel / AgentPanel / BoardCanvasView（广场只读查看）/ hoverInfo
 │  ├─ sch/               原理图：SchView / SchCanvas / symbols / schStore
-│  ├─ agent/             Agent：types / host（IAgentHost + checkpoint/rollback）/ tools（22 个工具）/ llm（流式引擎）/ drc / suggestions / chatHistory
+│  ├─ agent/             Agent：types / host（IAgentHost + checkpoint/rollback）/ tools（内置工具 + 插件工具）/ llm（流式引擎）/ drc / suggestions / chatHistory
+│  ├─ plugins/           插件生态：uiHost（样式/壁纸/缩放/存储）、runtime（加载已安装插件、注册工具与命令、面板布局）、PluginPanels、pluginAgent（创造模式提示词、草稿校验与工具）、pluginManifest、PluginsView（市场/已安装/我的/已上传）、PluginFrontendBar、PluginStudioView（创造模式）
 │  ├─ gerber/            Gerber 274X 解析导出、完整制造文件包（铜/阻焊/钢网/丝印/钻孔/BOM/CPL/NETLIST/README）、制造前检查 presubmit、Excellon、importGerber（含 Y 翻转/焊盘/丝印提取）、flyingProbe（FlyingProbeTesting.json 真值反推）、importComponents（无真值时的几何反推）、ImportDialog
 │  ├─ netlist/           schNetlist（原理图按几何/标签/电源符号提取网表）、connectivity（PCB 焊盘/走线/过孔/铺铜连通判定 + 飞线生成）
 │  ├─ store/             pcbStore（reducer + 全部 PcbAction）

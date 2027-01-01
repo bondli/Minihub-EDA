@@ -120,6 +120,7 @@ SSE 事件：`run_started`、`text_delta`、`thinking_delta`、`tool_start`、`t
 | 聊天 | `GET/PUT/DELETE /v1/chats/:projectId`、`GET /v1/chats` |
 | 广场 | `GET/POST /v1/showcase`、`GET /v1/showcase/mine`（我的发布）、`GET/DELETE /v1/showcase/:id`、`PATCH /v1/showcase/:id`（作者修改发布：名称/说明/标签/allowDownload/gerbers，`refresh:true` 同时用云端当前项目内容刷新板图与原理图）、`GET /v1/showcase/:id/gerbers/:gid`、`POST /v1/showcase/:id/like|tip`、`POST /v1/showcase/:id/refresh`（用云端当前项目内容刷新发布；原项目不存在 404）、关注 `POST/DELETE /v1/showcase/users/:id/follow` |
 | 元件库 | `GET/PUT /v1/library` |
+| 插件生态 | `GET /v1/plugins/market?q=&category=&sort=`（公开插件市场）、`GET /v1/plugins/mine`（我的云端插件，含仅自己使用）、`GET /v1/plugins/:id`（详情：清单 + README + versions 更新日志）、`GET /v1/plugins/:id/download`（zip base64，非作者计下载数）、`POST /v1/plugins`（`{ zip: base64, visibility: 'public' \| 'private', name?, description?, category?, tags?, readme?, homepage?, changelog? }`，zip 含 `minihub-plugin.json` 清单与源码，同用户同 plugin_key 覆盖更新并记录版本）、`PATCH /v1/plugins/:id`（作者编辑插件详情/可见性）、`POST /v1/plugins/:id/versions`（作者发布新版本 `{ zip, changelog? }`，版本号必须递增）、`DELETE /v1/plugins/:id`（撤回/删除）；目录导入：`npm run seed:plugins -- --user <用户名>` |
 | 运维 | `GET /`、`GET /health`、`GET /v1/models`、`GET /v1/app-update`、`POST /v1/admin/upload`（原始流上传） |
 
 密码仍使用 `scrypt$salt$hash`（N=16384,r=8,p=1,dklen=32），历史 Python 账号可直接登录；token 仅存 sha256 哈希。
