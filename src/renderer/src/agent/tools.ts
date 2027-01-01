@@ -9,7 +9,6 @@ import { layersOf, stackOf } from '@/types/layers'
 import { SCH_SYMBOLS, findSymbol, customSymbolDefs, schKindToPcbLibId } from '@/sch/symbols'
 import { extractNetlist } from '@/netlist/schNetlist'
 import { runDrc } from './drc'
-import { getPluginToolDefs, findPluginTool, executePluginTool, isPluginReadOnlyTool } from '@/plugins/runtime'
 
 export interface AgentToolDef {
   type: 'function'
@@ -385,13 +384,11 @@ const READ_ONLY_TOOLS = new Set([
   'get_schematic_summary', 'list_schematic_components', 'get_schematic_netlist', 'list_schematic_symbols', 'switch_view'
 ])
 export function isReadOnlyTool(name: string): boolean {
-  return READ_ONLY_TOOLS.has(name) || isPluginReadOnlyTool(name)
+  return READ_ONLY_TOOLS.has(name)
 }
 const BUILTIN_TOOL_NAMES = new Set(AGENT_TOOLS.map((t) => t.function.name))
-// 内置工具 + 已启用插件注册的工具（插件工具与内置工具重名时以内置为准）
 export function allAgentTools(): AgentToolDef[] {
-  const builtin = new Set(AGENT_TOOLS.map((t) => t.function.name))
-  return [...AGENT_TOOLS, ...getPluginToolDefs().filter((t) => !builtin.has(t.function.name))]
+  return AGENT_TOOLS
 }
 export function toolNames(): string[] {
   return allAgentTools().map((t) => t.function.name)
@@ -539,12 +536,8 @@ function awaitTests(host: IAgentHost): AgentTestReport {
   return runDrc(host.getContext().doc)
 }
 
-/** 执行工具：插件注册的工具优先按插件执行；其余走内置工具（同步逻辑包成 Promise）。 */
+/** 执行工具：走内置工具（同步逻辑包成 Promise）。 */
 export async function executeTool(host: IAgentHost, name: string, rawArgs: unknown): Promise<AgentToolResult> {
-  if (!BUILTIN_TOOL_NAMES.has(name)) {
-    const pluginTool = findPluginTool(name)
-    if (pluginTool) return await executePluginTool(pluginTool, rawArgs)
-  }
   return executeBuiltinTool(host, name, rawArgs)
 }
 

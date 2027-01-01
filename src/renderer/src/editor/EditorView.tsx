@@ -17,8 +17,6 @@ import NetlistDialog from '@/components/NetlistDialog'
 import LayerPicker from '@/components/LayerPicker'
 import { createAgentHost } from '@/agent/host'
 import type { AgentActionResult } from '@/agent/types'
-import { setPluginBoardHost } from '@/plugins/runtime'
-import PluginFrontendBar, { PluginRegion, PluginTopbarButtons } from '@/plugins/PluginFrontendBar'
 import { exportGerber, exportManufacturing } from '@/gerber/exportGerber'
 import { manufacturingPreflight, type PreflightIssue } from '@/gerber/presubmit'
 import { AlertTriangle, PackageCheck } from 'lucide-react'
@@ -267,12 +265,6 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
       }),
     [applyDispatch, requestRef, restoreDoc]
   )
-
-  // 插件运行时共用当前编辑器的 AgentHost：插件工具/命令可读写当前板子
-  useEffect(() => {
-    setPluginBoardHost(host)
-    return () => setPluginBoardHost(null)
-  }, [host])
 
   useEffect(() => {
     if (rev === 0) return
@@ -778,7 +770,6 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
             <Button variant='outline' size='sm' className='h-7 gap-1.5 px-2.5 text-xs [&_svg]:h-3.5 [&_svg]:w-3.5' title='导出制造文件（Gerber / 钻孔 / 网表 / BOM / 贴片坐标）' onClick={() => setExportOpen(true)}><Download />导出制造文件</Button>
           </>
         )}
-        <PluginTopbarButtons placement='editor.topbar' />
         {collabBtn}
         <Button variant={agentOpen ? 'default' : 'ghost'} size='icon' onClick={() => setAgentOpen(!agentOpen)} title='Minihub Agent（可读写原理图与 PCB）'><Sparkles /></Button>
       </div>
@@ -869,9 +860,6 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
           </DialogContent>
         </Dialog>
       )}
-
-      {/* 插件栏：位置选为「编辑器插件栏」的插件前端入口按钮（装了某个插件后多出来的按钮 / 功能） */}
-      <PluginFrontendBar placement='editor.bar' />
 
       {/* Agent 面板放在这一层：原理图 / PCB 视图切换时不会卸载它（对话与正在执行的工具不会中断） */}
       <div className='flex min-h-0 min-w-0 flex-1'>
@@ -974,7 +962,6 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
           </>
         )}
         <span className="flex-1" />
-        <PluginRegion region='editor.tools' />
         <span className="opt-label">栅格</span>
         <Select value={String(grid)} onValueChange={(v) => setGrid(parseFloat(v))}>
           <SelectTrigger className='h-7 w-[96px] text-xs'><SelectValue /></SelectTrigger>
@@ -1001,7 +988,6 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
             </button>
           ) : (
             <>
-              <PluginRegion region='editor.left' />
               <LibraryPanel
                 onPick={pickComponent}
                 activeId={placeComponent?.id ?? null}
@@ -1041,7 +1027,6 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
           />
           </>
           )}
-          <PluginRegion region='editor.canvas' />
         </div>
         <div className={cn('right-panel', rightCollapsed && 'is-collapsed')}>
           {rightCollapsed ? (
@@ -1057,7 +1042,6 @@ export default function EditorView({ projectId, initialDoc, initialSch, theme, o
             </button>
           ) : (
             <>
-              <PluginRegion region='editor.right' />
               <PropertiesPanel
                 doc={doc}
                 selection={selection}

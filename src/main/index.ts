@@ -10,7 +10,6 @@ import { registerChatIpc } from './chat'
 import { registerPointsIpc } from './points'
 import { registerShowcaseIpc } from './showcase'
 import { registerLibraryIpc } from './library'
-import { registerPluginIpc } from './plugins'
 import { initUpdater } from './updater'
 
 // 部分 Windows 机器上，杀软/输入法/其他 Electron 应用注入的 DLL 会触发
@@ -117,12 +116,6 @@ function createWindow(): void {
       })
   })
   win.on('ready-to-show', () => win.show())
-  // 每次启动从 100% 缩放开始：插件保存的界面缩放（ctx.ui.setZoom）会在登录后加载插件时重新应用
-  try {
-    win.webContents.setZoomFactor(1)
-  } catch {
-    /* 忽略 */
-  }
   win.webContents.setWindowOpenHandler((details) => {
     shell.openExternal(details.url)
     return { action: 'deny' }
@@ -137,17 +130,6 @@ function createWindow(): void {
 
 app.whenReady().then(() => {
   app.setAppUserModelId('com.minihub.eda')
-  // 界面缩放（插件 ctx.ui.setZoom → window.minihub.windowCtl.setZoom）：对发起调用的窗口生效，倍率限制在 0.5~2
-  ipcMain.handle('window:zoom', (e, f: number) => {
-    const n = Number(f)
-    if (!Number.isFinite(n)) return false
-    try {
-      e.sender.setZoomFactor(Math.min(2, Math.max(0.5, n)))
-      return true
-    } catch {
-      return false
-    }
-  })
   registerProjectIpc()
   registerFileIpc()
   registerAuthIpc()
@@ -155,7 +137,6 @@ app.whenReady().then(() => {
   registerPointsIpc()
   registerShowcaseIpc()
   registerLibraryIpc()
-  registerPluginIpc()
   initUpdater()
   createWindow()
 

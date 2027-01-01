@@ -120,11 +120,6 @@ html, body, #root {
   margin: 0;
 }
 
-/* 根节点抬到壁纸图层（#minihub-plugin-wallpaper，z-index: 0）之上，让插件设置的壁纸从页面空白处透出来 */
-#root {
-  position: relative;
-  z-index: 1;
-}
 
 html { background: transparent; }
 

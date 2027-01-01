@@ -6,7 +6,6 @@ import type { AuthUser } from '@/types/ipc'
 import HomeView from '@/home/HomeView'
 import EditorView from '@/editor/EditorView'
 import LoginView from '@/auth/LoginView'
-import { ensurePluginsLoaded } from '@/plugins/runtime'
 import '@/styles/auth.css'
 
 type View = { kind: 'home' } | { kind: 'editor'; id: string; doc: PcbDocument; sch: SchDocument }
@@ -71,11 +70,6 @@ export default function App(): JSX.Element {
       .then((u) => setUser(u))
       .catch(() => setUser(null))
   }, [])
-
-  // 登录后加载本机已启用的插件（注册插件工具/命令到运行时）
-  useEffect(() => {
-    if (user) void ensurePluginsLoaded()
-  }, [user])
 
   useEffect(() => {
     return window.minihub.auth.onExpired(() => {

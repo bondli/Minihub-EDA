@@ -12,7 +12,6 @@ import projectsRouter from './routes/projects.js'
 import chatsRouter from './routes/chats.js'
 import showcaseRouter from './routes/showcase.js'
 import libraryRouter from './routes/library.js'
-import pluginsRouter from './routes/plugins.js'
 import agentRouter from './routes/agent.js'
 import legacyChatRouter from './routes/legacyChat.js'
 import opsRouter, { adminUploadHandler } from './routes/ops.js'
@@ -66,7 +65,6 @@ export function createApp() {
   app.use('/v1/chats', chatsRouter)
   app.use('/v1/showcase', showcaseRouter)
   app.use('/v1/library', libraryRouter)
-  app.use('/v1/plugins', pluginsRouter)
   app.use('/v1/agent', agentRouter)
   app.use(legacyChatRouter)
   app.use(opsRouter)
